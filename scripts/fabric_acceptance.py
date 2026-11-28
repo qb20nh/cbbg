@@ -7,6 +7,7 @@ import re
 import zipfile
 
 from fabric_classic_scenarios import classic_scenarios
+from fabric_legacy_scenarios import legacy_scenarios
 from fabric_run_evidence import verify_run, verify_restart
 from fabric_scenario_evidence import STARTUP_DRIVER
 from candidate_manifest import client_candidate
@@ -27,7 +28,12 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
     metadata = read_json(metadata_path)
     library = contract.get('product') == 'lib'
     classic = target.get('buildProfile') == 'fabric-classic'
-    ordinary, supported_scenarios = _ordinary_scenarios(metadata, library, classic)
+    if target.get('loader') == 'legacy-fabric':
+        if library or contract['additionalRuns']:
+            raise EvidenceError('Legacy Fabric acceptance requires its ordinary mod presentation contract')
+        ordinary, supported_scenarios = legacy_scenarios(metadata), None
+    else:
+        ordinary, supported_scenarios = _ordinary_scenarios(metadata, library, classic)
     profiles = target['compatibilityProfiles']
     if library:
         if contract.get('ordinaryProfiles') != ['none']:

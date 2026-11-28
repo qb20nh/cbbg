@@ -20,6 +20,8 @@ def execution_inputs(inputs, target):
              'fabric_scenario_evidence.py', 'runtime_catalog.py')
     if target.get('buildProfile') == 'fabric-classic':
         names += ('fabric_classic_scenarios.py',)
+    if target.get('loader') == 'legacy-fabric':
+        names += ('fabric_legacy_scenarios.py',)
     return {
         'root': inputs['root'], 'graphicsEnvironment': inputs['graphicsEnvironment'],
         'executionEnvironment': inputs['executionEnvironment'],
