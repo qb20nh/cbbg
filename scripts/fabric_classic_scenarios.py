@@ -314,6 +314,16 @@ def one_reading(log, pattern):
     return readings[0]
 
 
+def _validate_forcegl2(log, scenario, gpu, actual_version, glfw_profile, gl32):
+    if (glfw_profile != (GLFW_COMPAT_PROFILE if gl32 == 'true' else 0)
+            or 'Overriding GLFW_CONTEXT_VERSION_MAJOR: 3 -> 2' not in log
+            or 'Overriding GLFW_CONTEXT_VERSION_MINOR: 2 -> 0' not in log):
+        raise ValueError('ForceGL2 did not produce a usable compatibility context')
+    if (scenario == REDUCED_GL_SCENARIO
+            and (actual_version != (3, 0) or gl32 != 'false' or not gpu.startswith('llvmpipe'))):
+        raise ValueError('ForceGL2 reduced-context run requires actual Mesa software OpenGL 3.0')
+
+
 def classic_gl_context(log, scenario, profile, gpu):
     mod, version, glfw_profile, gl30, gl32, glsl = one_reading(
         log, r'CBBG_CLASSIC_CONTEXT mod=(\w+) reference=false actual=(\d+\.\d+) profile=(\d+) '
@@ -324,13 +334,7 @@ def classic_gl_context(log, scenario, profile, gpu):
             or (gl32 == 'true') != (actual_version >= (3, 2))):
         raise ValueError('Unexpected OpenGL changer or capabilities')
     if profile == 'forcegl2':
-        if (glfw_profile != (GLFW_COMPAT_PROFILE if gl32 == 'true' else 0)
-                or 'Overriding GLFW_CONTEXT_VERSION_MAJOR: 3 -> 2' not in log
-                or 'Overriding GLFW_CONTEXT_VERSION_MINOR: 2 -> 0' not in log):
-            raise ValueError('ForceGL2 did not produce a usable compatibility context')
-        if (scenario == REDUCED_GL_SCENARIO
-                and (actual_version != (3, 0) or gl32 != 'false' or not gpu.startswith('llvmpipe'))):
-            raise ValueError('ForceGL2 reduced-context run requires actual Mesa software OpenGL 3.0')
+        _validate_forcegl2(log, scenario, gpu, actual_version, glfw_profile, gl32)
     elif (actual_version < (4, 6) or glfw_profile != GLFW_CORE_PROFILE
           or 'Threatened Minecraft to use GLFW_CONTEXT_VERSION_MAJOR 4' not in log
           or 'Threatened Minecraft to use GLFW_CONTEXT_VERSION_MINOR 6' not in log):
@@ -522,8 +526,7 @@ def vulkan_vma_captures(log, evidence, scenario, scenes, width, height):
     return {'vulkan-world.png': (width, height)}
 
 
-def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
-    resource, error_kind, resources = VULKAN_NATIVE_CASES[scenario]
+def _validate_native_probe_sites(log):
     if log.count('CBBG_ALLOC_AGENT allocationSites=1 freeSites=1') != 1:
         raise ValueError('Vulkan native case did not observe image allocations and releases')
     hooks = re.findall(r'CBBG_NATIVE_AGENT class=(\S+) calls=(\d+)(?=\r?\n|\Z)', log)
@@ -535,6 +538,11 @@ def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
                 ('net/vulkanmod/vulkan/framebuffer/RenderPass', '2'),
                 ('net/vulkanmod/vulkan/texture/VulkanImage', '3')]):
         raise ValueError('Vulkan native probe call sites differ')
+
+
+def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
+    resource, error_kind, resources = VULKAN_NATIVE_CASES[scenario]
+    _validate_native_probe_sites(log)
     failure = 'CBBG_CLASSIC_VULKAN_NATIVE_FAIL resource=' + resource
     error = (f'VulkanMod scene allocation failed for RGBA32F at {width}x{height}: '
              f'Failed to create {error_kind}: VK_ERROR_OUT_OF_DEVICE_MEMORY')
@@ -575,6 +583,25 @@ def vulkan_sampler_captures(log, evidence, scenario, scenes, width, height):
     return {name: (width, height) for name in ('vulkan-sampler-fallback.png', 'vulkan-world.png')}
 
 
+def _validate_pipeline_releases(log, fallback, reloading, fault, attempts):
+    released = r'CBBG_CLASSIC_VULKAN_CONSTRUCTION_RELEASED \{([^\r\n]+)\}'
+    summaries = re.findall(released, log)
+    if fault == 'native':
+        if summaries:
+            raise ValueError('Unexpected Vulkan pipeline construction tracking')
+    else:
+        expected = {'ShaderResult': 2 * attempts}
+        if fault == 'constructor':
+            expected.update(dict.fromkeys(('DescriptorSetLayout', 'PipelineLayout', 'VertexBindings',
+                                           'VertexAttributes'), attempts))
+            expected.update(dict.fromkeys(('ShaderModule', 'DescriptorPool', 'DynamicOffsets',
+                                           'DescriptorHandles'), 2 * attempts))
+        expected_entries = sorted(f'{name}={count}' for name, count in expected.items())
+        if (len(summaries) != 2 or not re.search(released, fallback) or not re.search(released, reloading)
+                or any(sorted(summary.split(', ')) != expected_entries for summary in summaries)):
+            raise ValueError('Vulkan pipeline construction did not release every observed resource')
+
+
 def vulkan_pipeline_captures(log, evidence, scenario, scenes, width, height):
     fault = VULKAN_PIPELINE_CASES[scenario]
     hooks = re.findall(r'CBBG_PIPELINE_AGENT class=net/vulkanmod/vulkan/shader/(\S+)(?=\r?\n|\Z)', log)
@@ -592,22 +619,7 @@ def vulkan_pipeline_captures(log, evidence, scenario, scenes, width, height):
             or 'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false' not in after_reload
             or 'CBBG_CLASSIC_VULKAN_PIPELINE_RECOVERED' not in after_reload):
         raise ValueError('Vulkan pipeline failure or reload recovery differs')
-    released = r'CBBG_CLASSIC_VULKAN_CONSTRUCTION_RELEASED \{([^\r\n]+)\}'
-    summaries = re.findall(released, log)
-    if fault == 'native':
-        if summaries:
-            raise ValueError('Unexpected Vulkan pipeline construction tracking')
-    else:
-        expected = {'ShaderResult': 2 * attempts}
-        if fault == 'constructor':
-            expected.update(dict.fromkeys(('DescriptorSetLayout', 'PipelineLayout', 'VertexBindings',
-                                           'VertexAttributes'), attempts))
-            expected.update(dict.fromkeys(('ShaderModule', 'DescriptorPool', 'DynamicOffsets',
-                                           'DescriptorHandles'), 2 * attempts))
-        expected_entries = sorted(f'{name}={count}' for name, count in expected.items())
-        if (len(summaries) != 2 or not re.search(released, fallback) or not re.search(released, reloading)
-                or any(sorted(summary.split(', ')) != expected_entries for summary in summaries)):
-            raise ValueError('Vulkan pipeline construction did not release every observed resource')
+    _validate_pipeline_releases(log, fallback, reloading, fault, attempts)
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('Vulkan pipeline failure changed the saved configuration')
     return {name: (width, height) for name in ('vulkan-pipeline-fallback.png', 'vulkan-world.png')}
@@ -710,18 +722,18 @@ def classic_locale_captures(log, evidence, width, height):
     return {f'locale-{locale}.png': (width, height) for locale in expected}
 
 
-def classic_result(scenario, profile, backend, log, evidence, exit_code, restart_phase=None):
-    if (type(exit_code) is not int or exit_code != 0
-            or re.search(r'VUID-|Validation Error|VK_ERROR_DEVICE_LOST|AssertionError|Game crashed!'
-                         r'|GL_INVALID_(?:ENUM|VALUE|OPERATION|FRAMEBUFFER_OPERATION)|GL_OUT_OF_MEMORY', log)):
-        raise ValueError('Classic client or graphics validation failed')
+def _validate_classic_restart_choice(scenario, profile, backend, restart_phase):
     mode_restart = scenario == CLASSIC_MODE_RESTART
     if (mode_restart and (backend != 'opengl' or profile not in CLASSIC_MODE_RESTART_PROFILES
                           or restart_phase not in ('prepare', 'verify', 'control'))
             or restart_phase and not mode_restart and (scenario != 'iris' or 'iris' not in profile.split('+'))):
         raise ValueError('Unsupported classic restart scenario, profile or phase')
+
+
+def _classic_input_config(scenario, profile, backend, evidence, restart_phase):
+    _validate_classic_restart_choice(scenario, profile, backend, restart_phase)
     config = classic_config(backend, scenario)
-    if mode_restart and restart_phase == 'verify':
+    if scenario == CLASSIC_MODE_RESTART and restart_phase == 'verify':
         config['mode'] = 'DISABLED'
     if json.loads((evidence / 'initial-cbbg.json').read_text()) != config:
         raise ValueError('Classic initial config or options differ')
@@ -734,99 +746,126 @@ def classic_result(scenario, profile, backend, log, evidence, exit_code, restart
         if ('iris' in profile.split('+')
                 and (evidence / 'initial-iris.properties').read_text() != CLASSIC_IRIS_OPTIONS):
             raise ValueError('Classic Iris initial config differs')
-    width, height = classic_viewport(scenario)
-    captures = {'enabled.png': (width, height), 'disabled.png': (width, height)}
-    if backend == 'vulkan':
-        if 'CBBG_CLASSIC_OPENGL ' in log:
-            raise ValueError('VulkanMod client also reported an OpenGL context')
-        mod, gpu, api = one_reading(
-            log, r'CBBG_CLASSIC_VULKAN_DEVICE mod=(\S+) device=(.+?) api=(\d+(?:\.\d+)+) glfw=no-api reference=false(?=\r?\n|\Z)')
-        presentations = int(one_reading(log, r'CBBG_CLASSIC_VULKAN_WORLD presentations=(\d+)'))
-        if presentations < 12:
-            raise ValueError('Vulkan world did not present enough frames')
-        graphics = {'backend': 'vulkan', 'provider': 'vulkanmod', 'gpu': gpu,
-                    'apiVersion': api, 'providerVersion': mod, 'glfwClientApi': 'none'}
-        captures = {'vulkan-world.png': (width, height)}
-        scenes = re.findall(r'CBBG_CLASSIC_VULKAN_SCENE format=(\d+) disabled=(true|false)', log)
-        if scenario in ('world', 'vulkan-settings'):
-            if scenes != [('97', 'false')]:
-                raise ValueError('Vulkan world did not use the expected RGBA16F scene')
-            if scenario == 'vulkan-settings':
-                captures = vulkan_settings_captures(log, evidence, width, height)
-        elif scenario == 'vulkan-lifecycle':
-            captures = vulkan_lifecycle_captures(log, scenes, width, height)
-        elif scenario in VULKAN_FORMAT_CASES:
-            captures = vulkan_fallback_captures(log, evidence, scenario, scenes, width, height)
-        elif scenario in VULKAN_VMA_CASES:
-            captures = vulkan_vma_captures(log, evidence, scenario, scenes, width, height)
-        elif scenario in VULKAN_NATIVE_CASES:
-            captures = vulkan_native_captures(log, evidence, scenario, scenes, width, height)
-        elif scenario in VULKAN_SAMPLER_CASES:
-            captures = vulkan_sampler_captures(log, evidence, scenario, scenes, width, height)
-        elif scenario in VULKAN_PIPELINE_CASES:
-            captures = vulkan_pipeline_captures(log, evidence, scenario, scenes, width, height)
-        else:
-            comparisons = re.findall(r'CBBG_CLASSIC_VULKAN_PIXELS mode=(\w+) channels=(\d+) mismatches=(\d+) '
-                                     r'topOriginMismatches=\d+ alphaMismatches=(\d+) changedChannels=(\d+)', log)
-            if (scenes not in ([('97', 'false')] * 2 + [(swap, 'true')] for swap in ('37', '44'))
-                    or [row[0] for row in comparisons] != ['demo', 'enabled', 'disabled']
-                    or any(int(count) != width * height * 3 or rgb != '0' or alpha != '0'
-                           or (int(changed) > 0) != (mode != 'disabled')
-                           for mode, count, rgb, alpha, changed in comparisons)):
-                raise ValueError('Incomplete or mismatched Vulkan pixel comparisons')
-            captures.update({f'vulkan-pixels-{mode}.png': (width, height)
-                             for mode, *_ in comparisons})
-            validate_pixel_cache(evidence)
+    return config
+
+
+def _classic_vulkan_pixels(log, evidence, scenes, width, height):
+    comparisons = re.findall(r'CBBG_CLASSIC_VULKAN_PIXELS mode=(\w+) channels=(\d+) mismatches=(\d+) '
+                             r'topOriginMismatches=\d+ alphaMismatches=(\d+) changedChannels=(\d+)', log)
+    if (scenes not in ([('97', 'false')] * 2 + [(swap, 'true')] for swap in ('37', '44'))
+            or [row[0] for row in comparisons] != ['demo', 'enabled', 'disabled']
+            or any(int(count) != width * height * 3 or rgb != '0' or alpha != '0'
+                   or (int(changed) > 0) != (mode != 'disabled')
+                   for mode, count, rgb, alpha, changed in comparisons)):
+        raise ValueError('Incomplete or mismatched Vulkan pixel comparisons')
+    validate_pixel_cache(evidence)
+    return {f'vulkan-pixels-{mode}.png': (width, height) for mode, *_ in comparisons}
+
+
+def _classic_vulkan_captures(scenario, log, evidence, width, height):
+    captures = {'vulkan-world.png': (width, height)}
+    scenes = re.findall(r'CBBG_CLASSIC_VULKAN_SCENE format=(\d+) disabled=(true|false)', log)
+    if scenario in ('world', 'vulkan-settings'):
+        if scenes != [('97', 'false')]:
+            raise ValueError('Vulkan world did not use the expected RGBA16F scene')
+        if scenario == 'vulkan-settings':
+            captures = vulkan_settings_captures(log, evidence, width, height)
+    elif scenario == 'vulkan-lifecycle':
+        captures = vulkan_lifecycle_captures(log, scenes, width, height)
+    elif scenario in VULKAN_FORMAT_CASES:
+        captures = vulkan_fallback_captures(log, evidence, scenario, scenes, width, height)
+    elif scenario in VULKAN_VMA_CASES:
+        captures = vulkan_vma_captures(log, evidence, scenario, scenes, width, height)
+    elif scenario in VULKAN_NATIVE_CASES:
+        captures = vulkan_native_captures(log, evidence, scenario, scenes, width, height)
+    elif scenario in VULKAN_SAMPLER_CASES:
+        captures = vulkan_sampler_captures(log, evidence, scenario, scenes, width, height)
+    elif scenario in VULKAN_PIPELINE_CASES:
+        captures = vulkan_pipeline_captures(log, evidence, scenario, scenes, width, height)
     else:
-        if 'CBBG_CLASSIC_VULKAN_DEVICE ' in log:
-            raise ValueError('OpenGL client also reported a VulkanMod device')
-        gpu, driver, sodium = one_reading(
-            log, r'CBBG_CLASSIC_OPENGL (.+?) / (.+?) sodium=(true|false)(?=\r?\n|\Z)')
-        if (sodium == 'true') != includes_sodium(profile):
-            raise ValueError('OpenGL profile differs')
-        if scenario == 'satin':
-            validate_satin(log, width, height)
-            captures = {}
-        elif scenario in OPENGL_PIXEL_SCENARIOS:
-            captures = opengl_pixel_captures(log, evidence, width, height)
-            if scenario in OPENGL_ALLOCATION_CASES:
-                validate_opengl_allocation(log, evidence, scenario, config, width, height)
-        elif scenario == OPENGL_LIFECYCLE:
-            captures = opengl_lifecycle_captures(log, evidence, width, height)
-        elif scenario == OPENGL_SHADER_RECOVERY:
-            captures = opengl_shader_captures(log, evidence, width, height)
-        elif scenario == CLASSIC_LOCALES:
-            captures = classic_locale_captures(log, evidence, width, height)
-        elif scenario == 'stack':
-            captures = classic_stack_captures(log, evidence, profile, config, width, height)
-        elif scenario == 'renderscale':
-            captures = renderscale_captures(log, width, height)
-        elif scenario == 'iris':
-            captures = iris_captures(log, evidence, width, height, restart_phase)
-        elif mode_restart:
-            final_config = dict(config, mode='ENABLED' if restart_phase == 'verify' else 'DISABLED')
-            if json.loads((evidence / 'final-cbbg.json').read_text()) != final_config:
-                raise ValueError('Classic mode restart did not preserve the other saved settings')
-            if restart_phase == 'verify':
-                events = re.findall(r'CBBG_CLASSIC_(?:RESTORED_DISABLED [^\r\n]+|RESTART_PASS [^\r\n]+'
-                                    r'|SMOKE_PASS [^\r\n]+)', log)
-                restored = 'CBBG_CLASSIC_RESTORED_DISABLED format=RGBA8 presentations=0'
-                enabled = re.fullmatch(r'CBBG_CLASSIC_RESTART_PASS presentations=(\d+)', events[-1]) if events else None
-                if len(events) != 2 or events[0] != restored or not enabled or int(enabled[1]) < 10:
-                    raise ValueError('Classic mode restart did not restore disabled and then re-enable dithering')
-                if ('Starting Async STBN Math Generation' in log
-                        or log.count('STBN Frames loaded from cache.') != 1):
-                    raise ValueError('Classic mode restart did not reuse the saved noise cache')
-                captures = {name: (width, height) for name in ('restart-disabled.png', 'restart-enabled.png')}
-            elif int(one_reading(log, r'CBBG_CLASSIC_SMOKE_PASS presentations=(\d+)')) < 10:
-                raise ValueError('Classic mode restart setup did not present enough frames')
-        elif int(one_reading(log, r'CBBG_CLASSIC_SMOKE_PASS presentations=(\d+)')) < 10:
-            raise ValueError('OpenGL world did not present enough frames')
-        if scenario in CLASSIC_CACHE_SCENARIOS:
-            captures.update(classic_cache_captures(log, evidence, scenario))
-        graphics = {'backend': 'opengl', 'provider': 'minecraft', 'gpu': gpu, 'driver': driver}
-        if profile in CONTEXT_MODS:
-            graphics['context'] = classic_gl_context(log, scenario, profile, gpu)
+        captures.update(_classic_vulkan_pixels(log, evidence, scenes, width, height))
+    return captures
+
+
+def _classic_vulkan_result(scenario, log, evidence, width, height):
+    if 'CBBG_CLASSIC_OPENGL ' in log:
+        raise ValueError('VulkanMod client also reported an OpenGL context')
+    mod, gpu, api = one_reading(
+        log, r'CBBG_CLASSIC_VULKAN_DEVICE mod=(\S+) device=(.+?) api=(\d+(?:\.\d+)+) glfw=no-api reference=false(?=\r?\n|\Z)')
+    presentations = int(one_reading(log, r'CBBG_CLASSIC_VULKAN_WORLD presentations=(\d+)'))
+    if presentations < 12:
+        raise ValueError('Vulkan world did not present enough frames')
+    graphics = {'backend': 'vulkan', 'provider': 'vulkanmod', 'gpu': gpu,
+                'apiVersion': api, 'providerVersion': mod, 'glfwClientApi': 'none'}
+    return _classic_vulkan_captures(scenario, log, evidence, width, height), graphics
+
+
+def _classic_mode_restart_captures(log, evidence, config, width, height, restart_phase, captures):
+    final_config = dict(config, mode='ENABLED' if restart_phase == 'verify' else 'DISABLED')
+    if json.loads((evidence / 'final-cbbg.json').read_text()) != final_config:
+        raise ValueError('Classic mode restart did not preserve the other saved settings')
+    if restart_phase == 'verify':
+        events = re.findall(r'CBBG_CLASSIC_(?:RESTORED_DISABLED [^\r\n]+|RESTART_PASS [^\r\n]+'
+                            r'|SMOKE_PASS [^\r\n]+)', log)
+        restored = 'CBBG_CLASSIC_RESTORED_DISABLED format=RGBA8 presentations=0'
+        enabled = re.fullmatch(r'CBBG_CLASSIC_RESTART_PASS presentations=(\d+)', events[-1]) if events else None
+        if len(events) != 2 or events[0] != restored or not enabled or int(enabled[1]) < 10:
+            raise ValueError('Classic mode restart did not restore disabled and then re-enable dithering')
+        if ('Starting Async STBN Math Generation' in log
+                or log.count('STBN Frames loaded from cache.') != 1):
+            raise ValueError('Classic mode restart did not reuse the saved noise cache')
+        captures = {name: (width, height) for name in ('restart-disabled.png', 'restart-enabled.png')}
+    elif int(one_reading(log, r'CBBG_CLASSIC_SMOKE_PASS presentations=(\d+)')) < 10:
+        raise ValueError('Classic mode restart setup did not present enough frames')
+    return captures
+
+
+def _classic_opengl_captures(scenario, profile, log, evidence, config, width, height, restart_phase):
+    captures = {'enabled.png': (width, height), 'disabled.png': (width, height)}
+    if scenario == 'satin':
+        validate_satin(log, width, height)
+        captures = {}
+    elif scenario in OPENGL_PIXEL_SCENARIOS:
+        captures = opengl_pixel_captures(log, evidence, width, height)
+        if scenario in OPENGL_ALLOCATION_CASES:
+            validate_opengl_allocation(log, evidence, scenario, config, width, height)
+    elif scenario == OPENGL_LIFECYCLE:
+        captures = opengl_lifecycle_captures(log, evidence, width, height)
+    elif scenario == OPENGL_SHADER_RECOVERY:
+        captures = opengl_shader_captures(log, evidence, width, height)
+    elif scenario == CLASSIC_LOCALES:
+        captures = classic_locale_captures(log, evidence, width, height)
+    elif scenario == 'stack':
+        captures = classic_stack_captures(log, evidence, profile, config, width, height)
+    elif scenario == 'renderscale':
+        captures = renderscale_captures(log, width, height)
+    elif scenario == 'iris':
+        captures = iris_captures(log, evidence, width, height, restart_phase)
+    elif scenario == CLASSIC_MODE_RESTART:
+        captures = _classic_mode_restart_captures(log, evidence, config, width, height, restart_phase, captures)
+    elif int(one_reading(log, r'CBBG_CLASSIC_SMOKE_PASS presentations=(\d+)')) < 10:
+        raise ValueError('OpenGL world did not present enough frames')
+    if scenario in CLASSIC_CACHE_SCENARIOS:
+        captures.update(classic_cache_captures(log, evidence, scenario))
+    return captures
+
+
+def _classic_opengl_result(scenario, profile, log, evidence, config, width, height, restart_phase):
+    if 'CBBG_CLASSIC_VULKAN_DEVICE ' in log:
+        raise ValueError('OpenGL client also reported a VulkanMod device')
+    gpu, driver, sodium = one_reading(
+        log, r'CBBG_CLASSIC_OPENGL (.+?) / (.+?) sodium=(true|false)(?=\r?\n|\Z)')
+    if (sodium == 'true') != includes_sodium(profile):
+        raise ValueError('OpenGL profile differs')
+    captures = _classic_opengl_captures(
+        scenario, profile, log, evidence, config, width, height, restart_phase)
+    graphics = {'backend': 'opengl', 'provider': 'minecraft', 'gpu': gpu, 'driver': driver}
+    if profile in CONTEXT_MODS:
+        graphics['context'] = classic_gl_context(log, scenario, profile, gpu)
+    return captures, graphics
+
+
+def _validate_classic_screenshots(evidence, captures):
     for name, dimensions in captures.items():
         with (evidence / name).open('rb') as stream:
             header = stream.read(24)
@@ -838,4 +877,19 @@ def classic_result(scenario, profile, backend, log, evidence, exit_code, restart
                 or struct.unpack('>II', header[16:24]) != dimensions
                 or trailer != b'\x00\x00\x00\x00IEND\xaeB\x60\x82'):
             raise ValueError('Classic screenshot dimensions or PNG structure differ: ' + name)
+
+
+def classic_result(scenario, profile, backend, log, evidence, exit_code, restart_phase=None):
+    if (type(exit_code) is not int or exit_code != 0
+            or re.search(r'VUID-|Validation Error|VK_ERROR_DEVICE_LOST|AssertionError|Game crashed!'
+                         r'|GL_INVALID_(?:ENUM|VALUE|OPERATION|FRAMEBUFFER_OPERATION)|GL_OUT_OF_MEMORY', log)):
+        raise ValueError('Classic client or graphics validation failed')
+    config = _classic_input_config(scenario, profile, backend, evidence, restart_phase)
+    width, height = classic_viewport(scenario)
+    if backend == 'vulkan':
+        captures, graphics = _classic_vulkan_result(scenario, log, evidence, width, height)
+    else:
+        captures, graphics = _classic_opengl_result(
+            scenario, profile, log, evidence, config, width, height, restart_phase)
+    _validate_classic_screenshots(evidence, captures)
     return {'completedEntrypoints': 1, 'backend': backend, 'releaseAcceptance': False}, graphics

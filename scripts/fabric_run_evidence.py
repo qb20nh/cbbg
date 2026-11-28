@@ -17,14 +17,7 @@ from parity_evidence import EvidenceError, checked_file, digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
 
-def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
-                driver_sha256, catalog_path, runtime_lock_path, dependency_lock_path,
-                restart_phase=None):
-    if target.get('loader') != 'fabric':
-        raise EvidenceError('Fabric run validation requires a Fabric target')
-    receipt_path = Path(receipt_path)
-    game = receipt_path.parent.resolve()
-    report = read_json(receipt_path)
+def _verify_run_identity(report, target, source_commit):
     if ('failure' in report or type(report.get('exitCode')) is not int
             or report['exitCode'] != 0):
         raise EvidenceError('Client run failed')
@@ -39,6 +32,10 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
     loader = 'fabric-loader-' + target['dependencies']['loader'] + '-' + target['minecraft']
     if report.get('loaderProfile') != loader:
         raise EvidenceError('Run loader profile differs')
+    return profile, backend
+
+
+def _verify_run_inputs(report, target, catalog_path, runtime_lock_path, dependency_lock_path, restart_phase):
     for key, path in [('catalogSha256', catalog_path), ('runtimeLockSha256', runtime_lock_path),
                       ('dependencyLockSha256', dependency_lock_path)]:
         if report.get(key) != digest(path):
@@ -49,6 +46,9 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
 
     if report.get('restartPhase') != restart_phase or report.get('requestedDsaMode') is not None:
         raise EvidenceError('Use the dedicated validator for restart or benchmark runs')
+
+
+def _verify_installed_jars(report, game, target, profile, candidate_sha256, driver_sha256, lock_path):
     artifacts = report['artifacts']
     if (artifacts.get('candidate.jar') != candidate_sha256
             or artifacts.get('driver.jar') != driver_sha256):
@@ -60,15 +60,18 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
         installed[name] = checked_file(game, {'path': 'mods/' + name, 'sha256': checksum})
     if {p.name for p in (game / 'mods').iterdir()} != set(installed):
         raise EvidenceError('Installed mod inventory differs')
-    lock = read_json(dependency_lock_path)
+    lock = read_json(lock_path)
     dependencies = {name[:-4]: path for name, path in installed.items()
                     if name not in ('candidate.jar', 'driver.jar', 'fabric-gametest-api.jar', 'external-library.jar')}
     if 'external-library.jar' in installed:
         verify_external_library(installed['candidate.jar'], installed['external-library.jar'])
     verify_dependencies(target, profile, dependencies, lock)
+    return installed, lock
+
+
+def _expected_run_scenarios(report, target, installed, lock, profile, backend, classic):
     with zipfile.ZipFile(installed['driver.jar']) as jar:
         metadata = json.loads(jar.read('fabric.mod.json'))
-    classic = target.get('buildProfile') == 'fabric-classic'
     if classic:
         if (report.get('startupMode') is not None or report.get('gametestApiVersion') is not None
                 or report.get('dependencyMinimumTest') is not False
@@ -88,6 +91,23 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
     if report.get('scenarioSha256') != expected_hash:
         raise EvidenceError('Scenario contract differs from test driver')
 
+    return expected
+
+
+def _verify_classic_fixtures(report, directory, paths, installed, scenario):
+    if report.get('initialConfigSha256') != report['evidence'][directory + '/initial-cbbg.json']:
+        raise EvidenceError('Classic initial config hash differs')
+    if (scenario == CLASSIC_LOCALES and read_json(paths[directory + '/locale-files.json'])
+            != packaged_locale_counts(installed['candidate.jar'])):
+        raise EvidenceError('Classic locale inventory differs from the candidate')
+    probe_agent = vulkan_probe_agent(scenario)
+    if probe_agent:
+        with zipfile.ZipFile(installed['driver.jar']) as driver:
+            if paths[directory + '/' + probe_agent].read_bytes() != driver.read(probe_agent):
+                raise EvidenceError('Vulkan probe agent differs from the locked test driver')
+
+
+def _verify_saved_evidence(report, game, installed, target, profile, backend, expected, classic, restart_phase):
     evidence = report['evidence']
     log_name = restart_phase + '-launch.log' if restart_phase else 'launch.log'
     directory = 'evidence-' + restart_phase if restart_phase else 'evidence'
@@ -104,17 +124,9 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
     paths = {name: checked_file(game, {'path': name, 'sha256': checksum})
              for name, checksum in evidence.items()}
     log = paths[log_name].read_text()
-    if classic and report.get('initialConfigSha256') != evidence[directory + '/initial-cbbg.json']:
-        raise EvidenceError('Classic initial config hash differs')
     if classic:
-        if (scenario == CLASSIC_LOCALES and read_json(paths[directory + '/locale-files.json'])
-                != packaged_locale_counts(installed['candidate.jar'])):
-            raise EvidenceError('Classic locale inventory differs from the candidate')
-        probe_agent = vulkan_probe_agent(scenario)
-        if probe_agent:
-            with zipfile.ZipFile(installed['driver.jar']) as driver:
-                if paths[directory + '/' + probe_agent].read_bytes() != driver.read(probe_agent):
-                    raise EvidenceError('Vulkan probe agent differs from the locked test driver')
+        scenario = expected[0]
+        _verify_classic_fixtures(report, directory, paths, installed, scenario)
         results, graphics = classic_result(scenario, profile, backend, log, game / directory,
                                            report['exitCode'], restart_phase)
     else:
@@ -127,6 +139,25 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
         if context.get('backend') != backend:
             raise EvidenceError('Graphics context backend differs')
         graphics.update(context=context, contextProfile=context.get('profile'))
+    return results, graphics, len(paths)
+
+
+def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
+                driver_sha256, catalog_path, runtime_lock_path, dependency_lock_path,
+                restart_phase=None):
+    if target.get('loader') != 'fabric':
+        raise EvidenceError('Fabric run validation requires a Fabric target')
+    receipt_path = Path(receipt_path)
+    game = receipt_path.parent.resolve()
+    report = read_json(receipt_path)
+    profile, backend = _verify_run_identity(report, target, source_commit)
+    _verify_run_inputs(report, target, catalog_path, runtime_lock_path, dependency_lock_path, restart_phase)
+    installed, lock = _verify_installed_jars(
+        report, game, target, profile, candidate_sha256, driver_sha256, dependency_lock_path)
+    classic = target.get('buildProfile') == 'fabric-classic'
+    expected = _expected_run_scenarios(report, target, installed, lock, profile, backend, classic)
+    results, graphics, evidence_files = _verify_saved_evidence(
+        report, game, installed, target, profile, backend, expected, classic, restart_phase)
     if report.get('scenarios') != results:
         raise EvidenceError('Scenario summary differs from saved evidence')
     if report.get('graphics') != graphics:
@@ -136,7 +167,7 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
             'startupMode': report.get('startupMode'),
             'source_commit': source_commit, 'receipt_sha256': digest(receipt_path),
             'externalLibrary': 'external-library.jar' in installed,
-            'scenarios': expected, 'evidence_files': len(paths), 'releaseAcceptance': False}
+            'scenarios': expected, 'evidence_files': evidence_files, 'releaseAcceptance': False}
 
 
 def verify_run(receipt_path, target, **inputs):
@@ -161,6 +192,22 @@ def verify_classic_restart_snapshots(prepare, verified, before, after, scenario=
             raise EvidenceError('Classic restart settings snapshot differs: ' + path)
     if any(after[path] != checksum for path, checksum in before.items() if path != mutable):
         raise EvidenceError('Classic restart changed a required persisted file')
+
+
+def _verify_restart_state(game, prepare, verified):
+    before = prepare.get('persistedState')
+    after = verified.get('persistedState')
+    if (not isinstance(before, dict) or not before or not isinstance(after, dict)
+            or before.keys() != after.keys() or verified.get('inputState') != before
+            or any(not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value)
+                   for value in before.values())):
+        raise EvidenceError('Restart input state differs from prepare result')
+    for name, checksum in after.items():
+        checked_file(game, {'path': name, 'sha256': checksum})
+    scenario = verified.get('classicScenario')
+    if restart_state(game, scenario) != after:
+        raise EvidenceError('Restart saved state inventory differs')
+    return before, after, scenario
 
 
 def verify_restart(receipt_path, target, *, control_receipt_path, **inputs):
@@ -188,18 +235,7 @@ def verify_restart(receipt_path, target, *, control_receipt_path, **inputs):
             raise EvidenceError('Restart identity differs: ' + key)
         if prepare[key] != control.get(key):
             raise EvidenceError('Restart control identity differs: ' + key)
-    before = prepare.get('persistedState')
-    after = verified.get('persistedState')
-    if (not isinstance(before, dict) or not before or not isinstance(after, dict)
-            or before.keys() != after.keys() or verified.get('inputState') != before
-            or any(not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value)
-                   for value in before.values())):
-        raise EvidenceError('Restart input state differs from prepare result')
-    for name, checksum in after.items():
-        checked_file(game, {'path': name, 'sha256': checksum})
-    scenario = verified.get('classicScenario')
-    if restart_state(game, scenario) != after:
-        raise EvidenceError('Restart saved state inventory differs')
+    before, after, scenario = _verify_restart_state(game, prepare, verified)
     if target.get('buildProfile') == 'fabric-classic':
         verify_classic_restart_snapshots(prepare, verified, before, after, scenario)
     second.update(prepare_receipt_sha256=first['receipt_sha256'],
