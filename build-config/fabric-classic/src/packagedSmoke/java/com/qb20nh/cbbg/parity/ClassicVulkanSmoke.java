@@ -26,7 +26,7 @@ public final class ClassicVulkanSmoke {
   static int noiseWidth;
   private static Object ditherPipeline;
   private static Method boundTexture;
-  private static Method drawPixels;
+  private static volatile Method drawPixels = null;
   private static Method checkPixels;
   private int ticks;
   private boolean opened;
@@ -43,9 +43,10 @@ public final class ClassicVulkanSmoke {
   }
 
   public static void drawPixelFixture() {
-    if (!CHECK_PIXELS || drawPixels == null) return;
+    Method draw = drawPixels;
+    if (!CHECK_PIXELS || draw == null) return;
     try {
-      drawPixels.invoke(null);
+      draw.invoke(null);
     } catch (ReflectiveOperationException failure) {
       throw new AssertionError("Could not populate the deterministic Vulkan scene", failure);
     }
@@ -72,7 +73,7 @@ public final class ClassicVulkanSmoke {
     }
   }
 
-  public static void observeDither(Object pipeline) {
+  public static synchronized void observeDither(Object pipeline) {
     if (!CHECK_LIFECYCLE && !CHECK_SETTINGS && !CHECK_PIXELS && !CHECK_PIPELINE && !CHECK_SAMPLER)
       return;
     try {
@@ -80,10 +81,10 @@ public final class ClassicVulkanSmoke {
         if (!"cbbg_vulkanmod_dither".equals(pipeline.getClass().getField("name").get(pipeline))) {
           return;
         }
-        ditherPipeline = pipeline;
         boundTexture =
             Class.forName("net.vulkanmod.vulkan.texture.VTextureSelector")
                 .getMethod("getBoundTexture", int.class);
+        ditherPipeline = pipeline;
       }
       if (pipeline != ditherPipeline) return;
       Object noise = boundTexture.invoke(null, 1);
@@ -92,6 +93,17 @@ public final class ClassicVulkanSmoke {
     } catch (ReflectiveOperationException failure) {
       throw new AssertionError("Could not observe the bound Vulkan noise texture", failure);
     }
+  }
+
+  private static synchronized Method pixelCheckMethod() throws ReflectiveOperationException {
+    if (checkPixels == null) {
+      if (noiseWidth != 16) return null;
+      var probe = Class.forName("com.qb20nh.cbbg.parity.ClassicVulkanPixels");
+      Method draw = probe.getMethod("draw");
+      checkPixels = probe.getMethod("check", Minecraft.class, long.class);
+      drawPixels = draw;
+    }
+    return checkPixels;
   }
 
   void tick(Minecraft client) {
@@ -108,13 +120,8 @@ public final class ClassicVulkanSmoke {
         if (joinedAt < 0) joinedAt = presentations;
         if (presentations < joinedAt + 12) return;
         if (CHECK_PIXELS) {
-          if (checkPixels == null) {
-            if (noiseWidth != 16) return;
-            var probe = Class.forName("com.qb20nh.cbbg.parity.ClassicVulkanPixels");
-            drawPixels = probe.getMethod("draw");
-            checkPixels = probe.getMethod("check", Minecraft.class, long.class);
-          }
-          if (!(boolean) checkPixels.invoke(null, client, presentations)) return;
+          Method check = pixelCheckMethod();
+          if (check == null || !(boolean) check.invoke(null, client, presentations)) return;
         } else if (CHECK_SETTINGS) {
           if (settings == null) {
             if (noiseWidth != 64) return;

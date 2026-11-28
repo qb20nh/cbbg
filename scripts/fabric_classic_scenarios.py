@@ -67,6 +67,23 @@ CLASSIC_STACK_PROFILES = (
 )
 CLASSIC_CACHE_SCENARIOS = ('cache-cold', 'cache-warm', 'cache-damaged')
 CLASSIC_CACHE_PROFILES = ('none', 'sodium')
+OPENGL_SCENARIO_PROFILES = {
+    REDUCED_GL_SCENARIO: ('forcegl2',),
+    CLASSIC_MODE_RESTART: CLASSIC_MODE_RESTART_PROFILES,
+    CLASSIC_LOCALES: ('modmenu',),
+    'stack': CLASSIC_STACK_PROFILES,
+    'satin': ('satin',),
+    **dict.fromkeys((*OPENGL_PIXEL_SCENARIOS, OPENGL_LIFECYCLE, OPENGL_SHADER_RECOVERY),
+                    ('none', 'sodium')),
+    **dict.fromkeys(CLASSIC_CACHE_SCENARIOS, CLASSIC_CACHE_PROFILES),
+}
+OPENGL_SCENARIO_FLAGS = {
+    OPENGL_LIFECYCLE: 'openGlLifecycle',
+    OPENGL_SHADER_RECOVERY: 'openGlShaderRecovery',
+    CLASSIC_LOCALES: 'locales',
+    'satin': 'satin',
+    'renderscale': 'renderScale',
+}
 CLASSIC_CACHE_MANIFEST = 'stbn_16x16x8.sha256'
 CLASSIC_CACHE_FRAMES = tuple(f'stbn_16x16x8_{index}.png' for index in range(8))
 CLASSIC_CACHE_TIME = 946684800_000_000_000
@@ -97,20 +114,7 @@ def validate_classic_choice(metadata, scenario, profile, backend):
     if backend == 'opengl':
         if scenario == 'world' and profile != 'vulkanmod':
             return
-        if scenario == REDUCED_GL_SCENARIO and profile == 'forcegl2':
-            return
-        if scenario == CLASSIC_MODE_RESTART and profile in CLASSIC_MODE_RESTART_PROFILES:
-            return
-        if (scenario in (*OPENGL_PIXEL_SCENARIOS, OPENGL_LIFECYCLE, OPENGL_SHADER_RECOVERY)
-                and profile in ('none', 'sodium')):
-            return
-        if scenario == CLASSIC_LOCALES and profile == 'modmenu':
-            return
-        if scenario == 'stack' and profile in CLASSIC_STACK_PROFILES:
-            return
-        if scenario in CLASSIC_CACHE_SCENARIOS and profile in CLASSIC_CACHE_PROFILES:
-            return
-        if scenario == 'satin' and profile == 'satin':
+        if profile in OPENGL_SCENARIO_PROFILES.get(scenario, ()):
             return
         if scenario in ('iris', 'renderscale') and scenario in profile.split('+'):
             return
@@ -152,64 +156,64 @@ def classic_jvm_arguments(candidate, scenario, backend, profile, restart_phase=N
                  '-Dcbbg.test.jar=' + str(candidate),
                  '-Dcbbg.test.sodium=' + str(includes_sodium(profile)).lower()]
     if backend == 'vulkan':
-        arguments += ['-Dorg.lwjgl.system.stackSize=1024', '-Dcbbg.test.vulkanMod=true']
-        if scenario in VULKAN_SCENARIOS:
-            arguments.append('-Dcbbg.test.' + VULKAN_SCENARIOS[scenario] + '=true')
-        if scenario in VULKAN_FORMAT_CASES:
-            mask, expected_format = VULKAN_FORMAT_CASES[scenario]
-            arguments += ['-Dcbbg.test.vulkanFormatWarning=true', '-Dcbbg.test.vulkanFormatMask=' + mask,
-                          '-Dcbbg.test.vulkanSceneFormat=' + str(expected_format)]
-        if scenario in VULKAN_VMA_CASES:
-            mode = VULKAN_VMA_CASES[scenario]
-            arguments.append('-Dcbbg.test.vulkanAllocation=' + mode)
-            if mode == 'resize':
-                arguments += ['-Dcbbg.test.vulkanLifecycle=true', '-Dcbbg.test.vulkanResizedFormat=37',
-                              '-Dcbbg.test.vulkanReloadedFormat=97']
-            else:
-                expected = {'depth': 97, 'float': 37, 'all': 44}[mode]
-                arguments.append('-Dcbbg.test.vulkanSceneFormat=' + str(expected))
-                if mode == 'all':
-                    arguments.append('-Dcbbg.test.vulkanOriginalTarget=true')
-        if scenario in VULKAN_NATIVE_CASES:
-            resource, _, _ = VULKAN_NATIVE_CASES[scenario]
-            arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource, '-Dcbbg.test.vulkanSceneFormat=97']
-        if scenario in VULKAN_SAMPLER_CASES:
-            arguments += ['-Dcbbg.test.vulkanSamplerRecovery=true',
-                          '-Dcbbg.test.vulkanSamplerFault=' + VULKAN_SAMPLER_CASES[scenario]]
-        if scenario in VULKAN_PIPELINE_CASES:
-            fault = VULKAN_PIPELINE_CASES[scenario]
-            arguments += ['-Dcbbg.test.vulkanPipelineRecovery=true', '-Dcbbg.test.vulkanPipelineFault=' + fault]
-            if fault != 'native':
-                arguments.append('-Dcbbg.test.vulkanTrackConstruction=true')
-    else:
-        arguments.append('-Dcbbg.test.compatProfile=' + profile)
-        if profile in CONTEXT_MODS:
-            arguments.append('-Dcbbg.test.contextMod=' + CONTEXT_MODS[profile])
-        if scenario in OPENGL_PIXEL_SCENARIOS:
-            arguments.append('-Dcbbg.test.openGlPixels=true')
-            if scenario in OPENGL_ALLOCATION_CASES:
-                arguments.append('-Dcbbg.test.openGlAllocation=' + OPENGL_ALLOCATION_CASES[scenario][0])
-        elif scenario == OPENGL_LIFECYCLE:
-            arguments.append('-Dcbbg.test.openGlLifecycle=true')
-        elif scenario == OPENGL_SHADER_RECOVERY:
-            arguments.append('-Dcbbg.test.openGlShaderRecovery=true')
-        elif scenario == CLASSIC_LOCALES:
-            arguments.append('-Dcbbg.test.locales=true')
-        elif scenario == 'satin':
-            arguments.append('-Dcbbg.test.satin=true')
-        elif scenario == 'renderscale':
-            arguments.append('-Dcbbg.test.renderScale=true')
-        elif scenario == 'stack':
-            arguments.append('-Dcbbg.test.stack=true')
-            if 'iris' in profile.split('+'):
-                arguments += ['-Dcbbg.test.iris=true', '-Dcbbg.test.irisCycle=true']
-        elif scenario == 'iris':
-            arguments.append('-Dcbbg.test.iris=true')
-            iris_flags = {None: 'irisCycle', 'control': 'irisControl', 'verify': 'restart'}
-            if restart_phase in iris_flags:
-                arguments.append('-Dcbbg.test.' + iris_flags[restart_phase] + '=true')
-        elif scenario == CLASSIC_MODE_RESTART and restart_phase == 'verify':
-            arguments.append('-Dcbbg.test.restart=true')
+        return arguments + _vulkan_jvm_arguments(scenario)
+    return arguments + _opengl_jvm_arguments(scenario, profile, restart_phase)
+
+
+def _vulkan_jvm_arguments(scenario):
+    arguments = ['-Dorg.lwjgl.system.stackSize=1024', '-Dcbbg.test.vulkanMod=true']
+    if scenario in VULKAN_SCENARIOS:
+        arguments.append('-Dcbbg.test.' + VULKAN_SCENARIOS[scenario] + '=true')
+    if scenario in VULKAN_FORMAT_CASES:
+        mask, expected_format = VULKAN_FORMAT_CASES[scenario]
+        arguments += ['-Dcbbg.test.vulkanFormatWarning=true', '-Dcbbg.test.vulkanFormatMask=' + mask,
+                      '-Dcbbg.test.vulkanSceneFormat=' + str(expected_format)]
+    if scenario in VULKAN_VMA_CASES:
+        mode = VULKAN_VMA_CASES[scenario]
+        arguments.append('-Dcbbg.test.vulkanAllocation=' + mode)
+        if mode == 'resize':
+            arguments += ['-Dcbbg.test.vulkanLifecycle=true', '-Dcbbg.test.vulkanResizedFormat=37',
+                          '-Dcbbg.test.vulkanReloadedFormat=97']
+        else:
+            expected = {'depth': 97, 'float': 37, 'all': 44}[mode]
+            arguments.append('-Dcbbg.test.vulkanSceneFormat=' + str(expected))
+            if mode == 'all':
+                arguments.append('-Dcbbg.test.vulkanOriginalTarget=true')
+    if scenario in VULKAN_NATIVE_CASES:
+        resource, _, _ = VULKAN_NATIVE_CASES[scenario]
+        arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource, '-Dcbbg.test.vulkanSceneFormat=97']
+    if scenario in VULKAN_SAMPLER_CASES:
+        arguments += ['-Dcbbg.test.vulkanSamplerRecovery=true',
+                      '-Dcbbg.test.vulkanSamplerFault=' + VULKAN_SAMPLER_CASES[scenario]]
+    if scenario in VULKAN_PIPELINE_CASES:
+        fault = VULKAN_PIPELINE_CASES[scenario]
+        arguments += ['-Dcbbg.test.vulkanPipelineRecovery=true', '-Dcbbg.test.vulkanPipelineFault=' + fault]
+        if fault != 'native':
+            arguments.append('-Dcbbg.test.vulkanTrackConstruction=true')
+    return arguments
+
+
+def _opengl_jvm_arguments(scenario, profile, restart_phase):
+    arguments = ['-Dcbbg.test.compatProfile=' + profile]
+    if profile in CONTEXT_MODS:
+        arguments.append('-Dcbbg.test.contextMod=' + CONTEXT_MODS[profile])
+    if scenario in OPENGL_PIXEL_SCENARIOS:
+        arguments.append('-Dcbbg.test.openGlPixels=true')
+        if scenario in OPENGL_ALLOCATION_CASES:
+            arguments.append('-Dcbbg.test.openGlAllocation=' + OPENGL_ALLOCATION_CASES[scenario][0])
+    elif scenario in OPENGL_SCENARIO_FLAGS:
+        arguments.append('-Dcbbg.test.' + OPENGL_SCENARIO_FLAGS[scenario] + '=true')
+    elif scenario == 'stack':
+        arguments.append('-Dcbbg.test.stack=true')
+        if 'iris' in profile.split('+'):
+            arguments += ['-Dcbbg.test.iris=true', '-Dcbbg.test.irisCycle=true']
+    elif scenario == 'iris':
+        arguments.append('-Dcbbg.test.iris=true')
+        iris_flags = {None: 'irisCycle', 'control': 'irisControl', 'verify': 'restart'}
+        if restart_phase in iris_flags:
+            arguments.append('-Dcbbg.test.' + iris_flags[restart_phase] + '=true')
+    elif scenario == CLASSIC_MODE_RESTART and restart_phase == 'verify':
+        arguments.append('-Dcbbg.test.restart=true')
     return arguments
 
 
