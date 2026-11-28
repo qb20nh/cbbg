@@ -116,6 +116,33 @@ def _suite_runs(suite, profiles, available_backends, supported_scenarios):
     return runs
 
 
+def _reserve_receipt(base, reference, paths):
+    receipt = checked_file(base, reference)
+    if receipt in paths:
+        raise EvidenceError('Receipt reused for different required runs')
+    paths.add(receipt)
+    return receipt
+
+
+def _control_receipt_argument(base, row, restart, paths):
+    if restart:
+        if 'control_receipt' not in row:
+            raise EvidenceError('Restart result requires an explicit control receipt')
+        return {'control_receipt_path': _reserve_receipt(base, row['control_receipt'], paths)}
+    if 'control_receipt' in row:
+        raise EvidenceError('Ordinary result cannot include a control receipt')
+    return {}
+
+
+def _verify_required_configuration(result, cell, requirement):
+    if (result['profile'] != cell[1] or result['backend'] != cell[2]
+            or result['scenarios'] != requirement['entrypoints']
+            or result.get('startupMode') != requirement['startupMode']):
+        raise EvidenceError('Saved run differs from required configuration: ' + str(cell))
+    if result.get('externalLibrary', False) != requirement.get('externalLibrary', False):
+        raise EvidenceError('Separate library installation differs from the required configuration')
+
+
 def verify_results(index_path, target, contract_path, driver_hashes, *, metadata_path=None,
                    driver_paths=None, test_dependencies=None, acceptance_inputs=None, **inputs):
     index_path = Path(index_path)
@@ -137,22 +164,9 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
     paths = set()
     for cell, requirement in expected.items():
         row = supplied[cell]
-        receipt = checked_file(index_path.parent, row['receipt'])
-        if receipt in paths:
-            raise EvidenceError('Receipt reused for different required runs')
-        paths.add(receipt)
+        receipt = _reserve_receipt(index_path.parent, row['receipt'], paths)
         verifier = verify_restart if requirement['restart'] else verify_run
-        extra = {}
-        if requirement['restart']:
-            if 'control_receipt' not in row:
-                raise EvidenceError('Restart result requires an explicit control receipt')
-            control_receipt = checked_file(index_path.parent, row['control_receipt'])
-            if control_receipt in paths:
-                raise EvidenceError('Receipt reused for different required runs')
-            paths.add(control_receipt)
-            extra['control_receipt_path'] = control_receipt
-        elif 'control_receipt' in row:
-            raise EvidenceError('Ordinary result cannot include a control receipt')
+        extra = _control_receipt_argument(index_path.parent, row, requirement['restart'], paths)
         run_inputs = dict(inputs, driver_sha256=driver_hashes[cell[0]])
         if 'reuse' in row:
             if driver_paths is None or test_dependencies is None or acceptance_inputs is None:
@@ -161,12 +175,7 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
                 current_driver=driver_paths[cell[0]], dependencies=test_dependencies,
                 current_inputs=acceptance_inputs, base=index_path.parent))
         result = verifier(receipt, target, **extra, **run_inputs)
-        if (result['profile'] != cell[1] or result['backend'] != cell[2]
-                or result['scenarios'] != requirement['entrypoints']
-                or result.get('startupMode') != requirement['startupMode']):
-            raise EvidenceError('Saved run differs from required configuration: ' + str(cell))
-        if result.get('externalLibrary', False) != requirement.get('externalLibrary', False):
-            raise EvidenceError('Separate library installation differs from the required configuration')
+        _verify_required_configuration(result, cell, requirement)
         results.append(dict(result, suite=cell[0]))
     if metadata_path is None:
         metadata_path = ROOT / read_json(contract_path)['ordinaryMetadata']
