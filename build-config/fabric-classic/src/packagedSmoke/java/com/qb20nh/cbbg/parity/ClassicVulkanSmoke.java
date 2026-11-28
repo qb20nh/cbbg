@@ -114,9 +114,7 @@ public final class ClassicVulkanSmoke {
         checkInstallation(client);
         opened = true;
         ClassicPackagedSmoke.createWorld(client);
-      } else if (opened
-          && client.player != null
-          && (client.screen == null || settings != null || warning != null)) {
+      } else if (worldReady(client)) {
         if (joinedAt < 0) joinedAt = presentations;
         if (presentations < joinedAt + 12 || !checkScenario(client)) return;
         System.out.println("CBBG_CLASSIC_VULKAN_WORLD presentations=" + (presentations - joinedAt));
@@ -126,6 +124,12 @@ public final class ClassicVulkanSmoke {
     } catch (Exception failure) {
       throw new IllegalStateException("VulkanMod world fixture failed", failure);
     }
+  }
+
+  private boolean worldReady(Minecraft client) {
+    return opened
+        && client.player != null
+        && (client.screen == null || settings != null || warning != null);
   }
 
   private boolean checkScenario(Minecraft client) throws Exception {
