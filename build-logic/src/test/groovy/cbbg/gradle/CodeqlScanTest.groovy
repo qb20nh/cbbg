@@ -16,16 +16,25 @@ class CodeqlScanTest {
         new JsonSlurper().parse(new File(System.getProperty('cbbg.repository'), 'targets.json')) as Map
     }
 
+    private static Map<String, Map> expectedOwners(Map data) {
+        Set ids = (data.ciTargets + ['26.2-fabric']) as Set
+        Map byId = data.targets.collectEntries { [(it.id): it] }
+        data.targets.findAll { it.implemented || ids.contains(it.id) }.collectEntries { target ->
+            String owner = target.artifactOf ?: target.id
+            [(owner): byId[owner]]
+        }
+    }
+
     @Test
     void coversArtifactOwnersAndPreservesHistoricalCategory() {
-        List<Map> rows = CodeqlScan.targets(new TargetCatalog(catalog()), '26.2-fabric')
-        assertEquals(['1.20.1-fabric', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'] as Set,
-                rows*.id as Set)
-        assertEquals(6, rows.size())
+        Map data = catalog()
+        Set owners = expectedOwners(data).keySet()
+        List<Map> rows = CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')
+        assertEquals(owners, rows*.id as Set)
+        assertEquals(owners.size(), rows.size())
         assertEquals('/language:java-kotlin', rows.find { it.id == '26.2-fabric' }.category)
         assertEquals('/language:java-kotlin/target:26.1-fabric', rows.find { it.id == '26.1-fabric' }.category)
-        assertEquals(6, rows*.category.toSet().size())
-        Map data = catalog()
+        assertEquals(owners.size(), rows*.category.toSet().size())
         data.ciTargets.remove('26.2-fabric')
         data.targets.find { it.id == '26.2-fabric' }.implemented = false
         assertFalse(CodeqlScan.targets(new TargetCatalog(data), '')*.id.contains('26.2-fabric'))
@@ -34,14 +43,18 @@ class CodeqlScanTest {
 
     @Test
     void includesNewImplementedOwnersEvenOutsideCiSelection() {
-        Map data = catalog()
-        data.ciTargets.remove('1.21.11-fabric')
-        data.targets.find { it.id == '1.21.11-fabric' }.implemented = false
-        assertFalse(CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')*.id.contains('1.21.11-fabric'))
-        data.targets.find { it.id == '1.21.11-fabric' }.implemented = true
-        assertTrue(CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')*.id.contains('1.21.11-fabric'))
+        for (String id : ['1.21.11-fabric', '1.12.2-legacy-fabric', '1.7.10-legacy-fabric']) {
+            Map data = catalog()
+            data.ciTargets.remove(id)
+            Map target = data.targets.find { it.id == id }
+            target.implemented = false
+            assertFalse(CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')*.id.contains(id))
+            target.implemented = true
+            Map scan = CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric').find { it.id == id }
+            assertEquals(target.buildProfile, scan.buildProfile)
+        }
         assertThrows(IllegalArgumentException) {
-            CodeqlScan.targets(new TargetCatalog(data), 'unknown')
+            CodeqlScan.targets(new TargetCatalog(catalog()), 'unknown')
         }
     }
 
@@ -51,8 +64,9 @@ class CodeqlScanTest {
         root.mkdirs()
         new File(root, 'settings.gradle').text = "rootProject.name = 'codeql-test'\n"
         new File(root, 'build.gradle').text = "plugins { id 'cbbg.targets' }\n"
-        new File(root, 'targets.json').text = JsonOutput.toJson(catalog())
-        for (String profile : ['fabric-classic', 'fabric-modern', 'fabric-upstream']) {
+        Map data = catalog()
+        new File(root, 'targets.json').text = JsonOutput.toJson(data)
+        for (String profile : expectedOwners(data).values()*.buildProfile.toSet()) {
             File build = new File(root, 'build-config/' + profile + '/build.gradle')
             build.parentFile.mkdirs()
             build.text = ''
@@ -106,9 +120,10 @@ elif args[1] == 'analyze':
         File root = fixture()
         runner(root).build()
         File output = new File(root, '.gradle/codeql-results')
-        assertEquals(['1.20.1-fabric.sarif', '1.21.1-fabric.sarif', '1.21.11-fabric.sarif', '26.1-fabric.sarif',
-                      '26.2-fabric.sarif', '26.2-fabric-target.sarif', '26.3-fabric.sarif'] as Set,
-                new File(output, 'sarif').list() as Set)
+        Set owners = expectedOwners(catalog()).keySet()
+        Set<String> reports = owners.collect { it + '.sarif' } as Set
+        reports.add('26.2-fabric-target.sarif')
+        assertEquals(reports, new File(output, 'sarif').list() as Set)
         Map primary = new JsonSlurper().parse(new File(output, 'sarif/26.2-fabric.sarif')) as Map
         Map target = new JsonSlurper().parse(new File(output, 'sarif/26.2-fabric-target.sarif')) as Map
         assertEquals('/language:java-kotlin/', primary.runs.first().automationDetails.id)
@@ -117,8 +132,8 @@ elif args[1] == 'analyze':
         assertEquals(primary, target)
         List<Map> calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it) as Map }
         List<Map> builds = calls.findAll { it.args[1] == 'trace-command' }
-        assertEquals(6, builds*.args.collect { it[2] }.toSet().size())
-        assertEquals(6, calls.count { it.args[1] == 'analyze' })
+        assertEquals(owners, builds.collect { new File(it.args[2] as String).name }.toSet())
+        assertEquals(owners.size(), calls.count { it.args[1] == 'analyze' })
         builds.each { call ->
             assertTrue(new File(call.java as String).isDirectory())
             List<String> command = call.args.drop(4)
@@ -137,7 +152,7 @@ elif args[1] == 'analyze':
             assertFalse(new File(call.args[2] as String).exists())
         }
         runner(root).build()
-        assertEquals(48, new File(root, 'calls.jsonl').readLines().size())
+        assertEquals(8 * owners.size(), new File(root, 'calls.jsonl').readLines().size())
     }
 
     @Test
