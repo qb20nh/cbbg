@@ -92,6 +92,11 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
+    optimizedSmoke {
+        java.srcDir(new File(repositoryRoot, 'adapters/legacy-fabric/common/src/optimizedSmoke/java'))
+        resources.srcDir(new File(repositoryRoot, 'adapters/legacy-fabric/common/src/optimizedSmoke/resources'))
+        compileClasspath += sourceSets.main.compileClasspath
+    }
     parity {
         java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/parity/java'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
@@ -100,6 +105,10 @@ sourceSets {
 }
 tasks.named('compileSmokeJava', JavaCompile) {
     source(new File(repositoryRoot, 'core/src/testSupport/java/com/qb20nh/cbbg/reference/DitherReference.java'))
+}
+tasks.named('compileOptimizedSmokeJava', JavaCompile) {
+    source(new File(repositoryRoot,
+            "adapters/legacy-fabric/${target.minecraft}/src/smoke/java/com/qb20nh/cbbg/smoke/CommandRoutingParity.java"))
 }
 def allocationReport = layout.buildDirectory.file('gl2-allocation/report.json')
 def noiseImagesReport = layout.buildDirectory.file('gl2-noise-images/report.json')
@@ -274,10 +283,22 @@ def remappedSmoke = tasks.register('remapPackagedSmokeJar', net.fabricmc.loom.ta
     destinationDirectory = layout.buildDirectory.dir('verification')
     addNestedDependencies = false
 }
+def optimizedSmokeJar = tasks.register('optimizedSmokeJar', Jar) {
+    archiveClassifier = 'optimized-smoke-named'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/smoke')
+    from(sourceSets.optimizedSmoke.output)
+}
+def remappedOptimizedSmoke = tasks.register('remapOptimizedSmokeJar', net.fabricmc.loom.task.RemapJarTask) {
+    dependsOn optimizedSmokeJar
+    inputFile.set(optimizedSmokeJar.flatMap { it.archiveFile })
+    archiveClassifier = 'optimized-smoke'
+    destinationDirectory = layout.buildDirectory.dir('verification')
+    addNestedDependencies = false
+}
 tasks.register('ciCheck') {
     group = 'verification'
     description = 'Check the Legacy Fabric mod and its packaged smoke driver.'
-    dependsOn tasks.named('check'), tasks.named('checkPackages'), remappedSmoke
+    dependsOn tasks.named('check'), tasks.named('checkPackages'), remappedSmoke, remappedOptimizedSmoke
 }
 def canonicalLanguages = new File(repositoryRoot, 'src/main/resources/assets/cbbg/lang')
 ext.legacyLanguageMinecraft = target.minecraft
