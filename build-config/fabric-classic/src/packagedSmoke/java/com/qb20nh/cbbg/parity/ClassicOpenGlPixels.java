@@ -171,11 +171,14 @@ public final class ClassicOpenGlPixels {
       if (screenshotErrors != 0
           || windowErrors != 0
           || alphaErrors != 0
-          || enabled != (changed > 0)
-          || enabled != (topOriginErrors > 0)) {
+          || !hasExpectedNoise(enabled, changed, topOriginErrors)) {
         throw new AssertionError("OpenGL output differs from the deterministic CPU pixels");
       }
     }
+  }
+
+  private static boolean hasExpectedNoise(boolean enabled, int changed, int topOriginErrors) {
+    return enabled == (changed > 0) && enabled == (topOriginErrors > 0);
   }
 
   private static float referenceInput(int strip, boolean ramp, int channel) {
