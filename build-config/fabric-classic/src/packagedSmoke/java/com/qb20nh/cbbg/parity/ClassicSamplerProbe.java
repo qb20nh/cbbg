@@ -38,10 +38,7 @@ final class ClassicSamplerProbe {
                     super.visitFieldInsn(opcode, owner, field, type);
                     if (image
                         && method.equals("createTextureImage")
-                        && opcode == Opcodes.PUTFIELD
-                        && owner.equals(IMAGE)
-                        && field.equals("mainImageView")
-                        && type.equals("J")) {
+                        && writesMainView(opcode, owner, field, type)) {
                       super.visitVarInsn(Opcodes.ALOAD, 1);
                       super.visitMethodInsn(
                           Opcodes.INVOKESTATIC,
@@ -56,11 +53,7 @@ final class ClassicSamplerProbe {
                   @Override
                   public void visitMethodInsn(
                       int opcode, String owner, String invoked, String type, boolean isInterface) {
-                    if (!image
-                        && opcode == Opcodes.INVOKEINTERFACE
-                        && owner.equals(CACHE)
-                        && invoked.equals("getOrDefault")
-                        && type.equals("(SJ)J")) {
+                    if (!image && readsSamplerCache(opcode, owner, invoked, type)) {
                       super.visitMethodInsn(
                           Opcodes.INVOKESTATIC,
                           FIXTURE,
@@ -68,11 +61,7 @@ final class ClassicSamplerProbe {
                           "(L" + CACHE + ";SJ)J",
                           false);
                       sites[0]++;
-                    } else if (!image
-                        && opcode == Opcodes.INVOKESTATIC
-                        && owner.equals("org/lwjgl/vulkan/VK10")
-                        && invoked.equals("vkCreateSampler")
-                        && type.equals(CREATE)) {
+                    } else if (!image && createsSampler(opcode, owner, invoked, type)) {
                       super.visitMethodInsn(
                           Opcodes.INVOKESTATIC,
                           FIXTURE,
@@ -90,5 +79,26 @@ final class ClassicSamplerProbe {
             0);
     System.out.println("CBBG_SAMPLER_AGENT class=" + className + " hooks=" + sites[0]);
     return sites[0] == (image ? 1 : 2) ? writer.toByteArray() : null;
+  }
+
+  private static boolean writesMainView(int opcode, String owner, String field, String type) {
+    return opcode == Opcodes.PUTFIELD
+        && owner.equals(IMAGE)
+        && field.equals("mainImageView")
+        && type.equals("J");
+  }
+
+  private static boolean readsSamplerCache(int opcode, String owner, String name, String type) {
+    return opcode == Opcodes.INVOKEINTERFACE
+        && owner.equals(CACHE)
+        && name.equals("getOrDefault")
+        && type.equals("(SJ)J");
+  }
+
+  private static boolean createsSampler(int opcode, String owner, String name, String type) {
+    return opcode == Opcodes.INVOKESTATIC
+        && owner.equals("org/lwjgl/vulkan/VK10")
+        && name.equals("vkCreateSampler")
+        && type.equals(CREATE);
   }
 }

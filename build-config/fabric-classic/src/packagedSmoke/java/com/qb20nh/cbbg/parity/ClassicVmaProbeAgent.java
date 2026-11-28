@@ -68,15 +68,19 @@ public final class ClassicVmaProbeAgent {
             if (MEMORY_MANAGER.equals(name) && mod.equals(source)) {
               return attachProbe(bytes, name, true);
             }
-            if (nativeProbe
-                && ((NATIVE_TARGETS.contains(name) && mod.equals(source))
-                    || (scene.equals(name) && candidate.equals(source)))) {
+            if (nativeProbe && isNativeProbeTarget(name, source, mod, scene, candidate)) {
               return attachProbe(bytes, name, false);
             }
             // skipcq: JAVA-W1066
             return null;
           }
         });
+  }
+
+  private static boolean isNativeProbeTarget(
+      String name, URL source, URL mod, String scene, URL candidate) {
+    return (NATIVE_TARGETS.contains(name) && mod.equals(source))
+        || (scene.equals(name) && candidate.equals(source));
   }
 
   private static byte[] attachProbe(byte[] bytes, String ownerClass, boolean vma) {
@@ -98,10 +102,7 @@ public final class ClassicVmaProbeAgent {
                   @Override
                   public void visitCode() {
                     super.visitCode();
-                    if (vma
-                        && name.equals("freeImage")
-                        && descriptor.equals("(JJ)V")
-                        && (access & Opcodes.ACC_STATIC) != 0) {
+                    if (vma && freesImage(access, name, descriptor)) {
                       super.visitVarInsn(Opcodes.LLOAD, 0);
                       super.visitMethodInsn(
                           Opcodes.INVOKESTATIC, FIXTURE, "observeFree", "(J)V", false);
@@ -116,11 +117,7 @@ public final class ClassicVmaProbeAgent {
                       String name,
                       String descriptor,
                       boolean isInterface) {
-                    if (vma
-                        && opcode == Opcodes.INVOKESTATIC
-                        && owner.equals("org/lwjgl/util/vma/Vma")
-                        && name.equals("vmaCreateImage")
-                        && descriptor.equals(ALLOCATE)) {
+                    if (vma && createsImage(opcode, owner, name, descriptor)) {
                       super.visitMethodInsn(
                           Opcodes.INVOKESTATIC,
                           FIXTURE,
@@ -148,6 +145,19 @@ public final class ClassicVmaProbeAgent {
     }
     System.out.println("CBBG_NATIVE_AGENT class=" + ownerClass + " calls=" + sites[0]);
     return sites[0] > 0 ? writer.toByteArray() : null;
+  }
+
+  private static boolean freesImage(int access, String name, String descriptor) {
+    return name.equals("freeImage")
+        && descriptor.equals("(JJ)V")
+        && (access & Opcodes.ACC_STATIC) != 0;
+  }
+
+  private static boolean createsImage(int opcode, String owner, String name, String descriptor) {
+    return opcode == Opcodes.INVOKESTATIC
+        && owner.equals("org/lwjgl/util/vma/Vma")
+        && name.equals("vmaCreateImage")
+        && descriptor.equals(ALLOCATE);
   }
 
   private static boolean redirectNative(MethodVisitor visitor, String name, String descriptor) {

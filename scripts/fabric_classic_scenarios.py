@@ -345,29 +345,34 @@ def classic_gl_context(log, scenario, profile, gpu):
 
 def validate_satin(log, width, height):
     stages = re.findall(r'CBBG_CLASSIC_SATIN_STAGE ([^\r\n]+)', log)
+    # Preserve validation of archived runs that also covered RGBA32F.
+    passed = int(one_reading(log, r'CBBG_CLASSIC_SATIN_PASS cases=(12|24) readableDepth=3(?=\r?\n|\Z)'))
+    per_stage = passed // 4
     size = f'{width}x{height}'
-    if stages != [f'initial {size} cases=6', f'reloaded {size} cases=12',
-                  f'smaller {width - 64}x{height - 48} cases=18', f'restored {size} cases=24']:
+    if stages != [f'initial {size} cases={per_stage}', f'reloaded {size} cases={2 * per_stage}',
+                  f'smaller {width - 64}x{height - 48} cases={3 * per_stage}',
+                  f'restored {size} cases={passed}']:
         raise ValueError('Incomplete Satin framebuffer checks')
-    one_reading(log, r'CBBG_CLASSIC_SATIN_PASS cases=(24) readableDepth=3(?=\r?\n|\Z)')
 
 
 def renderscale_captures(log, width, height):
+    passed = int(one_reading(log, r'CBBG_CLASSIC_RENDERSCALE_PASS cases=(\d+)(?=\r?\n|\Z)'))
     expected = []
     captures = {}
     for scale in (0.5, 1.0, 2.0):
         world = f'{int(width * scale)}x{int(height * scale)}'
         default_filter = 'linear' if scale > 1 else 'nearest'
         block = 2 if scale < 1 else 1
-        for mode, format_id, filtering, grid in (
-                ('enabled', 34842, default_filter, block), ('enabled', 34842, 'linear', block),
-                ('enabled', 34836, default_filter, block), ('disabled', 32856, default_filter, 0)):
+        profiles = [('enabled', 34842, default_filter, block), ('enabled', 34842, 'linear', block)]
+        if passed == 12:  # Archived runs also exercised RGBA32F.
+            profiles.append(('enabled', 34836, default_filter, block))
+        profiles.append(('disabled', 32856, default_filter, 0))
+        for mode, format_id, filtering, grid in profiles:
             if grid:
                 captures[f'grid-{len(expected)}.png'] = (width, height)
             expected.append(f'scale={scale} mode={mode} format={format_id} filter={filtering} '
                             f'world={world} block={grid}')
     cases = re.findall(r'CBBG_CLASSIC_RENDERSCALE_CASE ([^\r\n]+)', log)
-    passed = int(one_reading(log, r'CBBG_CLASSIC_RENDERSCALE_PASS cases=(\d+)(?=\r?\n|\Z)'))
     if cases != expected or passed != len(expected):
         raise ValueError('Incomplete RenderScale framebuffer and grid checks')
     return captures
@@ -483,13 +488,13 @@ def vulkan_fallback_captures(log, evidence, scenario, scenes, width, height):
 def vulkan_lifecycle_captures(log, scenes, width, height, resized_format='97'):
     resized = (width - 64, height - 48)
     actual_size = tuple(map(int, one_reading(log, r'CBBG_CLASSIC_VULKAN_LIFECYCLE width=(\d+) height=(\d+)')))
-    expected = ([('97', 'false'), (swap, 'true'), ('109', 'false'), ('97', 'false')]
+    expected = ([('97', 'false'), (swap, 'true'), ('97', 'false'), ('97', 'false')]
                 + [(resized_format, 'false'), ('97', 'false')] for swap in ('37', '44'))
     if (actual_size != resized or scenes not in expected
             or 'CBBG_CLASSIC_VULKAN_NOISE sampled=32 pending-edit=16' not in log):
         raise ValueError('Incomplete Vulkan lifecycle evidence')
     captures = {name: (width, height) for name in (
-        'vulkan-demo-before.png', 'vulkan-disabled.png', 'vulkan-rgba32f.png')}
+        'vulkan-demo-before.png', 'vulkan-disabled.png', 'vulkan-demo-restored.png')}
     captures.update({'vulkan-world.png': resized, 'vulkan-resized.png': resized})
     return captures
 

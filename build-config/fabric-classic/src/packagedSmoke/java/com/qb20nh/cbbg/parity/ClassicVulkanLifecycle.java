@@ -13,9 +13,8 @@ final class ClassicVulkanLifecycle {
   private enum Phase {
     INITIAL,
     DISABLED,
-    PRECISION,
+    DEMO_RESTORED,
     REGENERATED,
-    RESTORED,
     RESIZED,
     RELOADED
   }
@@ -44,33 +43,22 @@ final class ClassicVulkanLifecycle {
           throw new AssertionError("A dither pass ran after CBBG was disabled");
         }
         capture(client, "vulkan-disabled.png", false);
-        command(client, "cbbg format set rgba32f");
         command(client, "cbbg mode set demo");
         command(client, "cbbg stbn size 32");
-        phase = Phase.PRECISION;
+        phase = Phase.DEMO_RESTORED;
       }
-      case PRECISION -> {
-        checkSceneFormat(109); // RGBA32F
+      case DEMO_RESTORED -> {
+        checkSceneFormat(97); // RGBA16F
         if (ClassicVulkanSmoke.noiseWidth != 16) {
           throw new AssertionError("Editing the noise size replaced the texture before generation");
         }
-        capture(client, "vulkan-rgba32f.png", true);
+        capture(client, "vulkan-demo-restored.png", true);
         command(client, "cbbg stbn generate");
         phase = Phase.REGENERATED;
       }
       case REGENERATED -> {
         if (ClassicVulkanSmoke.noiseWidth != 32) return false;
-        var manifest = client.gameDirectory.toPath().resolve(".cbbg/stbn_32x32x8.sha256");
-        if (!Files.isRegularFile(manifest)) throw new AssertionError("New noise cache is missing");
-        System.out.println("CBBG_CLASSIC_VULKAN_NOISE sampled=32 pending-edit=16");
-        command(client, "cbbg format set rgba16f");
-        phase = Phase.RESTORED;
-      }
-      case RESTORED -> {
-        checkSceneFormat(97);
-        width = client.getWindow().getWidth() - 64;
-        height = client.getWindow().getHeight() - 48;
-        GLFW.glfwSetWindowSize(client.getWindow().getWindow(), width, height);
+        resizeAfterNoiseGeneration(client);
         phase = Phase.RESIZED;
       }
       case RESIZED -> {
@@ -83,21 +71,35 @@ final class ClassicVulkanLifecycle {
         phase = Phase.RELOADED;
       }
       case RELOADED -> {
-        if (!reload.isDone() || client.getOverlay() != null) return false;
-        reload.join();
-        checkSceneFormat(
-            Integer.getInteger(
-                "cbbg.test.vulkanReloadedFormat",
-                Integer.getInteger("cbbg.test.vulkanResizedFormat", 97)));
-        if (ClassicVulkanSmoke.noiseWidth != 32) {
-          throw new AssertionError("Resource reload lost the 32-pixel noise texture");
-        }
-        capture(client, "vulkan-world.png", true);
-        System.out.println("CBBG_CLASSIC_VULKAN_LIFECYCLE width=" + width + " height=" + height);
-        return true;
+        return verifyReload(client);
       }
     }
     waitUntil = presents + 12;
     return false;
+  }
+
+  private void resizeAfterNoiseGeneration(Minecraft client) throws Exception {
+    var manifest = client.gameDirectory.toPath().resolve(".cbbg/stbn_32x32x8.sha256");
+    if (!Files.isRegularFile(manifest)) throw new AssertionError("New noise cache is missing");
+    System.out.println("CBBG_CLASSIC_VULKAN_NOISE sampled=32 pending-edit=16");
+    checkSceneFormat(97);
+    width = client.getWindow().getWidth() - 64;
+    height = client.getWindow().getHeight() - 48;
+    GLFW.glfwSetWindowSize(client.getWindow().getWindow(), width, height);
+  }
+
+  private boolean verifyReload(Minecraft client) throws Exception {
+    if (!reload.isDone() || client.getOverlay() != null) return false;
+    reload.join();
+    checkSceneFormat(
+        Integer.getInteger(
+            "cbbg.test.vulkanReloadedFormat",
+            Integer.getInteger("cbbg.test.vulkanResizedFormat", 97)));
+    if (ClassicVulkanSmoke.noiseWidth != 32) {
+      throw new AssertionError("Resource reload lost the 32-pixel noise texture");
+    }
+    capture(client, "vulkan-world.png", true);
+    System.out.println("CBBG_CLASSIC_VULKAN_LIFECYCLE width=" + width + " height=" + height);
+    return true;
   }
 }

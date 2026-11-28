@@ -135,6 +135,11 @@ class ClassicScenarioTests(unittest.TestCase):
                'CBBG_CLASSIC_SATIN_STAGE restored 800x600 cases=24\n'
                'CBBG_CLASSIC_SATIN_PASS cases=24 readableDepth=3\n')
         classic_result('satin', 'satin', 'opengl', log, self.evidence, 0)
+        half_float = (log.replace('cases=6', 'cases=3').replace('reloaded 800x600 cases=12', 'reloaded 800x600 cases=6')
+                      .replace('cases=18', 'cases=9').replace('cases=24', 'cases=12'))
+        classic_result('satin', 'satin', 'opengl', half_float, self.evidence, 0)
+        with self.assertRaisesRegex(ValueError, 'Incomplete Satin'):
+            classic_result('satin', 'satin', 'opengl', half_float.replace('cases=9', 'cases=18'), self.evidence, 0)
         for invalid in (log.replace('736x552', '800x600'), log.replace('readableDepth=3', 'readableDepth=1')):
             with self.assertRaises(ValueError):
                 classic_result('satin', 'satin', 'opengl', invalid, self.evidence, 0)
@@ -173,6 +178,14 @@ class ClassicScenarioTests(unittest.TestCase):
             classic_result('renderscale', profile, 'opengl', log, self.evidence, 0)
         iris.write_text(CLASSIC_IRIS_OPTIONS)
         self.check_stack_with_renderscale_log(log, profile)
+        half_float = ''.join(line for line in log.splitlines(keepends=True) if 'format=34836' not in line)
+        half_float = half_float.replace('cases=12', 'cases=9')
+        self.write_capture(self.evidence / 'grid-3.png', 800, 600)
+        self.write_capture(self.evidence / 'grid-7.png', 800, 600)
+        classic_result('renderscale', profile, 'opengl', half_float, self.evidence, 0)
+        with self.assertRaisesRegex(ValueError, 'RenderScale framebuffer and grid'):
+            classic_result('renderscale', profile, 'opengl', half_float.replace('format=34842', 'format=34836', 1),
+                           self.evidence, 0)
         (self.evidence / 'grid-0.png').unlink()
         with self.assertRaises(FileNotFoundError):
             classic_result('renderscale', profile, 'opengl', log, self.evidence, 0)
@@ -401,7 +414,7 @@ class ClassicScenarioTests(unittest.TestCase):
         (self.evidence / 'final-cbbg.json').write_text(json.dumps({**config, 'stbnSize': 32}))
         self.write_capture(self.capture, 736, 552)
         self.write_capture(self.evidence / 'vulkan-resized.png', 736, 552)
-        for file in ('vulkan-demo-before.png', 'vulkan-disabled.png', 'vulkan-rgba32f.png'):
+        for file in ('vulkan-demo-before.png', 'vulkan-disabled.png', 'vulkan-demo-restored.png'):
             self.write_capture(self.evidence / file, 800, 600)
         log = (self.log + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
                'CBBG_CLASSIC_VULKAN_REJECT depth format=129\n'
@@ -411,7 +424,7 @@ class ClassicScenarioTests(unittest.TestCase):
                'CBBG_CLASSIC_VULKAN_NOISE sampled=32 pending-edit=16\n'
                'CBBG_CLASSIC_VULKAN_LIFECYCLE width=736 height=552\n'
                'CBBG_CLASSIC_VULKAN_SCENE format=44 disabled=true\n'
-               'CBBG_CLASSIC_VULKAN_SCENE format=109 disabled=false\n'
+               'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
                'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
                'CBBG_CLASSIC_VULKAN_SCENE format=37 disabled=false\n')
         restored = 'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
@@ -419,6 +432,9 @@ class ClassicScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Vulkan lifecycle evidence'):
             classic_result(scenario, 'vulkanmod', 'vulkan', log + restored.replace('97', '37'),
                            self.evidence, 0)
+        wrong_precision = log.replace('format=97', 'format=109', 1) + restored
+        with self.assertRaisesRegex(ValueError, 'Vulkan lifecycle evidence'):
+            classic_result(scenario, 'vulkanmod', 'vulkan', wrong_precision, self.evidence, 0)
 
     def test_native_allocation_retry_requires_each_created_handle_released(self):
         scenario = 'vulkan-native-framebuffer'

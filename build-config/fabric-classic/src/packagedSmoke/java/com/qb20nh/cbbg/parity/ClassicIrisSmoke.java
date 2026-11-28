@@ -1,6 +1,7 @@
 package com.qb20nh.cbbg.parity;
 
 import com.qb20nh.cbbg.gametest.IrisFixture;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -38,42 +39,17 @@ final class ClassicIrisSmoke {
   boolean tick(Minecraft client, int ticks, long presentations) throws Exception {
     if (ticks < phaseStarted + 8) return false;
     Path config = client.gameDirectory.toPath().resolve("config/cbbg.json");
-    if (restoreAfterReload
-        && savedConfig != null
-        && !Arrays.equals(savedConfig, Files.readAllBytes(config))) {
-      throw new AssertionError("Iris changed the saved CBBG configuration");
-    }
+    checkSavedConfig(config);
     switch (phase) {
       case INACTIVE -> {
         if (presentations < baseline + 10) return false;
-        requireActive(false);
-        ClassicPackagedSmoke.requireFormat(client, GL30.GL_RGBA16F);
-        if (control) {
-          IrisFixture.installPack();
-          capture(client, "iris-control.png");
-          System.out.println(
-              "CBBG_CLASSIC_IRIS_CONTROL_PASS presentations=" + (presentations - baseline));
-          return true;
-        }
-        capture(client, "iris-inactive.png");
-        if (restoreAfterReload) savedConfig = Files.readAllBytes(config);
-        // The screenshot also invokes the dither shader while Iris is inactive.
-        baseline = ClassicPackagedSmoke.presentationCount();
-        IrisFixture.installPack();
-        setShaders(true);
-        phase = Phase.ACTIVE;
+        if (finishInactive(client, config, presentations)) return true;
       }
       case ACTIVE -> {
         if (!checkSuppressed(
             client, presentations, restart ? "iris-restart-active.png" : "iris-active.png"))
           return false;
-        if (restart) {
-          setShaders(false);
-          phase = Phase.RECOVERED;
-        } else {
-          IrisFixture.saveAndReload();
-          phase = Phase.RELOADED;
-        }
+        finishActive();
       }
       case RELOADED -> {
         if (!checkSuppressed(client, presentations, "iris-reloaded.png")) return false;
@@ -96,6 +72,45 @@ final class ClassicIrisSmoke {
     }
     phaseStarted = ticks;
     return false;
+  }
+
+  private void checkSavedConfig(Path config) throws IOException {
+    if (restoreAfterReload
+        && savedConfig != null
+        && !Arrays.equals(savedConfig, Files.readAllBytes(config))) {
+      throw new AssertionError("Iris changed the saved CBBG configuration");
+    }
+  }
+
+  private boolean finishInactive(Minecraft client, Path config, long presentations)
+      throws Exception {
+    requireActive(false);
+    ClassicPackagedSmoke.requireFormat(client, GL30.GL_RGBA16F);
+    if (control) {
+      IrisFixture.installPack();
+      capture(client, "iris-control.png");
+      System.out.println(
+          "CBBG_CLASSIC_IRIS_CONTROL_PASS presentations=" + (presentations - baseline));
+      return true;
+    }
+    capture(client, "iris-inactive.png");
+    if (restoreAfterReload) savedConfig = Files.readAllBytes(config);
+    // The screenshot also invokes the dither shader while Iris is inactive.
+    baseline = ClassicPackagedSmoke.presentationCount();
+    IrisFixture.installPack();
+    setShaders(true);
+    phase = Phase.ACTIVE;
+    return false;
+  }
+
+  private void finishActive() throws ReflectiveOperationException {
+    if (restart) {
+      setShaders(false);
+      phase = Phase.RECOVERED;
+    } else {
+      IrisFixture.saveAndReload();
+      phase = Phase.RELOADED;
+    }
   }
 
   private boolean checkSuppressed(Minecraft client, long presentations, String filename)

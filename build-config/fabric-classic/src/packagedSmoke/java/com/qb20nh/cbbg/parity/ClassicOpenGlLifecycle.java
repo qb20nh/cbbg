@@ -80,24 +80,7 @@ final class ClassicOpenGlLifecycle {
   }
 
   private boolean ready(Minecraft client) {
-    var window = client.getWindow();
-    long handle = window.getWindow();
-    if (stage == Stage.FULLSCREEN) {
-      long monitor = GLFW.glfwGetWindowMonitor(handle);
-      if (!window.isFullscreen() || monitor == 0L) return false;
-      var mode = GLFW.glfwGetVideoMode(monitor);
-      if (mode == null
-          || window.getWidth() != mode.width()
-          || window.getHeight() != mode.height()) {
-        return false;
-      }
-    } else {
-      boolean small = stage == Stage.RESIZED || stage == Stage.WINDOWED;
-      if (window.isFullscreen()
-          || GLFW.glfwGetWindowMonitor(handle) != 0L
-          || window.getWidth() != (small ? width - 64 : width)
-          || window.getHeight() != (small ? height - 48 : height)) return false;
-    }
+    if (!windowMatchesStage(client)) return false;
     if (stage == Stage.RELOADED) {
       if (!reload.isDone() || client.getOverlay() != null) return false;
       reload.join();
@@ -108,6 +91,23 @@ final class ClassicOpenGlLifecycle {
           && client.screen instanceof TitleScreen;
     }
     return client.level != null && client.player != null && client.screen == null;
+  }
+
+  private boolean windowMatchesStage(Minecraft client) {
+    var window = client.getWindow();
+    long monitor = GLFW.glfwGetWindowMonitor(window.getWindow());
+    if (stage == Stage.FULLSCREEN) {
+      if (!window.isFullscreen() || monitor == 0L) return false;
+      var mode = GLFW.glfwGetVideoMode(monitor);
+      return mode != null
+          && window.getWidth() == mode.width()
+          && window.getHeight() == mode.height();
+    }
+    boolean small = stage == Stage.RESIZED || stage == Stage.WINDOWED;
+    return !window.isFullscreen()
+        && monitor == 0L
+        && window.getWidth() == (small ? width - 64 : width)
+        && window.getHeight() == (small ? height - 48 : height);
   }
 
   private static void checkTarget(Minecraft client) {

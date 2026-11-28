@@ -61,13 +61,7 @@ final class ClassicSatinSmoke {
       case RELOAD -> {
         if (!reload.isDone() || client.getOverlay() != null) return false;
         reload.join();
-        if (effectType.getMethod("getShaderEffect").invoke(effect) == originalChain
-            || target(managedFloat) == originalFloat
-            || target(managedEight) == originalEight
-            || originalFloat.frameBufferId != -1
-            || originalEight.frameBufferId != -1) {
-          throw new AssertionError("Satin reload did not replace and release both managed targets");
-        }
+        requireReplacedTargets();
         check(client, "reloaded");
         GLFW.glfwSetWindowSize(client.getWindow().getWindow(), width - 64, height - 48);
         phase = Phase.SMALLER;
@@ -94,6 +88,16 @@ final class ClassicSatinSmoke {
     return false;
   }
 
+  private void requireReplacedTargets() throws ReflectiveOperationException {
+    if (effectType.getMethod("getShaderEffect").invoke(effect) == originalChain
+        || target(managedFloat) == originalFloat
+        || target(managedEight) == originalEight
+        || originalFloat.frameBufferId != -1
+        || originalEight.frameBufferId != -1) {
+      throw new AssertionError("Satin reload did not replace and release both managed targets");
+    }
+  }
+
   private static boolean hasSize(Minecraft client, int width, int height) {
     return client.getWindow().getWidth() == width && client.getWindow().getHeight() == height;
   }
@@ -114,18 +118,15 @@ final class ClassicSatinSmoke {
       throw new AssertionError("Satin managed framebuffer missed a window resize: " + label);
     }
     try {
-      for (String format : new String[] {"rgba16f", "rgba32f"}) {
-        ClassicPackagedSmoke.command(client, "cbbg format set " + format);
-        int activeFormat = format.equals("rgba16f") ? GL30.GL_RGBA16F : GL30.GL_RGBA32F;
-        for (String mode : new String[] {"disabled", "enabled", "demo"}) {
-          ClassicPackagedSmoke.command(client, "cbbg mode set " + mode);
-          ClassicPackagedSmoke.requireFormat(
-              main, mode.equals("disabled") ? GL11.GL_RGBA8 : activeFormat);
-          ClassicPackagedSmoke.requireFormat(floating, GL30.GL_RGBA16F);
-          ClassicPackagedSmoke.requireFormat(eight, GL11.GL_RGBA8);
-          checkInversion(main, floating, eight, label + "/" + mode + "/" + format);
-          checks++;
-        }
+      ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
+      for (String mode : new String[] {"disabled", "enabled", "demo"}) {
+        ClassicPackagedSmoke.command(client, "cbbg mode set " + mode);
+        ClassicPackagedSmoke.requireFormat(
+            main, mode.equals("disabled") ? GL11.GL_RGBA8 : GL30.GL_RGBA16F);
+        ClassicPackagedSmoke.requireFormat(floating, GL30.GL_RGBA16F);
+        ClassicPackagedSmoke.requireFormat(eight, GL11.GL_RGBA8);
+        checkInversion(main, floating, eight, label + "/" + mode + "/rgba16f");
+        checks++;
       }
     } finally {
       ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");

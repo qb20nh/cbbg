@@ -12,14 +12,13 @@ import org.lwjgl.opengl.GL30;
 
 /** Checks RenderScale's live texture and CBBG's screenshot noise grid. */
 final class ClassicRenderScaleSmoke {
-  private record Profile(String precision, boolean active, boolean forceLinear, int format) {}
+  private record Profile(boolean active, boolean forceLinear, int format) {}
 
   private static final float[] SCALES = {0.5f, 1f, 2f};
   private static final Profile[] PROFILES = {
-    new Profile("rgba16f", true, false, GL30.GL_RGBA16F),
-    new Profile("rgba16f", true, true, GL30.GL_RGBA16F),
-    new Profile("rgba32f", true, false, GL30.GL_RGBA32F),
-    new Profile("rgba16f", false, false, GL11.GL_RGBA8)
+    new Profile(true, false, GL30.GL_RGBA16F),
+    new Profile(true, true, GL30.GL_RGBA16F),
+    new Profile(false, false, GL11.GL_RGBA8)
   };
   private final Object renderer;
   private final Object config;
@@ -57,13 +56,7 @@ final class ClassicRenderScaleSmoke {
     }
 
     RenderTarget main = client.getMainRenderTarget();
-    RenderTarget world = (RenderTarget) worldTarget.get(renderer);
-    if (world == null
-        || world == main
-        || world.width != (int) (main.width * scale)
-        || world.height != (int) (main.height * scale)) {
-      throw new AssertionError("RenderScale world target has wrong size or ownership at " + scale);
-    }
+    RenderTarget world = requireWorldTarget(main, scale);
     ClassicPackagedSmoke.requireFormat(main, profile.format());
     ClassicPackagedSmoke.requireFormat(world, profile.format());
     boolean linear = profile.forceLinear() || scale > 1;
@@ -97,9 +90,21 @@ final class ClassicRenderScaleSmoke {
     return false;
   }
 
+  private RenderTarget requireWorldTarget(RenderTarget main, float scale)
+      throws IllegalAccessException {
+    RenderTarget world = (RenderTarget) worldTarget.get(renderer);
+    if (world == null
+        || world == main
+        || world.width != (int) (main.width * scale)
+        || world.height != (int) (main.height * scale)) {
+      throw new AssertionError("RenderScale world target has wrong size or ownership at " + scale);
+    }
+    return world;
+  }
+
   private void configure(Minecraft client, int ticks) throws Exception {
     Profile profile = PROFILES[currentCase % PROFILES.length];
-    ClassicPackagedSmoke.command(client, "cbbg format set " + profile.precision());
+    ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
     ClassicPackagedSmoke.command(
         client, "cbbg mode set " + (profile.active() ? "enabled" : "disabled"));
     scaleField.setFloat(config, SCALES[currentCase / PROFILES.length]);
