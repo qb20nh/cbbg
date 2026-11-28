@@ -140,12 +140,12 @@ class TargetCatalog {
             it.containsKey('compatibleMinecraft') || it.containsKey('minecraftDependency')
         }) {
             if (!owner.containsKey('compatibleMinecraft')) {
-                def snapshot = owner.minecraft =~ /^([0-9]+\.[0-9]+)-snapshot-([0-9]+)$/
-                boolean exactSnapshot = !owner.implemented && snapshot.matches() &&
-                        owner.minecraftDependency == "${snapshot[0][1]}-alpha.${snapshot[0][2]}"
+                def preview = owner.minecraft =~ /^([0-9]+\.[0-9]+)-(snapshot|pre)-([0-9]+)$/
+                boolean exactPreview = !owner.implemented && preview.matches() &&
+                        owner.minecraftDependency == "${preview[0][1]}-${preview[0][2] == 'snapshot' ? 'alpha' : 'pre'}.${preview[0][3]}"
                 boolean minorRange = owner.minecraft ==~ /[0-9]+\.[0-9]+/
                 if (owner.loader != FABRIC || owner.artifactOf != null ||
-                        !(exactSnapshot || (minorRange && owner.minecraftDependency == '~' + owner.minecraft))) {
+                        !(exactPreview || (minorRange && owner.minecraftDependency == '~' + owner.minecraft))) {
                     throw new IllegalArgumentException('Invalid Minecraft dependency: ' + owner.id)
                 }
                 continue

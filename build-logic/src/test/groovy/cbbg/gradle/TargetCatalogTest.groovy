@@ -189,16 +189,24 @@ class TargetCatalogTest {
     }
 
     @Test
-    void fabricSnapshotUsesAnExactNormalizedDependency() {
-        Map data = copyData()
-        Map snapshot = target(data, '26.4-snapshot-10-fabric')
-        assertEquals('26.4-alpha.10',
-                new TargetCatalog(data).select(snapshot.id as String).first().minecraftDependency)
-        snapshot.minecraftDependency = '26.4-alpha.9'
-        rejects(data, 'Minecraft dependency')
-        snapshot.minecraftDependency = '26.4-alpha.10'
-        snapshot.implemented = true
-        rejects(data, 'Minecraft dependency')
+    void fabricPreviewUsesAnExactNormalizedDependency() {
+        [
+                '26.4-snapshot-10': '26.4-alpha.10',
+                '26.4-pre-2': '26.4-pre.2'
+        ].each { minecraft, dependency ->
+            Map data = copyData()
+            Map preview = target(data, '26.4-pre-2-fabric')
+            preview.minecraft = minecraft
+            preview.id = minecraft + '-fabric'
+            preview.minecraftDependency = dependency
+            assertEquals(dependency,
+                    new TargetCatalog(data).select(preview.id as String).first().minecraftDependency)
+            preview.minecraftDependency = minecraft
+            rejects(data, 'Minecraft dependency')
+            preview.minecraftDependency = dependency
+            preview.implemented = true
+            rejects(data, 'Minecraft dependency')
+        }
     }
 
     @Test
