@@ -300,6 +300,9 @@ tasks.register('ciCheck') {
     description = 'Check the Legacy Fabric mod and its packaged smoke driver.'
     dependsOn tasks.named('check'), tasks.named('checkPackages'), remappedSmoke, remappedOptimizedSmoke
 }
+ext.candidateTargetId = targetId
+ext.singleCandidateDriver = remappedOptimizedSmoke
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
 def canonicalLanguages = new File(repositoryRoot, 'src/main/resources/assets/cbbg/lang')
 ext.legacyLanguageMinecraft = target.minecraft
 apply from: new File(repositoryRoot, 'build-config/legacy-languages.gradle')

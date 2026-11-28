@@ -50,7 +50,14 @@ class DriverDependenciesTest {
         assertTrue(DriverDependencies.inventory(missing).full_archive)
     }
 
-    private File fixture(String leaf, String other, boolean reflection = false) {
+    @Test void tracksMixinOnlyDriversWithoutEntrypoints() {
+        Map inventory = DriverDependencies.inventory(fixture('return 1;', 'return 2;', false, true))
+        assertTrue(inventory.complete)
+        assertEquals(['probe/Test.class', 'probe/Helper.class', 'probe/Leaf.class',
+                      'fabric.mod.json', 'probe.mixins.json'] as Set, inventory.files.keySet())
+    }
+
+    private File fixture(String leaf, String other, boolean reflection = false, boolean mixinOnly = false) {
         Map sources = [Test: 'public class Test { public void run() throws Exception { Helper.run(); ' +
                            (reflection ? 'Class.forName("Reflective");' : '') + ' } }',
                        Helper: 'class Helper { static int run() { return Leaf.run(); } }',
@@ -59,20 +66,27 @@ class DriverDependenciesTest {
         List<String> arguments = ['-g:none', '-d', directory.absolutePath]
         sources.each { name, text ->
             File source = new File(directory, name + '.java')
-            source.text = text
+            source.text = mixinOnly ? 'package probe; ' + text : text
             arguments.add(source.absolutePath)
         }
         assertEquals(0, ToolProvider.systemJavaCompiler.run(null, null, null, arguments as String[]))
         File jar = new File(directory, 'driver.jar')
         new ZipOutputStream(new FileOutputStream(jar)).withCloseable { output ->
             sources.keySet().each { name ->
-                output.putNextEntry(new ZipEntry(name + '.class'))
-                output.write(new File(directory, name + '.class').bytes)
+                String path = (mixinOnly ? 'probe/' : '') + name + '.class'
+                output.putNextEntry(new ZipEntry(path))
+                output.write(new File(directory, path).bytes)
                 output.closeEntry()
             }
             output.putNextEntry(new ZipEntry('fabric.mod.json'))
-            output.write(JsonOutput.toJson([entrypoints: ['fabric-client-gametest': ['Test']]]).getBytes('UTF-8'))
+            Map metadata = mixinOnly ? [mixins: ['probe.mixins.json']] : [entrypoints: ['fabric-client-gametest': ['Test']]]
+            output.write(JsonOutput.toJson(metadata).getBytes('UTF-8'))
             output.closeEntry()
+            if (mixinOnly) {
+                output.putNextEntry(new ZipEntry('probe.mixins.json'))
+                output.write(JsonOutput.toJson(['package': 'probe', client: ['Test']]).getBytes('UTF-8'))
+                output.closeEntry()
+            }
         }
         jar
     }

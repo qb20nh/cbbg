@@ -39,7 +39,8 @@ class DriverDependencies {
             }
         }
         Map metadata = CandidateFiles.parse(new StringReader(new String(entries['fabric.mod.json'], 'UTF-8'))) as Map
-        boolean fullArchive = metadata.languageAdapters || metadata.entrypoints.values().flatten().any {
+        List entrypoints = metadata.get('entrypoints', [:]).values().flatten()
+        boolean fullArchive = metadata.languageAdapters || entrypoints.any {
             it instanceof Map && it.adapter != null && it.adapter != 'default'
         }
         ClassPool pool = new ClassPool()
@@ -55,7 +56,7 @@ class DriverDependencies {
             name.contains('/') ? name.substring(0, name.lastIndexOf('/')) : ''
         } as Set<String>
         Set<String> pending = new LinkedHashSet<>()
-        metadata.entrypoints.values().flatten().each { entry ->
+        entrypoints.each { entry ->
             String name = entry instanceof Map ? entry.value : entry
             pending.add(name.replace('.', '/').split('::')[0])
         }
