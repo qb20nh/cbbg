@@ -174,7 +174,8 @@ class PackageChecks {
 
     static Map verifyFabricMetadata(File artifact, Map target, String version, String product = 'cbbg',
                                     String libraryDependency = null) {
-        if (target.loader != 'fabric') {
+        boolean legacy = target.loader == 'legacy-fabric' && product == 'cbbg'
+        if (target.loader != 'fabric' && !legacy) {
             throw new GradleException('Expected a Fabric target')
         }
         new ZipFile(artifact).withCloseable { ZipFile zip ->
@@ -192,11 +193,12 @@ class PackageChecks {
             }
             Map dependencies = [fabricloader: '>=' + (target.dependencies.minimumLoader ?: target.dependencies.loader) +
                     (target.dependencies.loaderUpperExclusive ? ' <' + target.dependencies.loaderUpperExclusive : ''),
-                    minecraft: target.minecraftDependency ?: target.minecraft, java: '>=' + target.java,
-                    'fabric-api': (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
-                            (target.dependencies.fabricApiUpperExclusive ? ' <' + target.dependencies.fabricApiUpperExclusive : '')]
-            if (product == 'lib') {
-                dependencies.remove('fabric-api')
+                    minecraft: target.minecraftDependency ?: target.minecraft, java: '>=' + target.java]
+            if (legacy) {
+                dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
+            } else if (product != 'lib') {
+                dependencies['fabric-api'] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
+                        (target.dependencies.fabricApiUpperExclusive ? ' <' + target.dependencies.fabricApiUpperExclusive : '')
             }
             if (libraryDependency != null) {
                 dependencies.cbbg_lib = libraryDependency
@@ -257,8 +259,9 @@ class PackageChecks {
                 }
                 return [declared_classes: gl3 ? 1 : 0, mixin_configs: gl3 ? 1 : 0]
             }
-            if (!(metadata.entrypoints instanceof Map) || !metadata.entrypoints.client) {
-                throw new GradleException('Missing client entrypoint')
+            String initialization = legacy ? 'preLaunch' : 'client'
+            if (!(metadata.entrypoints instanceof Map) || !metadata.entrypoints[initialization]) {
+                throw new GradleException('Missing ' + initialization + ' entrypoint')
             }
             int declared = 0
             for (Map.Entry entry : ((Map) metadata.entrypoints).entrySet()) {
