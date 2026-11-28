@@ -2,6 +2,7 @@ package com.qb20nh.cbbg.parity;
 
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
 import com.qb20nh.cbbg.parity.mixin.ClassicChatObservation;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -114,12 +115,7 @@ public final class ClassicVulkanSettings {
       }
       case CANCELLED -> {
         requireScreen(client, settings);
-        if (startToast
-            || completeToast
-            || chatCount(client, "generating", ChatFormatting.YELLOW) != 0
-            || !Files.readString(manifest).equals(warmManifest)) {
-          throw new AssertionError("Cancelling regeneration changed the warm Vulkan noise cache");
-        }
+        checkCancelledGeneration(client);
         System.out.println("CBBG_CLASSIC_VULKAN_CONFIRMATION cancelled=unchanged");
         click(settings, GENERATE);
         phase = Phase.CONFIRM_GENERATE;
@@ -134,17 +130,7 @@ public final class ClassicVulkanSettings {
       }
       case GENERATING -> {
         if (!completeToast) return false;
-        if (!startToast
-            || chatCount(client, "generating", ChatFormatting.YELLOW) != 1
-            || chatCount(client, "complete", ChatFormatting.GREEN) != 1) {
-          throw new AssertionError(
-              "Expected one of each styled chat notification and both rendered toasts");
-        }
-        if (!Files.readString(manifest).equals(warmManifest)
-            || ClassicVulkanSmoke.noiseWidth != 64) {
-          throw new AssertionError(
-              "Regeneration changed deterministic noise or failed to upload it");
-        }
+        checkCompletedGeneration(client);
         screenshot(client, "vulkan-generation-complete.png");
         click(settings, "cbbg.config.button.done");
         phase = Phase.RETURNED;
@@ -159,6 +145,27 @@ public final class ClassicVulkanSettings {
     }
     nextPresent = presents + 12;
     return false;
+  }
+
+  private void checkCancelledGeneration(Minecraft client) throws IOException {
+    if (startToast
+        || completeToast
+        || chatCount(client, "generating", ChatFormatting.YELLOW) != 0
+        || !Files.readString(manifest).equals(warmManifest)) {
+      throw new AssertionError("Cancelling regeneration changed the warm Vulkan noise cache");
+    }
+  }
+
+  private void checkCompletedGeneration(Minecraft client) throws IOException {
+    if (!startToast
+        || chatCount(client, "generating", ChatFormatting.YELLOW) != 1
+        || chatCount(client, "complete", ChatFormatting.GREEN) != 1) {
+      throw new AssertionError(
+          "Expected one of each styled chat notification and both rendered toasts");
+    }
+    if (!Files.readString(manifest).equals(warmManifest) || ClassicVulkanSmoke.noiseWidth != 64) {
+      throw new AssertionError("Regeneration changed deterministic noise or failed to upload it");
+    }
   }
 
   private static void requireScreen(Minecraft client, Screen expected) {

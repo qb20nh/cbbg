@@ -116,15 +116,11 @@ public final class ClassicOpenGlPixels {
         var noise = read(directory.resolve(".cbbg/stbn_16x16x8_0.png"))) {
       int width = 803;
       int height = 601;
-      if (screenshot.getWidth() != width
-          || screenshot.getHeight() != height
-          || presented.getWidth() != width
-          || presented.getHeight() != height
-          || noise.getWidth() != 16
-          || noise.getHeight() != 16) {
-        throw new AssertionError("Unexpected OpenGL fixture dimensions");
-      }
+      requireDimensions(screenshot, width, height);
+      requireDimensions(presented, width, height);
+      requireDimensions(noise, 16, 16);
       boolean demo = mode.equals("demo");
+      int strength = enabled ? 2 : 0;
       int screenshotErrors = 0;
       int windowErrors = 0;
       int topOriginErrors = 0;
@@ -142,14 +138,13 @@ public final class ClassicOpenGlPixels {
           int topSample = noise.getPixelRGBA(nx, top);
           for (int channel = 0; channel < 3; channel++) {
             int shift = 8 * channel;
-            float input = source(x * STRIPS / width, y < height / 2, channel);
-            if (EIGHT_BIT) input = Math.round(input * 255f) / 255f;
+            float input = referenceInput(x * STRIPS / width, y < height / 2, channel);
             int expected =
                 DitherReference.shaderChannel(
-                    input, (sample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
+                    input, (sample >>> shift) & 255, strength, x, width, demo);
             int topExpected =
                 DitherReference.shaderChannel(
-                    input, (topSample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
+                    input, (topSample >>> shift) & 255, strength, x, width, demo);
             int pixel = (window >>> shift) & 255;
             if (((shot >>> shift) & 255) != expected) screenshotErrors++;
             if (pixel != expected) windowErrors++;
@@ -180,6 +175,17 @@ public final class ClassicOpenGlPixels {
           || enabled != (topOriginErrors > 0)) {
         throw new AssertionError("OpenGL output differs from the deterministic CPU pixels");
       }
+    }
+  }
+
+  private static float referenceInput(int strip, boolean ramp, int channel) {
+    float input = source(strip, ramp, channel);
+    return EIGHT_BIT ? Math.round(input * 255f) / 255f : input;
+  }
+
+  private static void requireDimensions(NativeImage image, int width, int height) {
+    if (image.getWidth() != width || image.getHeight() != height) {
+      throw new AssertionError("Unexpected OpenGL fixture dimensions");
     }
   }
 
