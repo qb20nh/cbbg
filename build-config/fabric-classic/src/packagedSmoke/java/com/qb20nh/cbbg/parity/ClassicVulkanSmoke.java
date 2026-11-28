@@ -118,39 +118,7 @@ public final class ClassicVulkanSmoke {
           && client.player != null
           && (client.screen == null || settings != null || warning != null)) {
         if (joinedAt < 0) joinedAt = presentations;
-        if (presentations < joinedAt + 12) return;
-        if (CHECK_PIXELS) {
-          Method check = pixelCheckMethod();
-          if (check == null || !(boolean) check.invoke(null, client, presentations)) return;
-        } else if (CHECK_SETTINGS) {
-          if (settings == null) {
-            if (noiseWidth != 64) return;
-            settings = new ClassicVulkanSettings(client);
-          }
-          if (!settings.tick(client, presentations)) return;
-        } else if (CHECK_LIFECYCLE) {
-          if (lifecycle == null) lifecycle = new ClassicVulkanLifecycle();
-          if (!lifecycle.tick(client, presentations)) return;
-        } else if (CHECK_PIPELINE) {
-          if (pipeline == null) pipeline = new ClassicVulkanPipelineFailure();
-          if (!pipeline.tick(client, presentations)) return;
-        } else if (CHECK_SAMPLER) {
-          if (sampler == null) sampler = new ClassicVulkanSamplerFailure();
-          if (!sampler.tick(client, presentations)) return;
-        } else if (CHECK_WARNING) {
-          if (warning == null) warning = new ClassicVulkanWarning(client, presentations);
-          if (!warning.tick(client, presentations)) return;
-        } else {
-          boolean reference = Boolean.getBoolean("cbbg.test.reference");
-          boolean disabled = Boolean.getBoolean("cbbg.test.disabled");
-          if (!reference) {
-            checkSceneFormat(Integer.getInteger("cbbg.test.vulkanSceneFormat", disabled ? 44 : 97));
-          }
-          capture(
-              client,
-              "vulkan-world.png",
-              !reference && !disabled && !Boolean.getBoolean("cbbg.test.vulkanOriginalTarget"));
-        }
+        if (presentations < joinedAt + 12 || !checkScenario(client)) return;
         System.out.println("CBBG_CLASSIC_VULKAN_WORLD presentations=" + (presentations - joinedAt));
         finished = true;
         client.stop();
@@ -158,6 +126,49 @@ public final class ClassicVulkanSmoke {
     } catch (Exception failure) {
       throw new IllegalStateException("VulkanMod world fixture failed", failure);
     }
+  }
+
+  private boolean checkScenario(Minecraft client) throws Exception {
+    if (CHECK_PIXELS) {
+      Method check = pixelCheckMethod();
+      return check != null && (boolean) check.invoke(null, client, presentations);
+    } else if (CHECK_SETTINGS) {
+      return checkSettings(client);
+    } else if (CHECK_LIFECYCLE) {
+      if (lifecycle == null) lifecycle = new ClassicVulkanLifecycle();
+      return lifecycle.tick(client, presentations);
+    } else if (CHECK_PIPELINE) {
+      if (pipeline == null) pipeline = new ClassicVulkanPipelineFailure();
+      return pipeline.tick(client, presentations);
+    } else if (CHECK_SAMPLER) {
+      if (sampler == null) sampler = new ClassicVulkanSamplerFailure();
+      return sampler.tick(client, presentations);
+    } else if (CHECK_WARNING) {
+      if (warning == null) warning = new ClassicVulkanWarning(client, presentations);
+      return warning.tick(client, presentations);
+    }
+    captureWorld(client);
+    return true;
+  }
+
+  private boolean checkSettings(Minecraft client) throws Exception {
+    if (settings == null) {
+      if (noiseWidth != 64) return false;
+      settings = new ClassicVulkanSettings(client);
+    }
+    return settings.tick(client, presentations);
+  }
+
+  private static void captureWorld(Minecraft client) throws Exception {
+    boolean reference = Boolean.getBoolean("cbbg.test.reference");
+    boolean disabled = Boolean.getBoolean("cbbg.test.disabled");
+    if (!reference) {
+      checkSceneFormat(Integer.getInteger("cbbg.test.vulkanSceneFormat", disabled ? 44 : 97));
+    }
+    capture(
+        client,
+        "vulkan-world.png",
+        !reference && !disabled && !Boolean.getBoolean("cbbg.test.vulkanOriginalTarget"));
   }
 
   static void capture(Minecraft client, String name, boolean divider) throws Exception {

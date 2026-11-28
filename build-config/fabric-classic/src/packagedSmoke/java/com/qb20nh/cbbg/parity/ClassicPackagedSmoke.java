@@ -93,148 +93,167 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   private void tick(Minecraft client) {
     try {
       if (++ticks > 1200) throw new AssertionError("Timed out at smoke phase " + phase);
-      if (phase == Phase.TITLE
-          && client.getOverlay() == null
-          && client.screen instanceof TitleScreen title) {
-        checkInstallation(client);
-        if (restart) {
-          if (!iris) {
-            requireFormat(client, GL11.GL_RGBA8);
-            if (presentations != 0)
-              throw new AssertionError("Dither applied before opening the saved world");
-          }
-          reopenWorld(client, title);
-        } else {
-          createWorld(client);
-        }
-        phase = Phase.OPENING_WORLD;
-      } else if (phase == Phase.OPENING_WORLD && client.player != null && client.screen == null) {
-        enabledStart = presentations;
-        disabledSince = ticks;
-        if (reference) {
-          phase = Phase.REFERENCE;
-        } else if (stack && !restart) {
-          stackSmoke = new ClassicStackSmoke(client);
-          phase = Phase.STACK;
-        } else if (iris) {
-          irisSmoke = new ClassicIrisSmoke(restart, ticks, presentations);
-          phase = Phase.IRIS;
-        } else if (satin) {
-          satinSmoke = new ClassicSatinSmoke(client);
-          phase = Phase.SATIN;
-        } else if (renderScale) {
-          renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
-          phase = Phase.RENDER_SCALE;
-        } else if (pixels) {
-          phase = Phase.PIXELS;
-        } else if (lifecycle) {
-          lifecycleSmoke = new ClassicOpenGlLifecycle(client);
-          phase = Phase.LIFECYCLE;
-        } else if (locales) {
-          localesSmoke = new ClassicLocalesSmoke(client);
-          phase = Phase.LOCALES;
-        } else if (shaderRecovery) {
-          shaderSmoke = new ClassicOpenGlShaderSmoke(client);
-          phase = Phase.SHADER_RECOVERY;
-        } else {
-          phase = restart ? Phase.RESTARTED_DISABLED : Phase.DITHERED;
-        }
-      } else if (phase == Phase.REFERENCE && ticks >= disabledSince + 6) {
+      switch (phase) {
+        case TITLE -> openWorldWhenReady(client);
+        case OPENING_WORLD -> startScenarioWhenReady(client);
+        case REFERENCE, RESTARTED_DISABLED, DITHERED, DISABLED -> checkPresentation(client);
+        case STACK -> runStack(client);
+        case SATIN -> runSatin(client);
+        case RENDER_SCALE -> runRenderScale(client);
+        case IRIS, PIXELS, LIFECYCLE, LOCALES, SHADER_RECOVERY -> runSingleScenario(client);
+        case DONE -> {}
+      }
+    } catch (Exception | AssertionError failure) {
+      throw new IllegalStateException("CBBG packaged smoke failed", failure);
+    }
+  }
+
+  private void openWorldWhenReady(Minecraft client) throws Exception {
+    if (client.getOverlay() != null || !(client.screen instanceof TitleScreen title)) return;
+    checkInstallation(client);
+    if (restart) {
+      if (!iris) {
         requireFormat(client, GL11.GL_RGBA8);
+        if (presentations != 0)
+          throw new AssertionError("Dither applied before opening the saved world");
+      }
+      reopenWorld(client, title);
+    } else {
+      createWorld(client);
+    }
+    phase = Phase.OPENING_WORLD;
+  }
+
+  private void startScenarioWhenReady(Minecraft client) throws Exception {
+    if (client.player == null || client.screen != null) return;
+    enabledStart = presentations;
+    disabledSince = ticks;
+    if (reference) {
+      phase = Phase.REFERENCE;
+    } else if (stack && !restart) {
+      stackSmoke = new ClassicStackSmoke(client);
+      phase = Phase.STACK;
+    } else if (iris) {
+      irisSmoke = new ClassicIrisSmoke(restart, ticks, presentations);
+      phase = Phase.IRIS;
+    } else if (satin) {
+      satinSmoke = new ClassicSatinSmoke(client);
+      phase = Phase.SATIN;
+    } else if (renderScale) {
+      renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
+      phase = Phase.RENDER_SCALE;
+    } else if (pixels) {
+      phase = Phase.PIXELS;
+    } else if (lifecycle) {
+      lifecycleSmoke = new ClassicOpenGlLifecycle(client);
+      phase = Phase.LIFECYCLE;
+    } else if (locales) {
+      localesSmoke = new ClassicLocalesSmoke(client);
+      phase = Phase.LOCALES;
+    } else if (shaderRecovery) {
+      shaderSmoke = new ClassicOpenGlShaderSmoke(client);
+      phase = Phase.SHADER_RECOVERY;
+    } else {
+      phase = restart ? Phase.RESTARTED_DISABLED : Phase.DITHERED;
+    }
+  }
+
+  private void runStack(Minecraft client) throws Exception {
+    if (stackSmoke.tick(client)) {
+      satinSmoke = new ClassicSatinSmoke(client);
+      phase = Phase.SATIN;
+    }
+  }
+
+  private void runSatin(Minecraft client) throws Exception {
+    if (!satinSmoke.tick(client)) return;
+    if (stack) {
+      renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
+      phase = Phase.RENDER_SCALE;
+    } else {
+      finish(client);
+    }
+  }
+
+  private void runRenderScale(Minecraft client) throws Exception {
+    if (!renderScaleSmoke.tick(client, ticks)) return;
+    if (stack && iris) {
+      setMode(client, "demo");
+      Path game = client.gameDirectory.toPath();
+      Files.copy(game.resolve("config/cbbg.json"), game.resolve("stack-before-iris.json"));
+      // The preceding command matrix fills the chat overlay over the shader oracle.
+      client.gui.getChat().clearMessages(false);
+      irisSmoke = new ClassicIrisSmoke(false, ticks, presentations);
+      phase = Phase.IRIS;
+    } else {
+      finish(client);
+    }
+  }
+
+  private void runSingleScenario(Minecraft client) throws Exception {
+    boolean passed =
+        switch (phase) {
+          case IRIS -> irisSmoke.tick(client, ticks, presentations);
+          case PIXELS -> ClassicOpenGlPixels.tick(client, ticks);
+          case LIFECYCLE -> lifecycleSmoke.tick(client);
+          case LOCALES -> localesSmoke.tick(client);
+          case SHADER_RECOVERY -> shaderSmoke.tick(client, ticks);
+          default -> throw new AssertionError("Unexpected scenario phase " + phase);
+        };
+    if (passed) finish(client);
+  }
+
+  private void checkPresentation(Minecraft client) throws Exception {
+    if (phase == Phase.DITHERED) {
+      if (presentations >= enabledStart + 10) checkDitheredPresentation(client);
+      return;
+    }
+    if (ticks < disabledSince + 6) return;
+    requireFormat(client, GL11.GL_RGBA8);
+    switch (phase) {
+      case REFERENCE -> {
         if (presentations != 0) throw new AssertionError("CBBG drew in the reference game");
         capture(client, "reference.png");
         System.out.println("CBBG_CLASSIC_REFERENCE_PASS");
-        phase = Phase.DONE;
-        client.stop();
-      } else if (phase == Phase.STACK) {
-        if (stackSmoke.tick(client)) {
-          satinSmoke = new ClassicSatinSmoke(client);
-          phase = Phase.SATIN;
-        }
-      } else if (phase == Phase.IRIS) {
-        if (irisSmoke.tick(client, ticks, presentations)) {
-          phase = Phase.DONE;
-          client.stop();
-        }
-      } else if (phase == Phase.SATIN) {
-        if (satinSmoke.tick(client)) {
-          if (stack) {
-            renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
-            phase = Phase.RENDER_SCALE;
-          } else {
-            phase = Phase.DONE;
-            client.stop();
-          }
-        }
-      } else if (phase == Phase.RENDER_SCALE) {
-        if (renderScaleSmoke.tick(client, ticks)) {
-          if (stack && iris) {
-            setMode(client, "demo");
-            Path game = client.gameDirectory.toPath();
-            Files.copy(game.resolve("config/cbbg.json"), game.resolve("stack-before-iris.json"));
-            // The preceding command matrix fills the chat overlay over the shader oracle.
-            client.gui.getChat().clearMessages(false);
-            irisSmoke = new ClassicIrisSmoke(false, ticks, presentations);
-            phase = Phase.IRIS;
-          } else {
-            phase = Phase.DONE;
-            client.stop();
-          }
-        }
-      } else if (phase == Phase.PIXELS) {
-        if (ClassicOpenGlPixels.tick(client, ticks)) {
-          phase = Phase.DONE;
-          client.stop();
-        }
-      } else if (phase == Phase.LIFECYCLE) {
-        if (lifecycleSmoke.tick(client)) {
-          phase = Phase.DONE;
-          client.stop();
-        }
-      } else if (phase == Phase.LOCALES) {
-        if (localesSmoke.tick(client)) {
-          phase = Phase.DONE;
-          client.stop();
-        }
-      } else if (phase == Phase.SHADER_RECOVERY) {
-        if (shaderSmoke.tick(client, ticks)) {
-          phase = Phase.DONE;
-          client.stop();
-        }
-      } else if (phase == Phase.RESTARTED_DISABLED && ticks >= disabledSince + 6) {
-        requireFormat(client, GL11.GL_RGBA8);
+        finish(client);
+      }
+      case RESTARTED_DISABLED -> {
         if (presentations != 0)
           throw new AssertionError("Dither applied after restarting disabled");
         capture(client, "restart-disabled.png");
         System.out.println("CBBG_CLASSIC_RESTORED_DISABLED format=RGBA8 presentations=0");
         setMode(client, "enabled");
         phase = Phase.DITHERED;
-      } else if (phase == Phase.DITHERED && presentations >= enabledStart + 10) {
-        requireFormat(client, GL30.GL_RGBA16F);
-        if (restart) {
-          capture(client, "restart-enabled.png");
-          System.out.println("CBBG_CLASSIC_RESTART_PASS presentations=" + presentations);
-          phase = Phase.DONE;
-          client.stop();
-        } else {
-          capture(client, "enabled.png");
-          setMode(client, "disabled");
-          disabledStart = presentations;
-          disabledSince = ticks;
-          phase = Phase.DISABLED;
-        }
-      } else if (phase == Phase.DISABLED && ticks >= disabledSince + 6) {
-        requireFormat(client, GL11.GL_RGBA8);
+      }
+      case DISABLED -> {
         if (presentations != disabledStart)
           throw new AssertionError("Dither applied while disabled");
         capture(client, "disabled.png");
         System.out.println("CBBG_CLASSIC_SMOKE_PASS presentations=" + presentations);
-        phase = Phase.DONE;
-        client.stop();
+        finish(client);
       }
-    } catch (Exception | AssertionError failure) {
-      throw new IllegalStateException("CBBG packaged smoke failed", failure);
+      default -> throw new AssertionError("Unexpected presentation phase " + phase);
     }
+  }
+
+  private void checkDitheredPresentation(Minecraft client) throws Exception {
+    requireFormat(client, GL30.GL_RGBA16F);
+    if (restart) {
+      capture(client, "restart-enabled.png");
+      System.out.println("CBBG_CLASSIC_RESTART_PASS presentations=" + presentations);
+      finish(client);
+    } else {
+      capture(client, "enabled.png");
+      setMode(client, "disabled");
+      disabledStart = presentations;
+      disabledSince = ticks;
+      phase = Phase.DISABLED;
+    }
+  }
+
+  private void finish(Minecraft client) {
+    phase = Phase.DONE;
+    client.stop();
   }
 
   static void reopenWorld(Minecraft client, TitleScreen title) {
