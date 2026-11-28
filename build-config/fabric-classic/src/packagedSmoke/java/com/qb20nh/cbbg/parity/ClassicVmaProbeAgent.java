@@ -54,6 +54,8 @@ public final class ClassicVmaProbeAgent {
               Class<?> type,
               ProtectionDomain domain,
               byte[] bytes) {
+            // Returning null leaves the original class bytes in place.
+            // skipcq: JAVA-W1066
             if (name == null || domain == null || domain.getCodeSource() == null) return null;
             URL source = domain.getCodeSource().getLocation();
             if (pipelineProbe) {
@@ -71,6 +73,7 @@ public final class ClassicVmaProbeAgent {
                     || (scene.equals(name) && candidate.equals(source)))) {
               return attachProbe(bytes, name, false);
             }
+            // skipcq: JAVA-W1066
             return null;
           }
         });

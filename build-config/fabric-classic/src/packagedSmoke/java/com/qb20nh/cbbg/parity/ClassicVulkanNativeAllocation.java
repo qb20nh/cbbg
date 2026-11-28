@@ -13,7 +13,7 @@ public final class ClassicVulkanNativeAllocation {
   private static final Map<String, Method> CALLS = new HashMap<>();
   private static final Map<String, Set<Long>> LIVE = new HashMap<>();
   private static int targetCalls;
-  private static boolean rejected;
+  private static boolean rejected = false;
 
   private ClassicVulkanNativeAllocation() {}
 

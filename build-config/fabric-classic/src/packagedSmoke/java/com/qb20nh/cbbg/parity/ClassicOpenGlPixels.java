@@ -18,10 +18,10 @@ public final class ClassicOpenGlPixels {
   private static final int STRIPS = 32;
   private static final boolean EIGHT_BIT =
       "both".equals(System.getProperty("cbbg.test.openGlAllocation"));
-  private static int phase;
+  private static int phase = 0;
   private static int readyAt = -1;
-  private static boolean requested;
-  private static boolean drawn;
+  private static boolean requested = false;
+  private static boolean drawn = false;
   private static long initialDraws;
 
   private ClassicOpenGlPixels() {}

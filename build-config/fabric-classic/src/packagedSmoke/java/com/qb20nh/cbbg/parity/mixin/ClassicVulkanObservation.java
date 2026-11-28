@@ -30,6 +30,8 @@ abstract class ClassicVulkanObservation {
               value = "INVOKE",
               target =
                   "Lorg/lwjgl/vulkan/KHRSwapchain;vkQueuePresentKHR(Lorg/lwjgl/vulkan/VkQueue;Lorg/lwjgl/vulkan/VkPresentInfoKHR;)I"))
+  // Mixin calls this handler after VulkanMod presents the frame.
+  // skipcq: JAVA-W0324
   private int cbbg$observePresent(int result) {
     if (result == 0) ClassicVulkanSmoke.observePresent(); // VK_SUCCESS
     return result;

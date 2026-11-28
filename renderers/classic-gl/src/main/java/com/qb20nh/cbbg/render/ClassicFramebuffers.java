@@ -49,6 +49,8 @@ public final class ClassicFramebuffers {
   public static void tick() {
     CbbgConfig settings = CbbgConfig.get();
     boolean active = CbbgClient.isEnabled();
+    // Client tick and client command callbacks own this render-thread state.
+    // skipcq: JAVA-E1053
     if (previousFormat == settings.pixelFormat() && previousActive == active) return;
     previousFormat = settings.pixelFormat();
     previousActive = active;

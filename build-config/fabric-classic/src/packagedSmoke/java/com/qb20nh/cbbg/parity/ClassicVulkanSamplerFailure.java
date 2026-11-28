@@ -13,7 +13,7 @@ public final class ClassicVulkanSamplerFailure {
   private static final String FAULT = "cbbg.test.vulkanSamplerFault";
   private static final List<Object> abandoned = new ArrayList<>();
   private static boolean rejectSampler;
-  private static boolean partialNoiseBatch;
+  private static boolean partialNoiseBatch = false;
   private static int rejected;
   private static Method nativeCreate;
   private final boolean scene = "scene".equals(System.getProperty(FAULT));

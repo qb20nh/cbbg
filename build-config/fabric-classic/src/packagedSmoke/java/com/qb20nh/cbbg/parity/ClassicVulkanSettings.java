@@ -21,8 +21,8 @@ public final class ClassicVulkanSettings {
   private static final String CONFIRM = "cbbg.config.confirm.regenerate_stbn.title";
   private static final String TOAST_TITLE = "cbbg.toast.stbn.title";
   private static final boolean CHECK_SETTINGS = Boolean.getBoolean("cbbg.test.vulkanSettings");
-  private static boolean startToast;
-  private static boolean completeToast;
+  private static boolean startToast = false;
+  private static boolean completeToast = false;
 
   private enum Phase {
     OPEN,

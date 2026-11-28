@@ -16,7 +16,7 @@ import org.lwjgl.vulkan.VkClearRect;
 public final class ClassicVulkanPixels {
   private static final int STRIPS = 32;
   private static final String[] MODES = {"demo", "enabled", "disabled"};
-  private static int phase;
+  private static int phase = 0;
   private static long presentAfter = -1;
   private static int drawn;
 

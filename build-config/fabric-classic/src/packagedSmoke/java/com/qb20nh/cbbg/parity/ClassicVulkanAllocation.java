@@ -18,7 +18,7 @@ public final class ClassicVulkanAllocation {
   private static ImageMethods imageMethods;
   private static long partialColor;
   private static int partialFrees;
-  private static boolean depthRejected;
+  private static boolean depthRejected = false;
 
   private ClassicVulkanAllocation() {}
 
@@ -33,13 +33,10 @@ public final class ClassicVulkanAllocation {
     ImageMethods methods = resolveImageMethods(info, options);
     int colorFormat = (int) methods.format().invoke(info);
     int flags = (int) methods.usage().invoke(info);
-    boolean isColor =
-        flags == 0x14 && (colorFormat == RGBA8 || colorFormat == RGBA16F || colorFormat == RGBA32F);
+    boolean isColor = isColorAttachment(flags, colorFormat);
     boolean isDepth = flags == 0x24;
     boolean scene = (isColor || isDepth) && hasCbbgCaller();
-    if (scene
-        && isColor
-        && (PROFILE.equals("all") || (PROFILE.equals("float") && colorFormat != RGBA8))) {
+    if (scene && isColor && rejectsColor(colorFormat)) {
       return reject(colorFormat, "color");
     }
     if (scene && isDepth && partialColor != 0 && !depthRejected) {
@@ -48,12 +45,29 @@ public final class ClassicVulkanAllocation {
     }
     int result =
         (int) methods.allocate().invoke(null, allocator, info, options, image, allocation, details);
-    if (scene && result == 0) ClassicVulkanNativeAllocation.observeImage(image.get(0));
-    if (depthRejected && result == 0 && image.get(0) == partialColor) partialColor = 0;
-    if (scene && isColor && result == 0 && !depthRejected && isPartialColor(colorFormat, info)) {
-      partialColor = image.get(0);
+    if (result == 0 && (scene || depthRejected)) {
+      observeCreatedImage(image.get(0), info, colorFormat, scene, isColor);
     }
     return result;
+  }
+
+  private static boolean isColorAttachment(int flags, int colorFormat) {
+    return flags == 0x14
+        && (colorFormat == RGBA8 || colorFormat == RGBA16F || colorFormat == RGBA32F);
+  }
+
+  private static boolean rejectsColor(int colorFormat) {
+    return PROFILE.equals("all") || (PROFILE.equals("float") && colorFormat != RGBA8);
+  }
+
+  private static void observeCreatedImage(
+      long image, Object info, int colorFormat, boolean scene, boolean isColor)
+      throws ReflectiveOperationException {
+    if (scene) ClassicVulkanNativeAllocation.observeImage(image);
+    if (depthRejected && image == partialColor) partialColor = 0;
+    if (scene && isColor && !depthRejected && isPartialColor(colorFormat, info)) {
+      partialColor = image;
+    }
   }
 
   private static synchronized ImageMethods resolveImageMethods(Object info, Object options)

@@ -22,6 +22,8 @@ public final class ClassicDither {
   }
 
   public static boolean hasFailed() {
+    // The shader starts without a recorded load failure.
+    // skipcq: JAVA-W1060
     return shaderLoadFailed || ClassicNoise.hasFailed() || backendFailure.getAsBoolean();
   }
 
@@ -114,7 +116,10 @@ public final class ClassicDither {
   }
 
   private static void closeFrames() {
+    // Noise upload and client shutdown release frames on the render thread.
+    // skipcq: JAVA-E1053
     if (textures != null) for (int texture : textures) TextureUtil.releaseTextureId(texture);
+    // skipcq: JAVA-E1053
     if (images != null) for (NativeImage image : images) image.close();
     textures = null;
     images = null;

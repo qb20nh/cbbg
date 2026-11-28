@@ -27,7 +27,11 @@ final class ClassicPipelineProbe {
 
   static byte[] attach(String className, boolean candidate, boolean vulkanMod, byte[] bytes) {
     if (!(candidate && className.startsWith("com/qb20nh/cbbg/"))
-        && !(vulkanMod && TARGETS.contains(className))) return null;
+        && !(vulkanMod && TARGETS.contains(className))) {
+      // The transformer uses null for classes outside this probe.
+      // skipcq: JAVA-W1066
+      return null;
+    }
     var writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
     boolean[] changed = {false};
     new ClassReader(bytes)

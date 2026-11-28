@@ -36,6 +36,8 @@ public final class ClassicFormatProbeAgent {
                 || domain == null
                 || domain.getCodeSource() == null
                 || !candidate.equals(domain.getCodeSource().getLocation())) {
+              // The transformer returns null when the original class bytes should be used.
+              // skipcq: JAVA-W1066
               return null;
             }
             return injectFormatMask(bytes);

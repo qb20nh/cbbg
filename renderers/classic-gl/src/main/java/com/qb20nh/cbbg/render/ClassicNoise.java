@@ -29,6 +29,8 @@ public final class ClassicNoise {
 
   public static void reload(boolean force) {
     RenderSystem.assertOnRenderThread();
+    // A null field is the initial state before the first render-thread request.
+    // skipcq: JAVA-W1060
     if (!force && pending != null && !pending.isDone()) return;
     CbbgConfig config = CbbgConfig.get();
     var spec = new NoiseSpec(config.stbnSize(), config.stbnDepth(), config.stbnSeed());
@@ -50,9 +52,13 @@ public final class ClassicNoise {
   /** The uploader takes ownership of the decoded images. */
   public static void tick(Consumer<NativeImage[]> upload) {
     // Settings edits apply on explicit reload, after the user confirms them.
+    // The render thread owns this state. The generator only completes its future.
+    // skipcq: JAVA-E1053
     if (requested == null) reload(false);
+    // skipcq: JAVA-W1060
     var request = pending;
     if (request == null || !request.isDone()) return;
+    // skipcq: JAVA-W1060
     NoiseSpec spec = requested;
     pending = null;
     try {
@@ -65,6 +71,7 @@ public final class ClassicNoise {
         return;
       }
       upload.accept(images);
+      // skipcq: JAVA-E1053
       if (notification != null) notification.complete(null);
     } catch (RuntimeException failure) {
       failed = true;
@@ -72,6 +79,7 @@ public final class ClassicNoise {
       Cbbg.LOGGER.error("Could not prepare classic STBN textures", failure);
     } finally {
       STBNGenerator.release(request);
+      // skipcq: JAVA-E1053
       if (pending == null) notification = null;
     }
   }
@@ -93,6 +101,7 @@ public final class ClassicNoise {
   public static void close() {
     GenerationNotifications.close();
     notification = null;
+    // skipcq: JAVA-E1053
     if (pending != null) {
       pending.cancel(true);
       STBNGenerator.release(pending);

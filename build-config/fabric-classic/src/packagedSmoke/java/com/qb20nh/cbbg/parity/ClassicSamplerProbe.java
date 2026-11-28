@@ -20,6 +20,8 @@ final class ClassicSamplerProbe {
 
   static byte[] attach(String className, byte[] bytes) {
     boolean image = IMAGE.equals(className);
+    // The transformer uses null for classes outside this probe.
+    // skipcq: JAVA-W1066
     if (!image && !SAMPLER.equals(className)) return null;
     var writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
     int[] sites = {0};
