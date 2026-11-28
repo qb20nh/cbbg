@@ -5,9 +5,11 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.TranslatableText;
 import net.minecraft.util.Formatting;
 
+/** Delivers explicit noise regeneration events using the configured legacy channels. */
 public final class LegacyNotifications {
   private LegacyNotifications() {}
 
+  /** Reports the start or completion of explicit regeneration on the client. */
   public static void generation(boolean complete) {
     MinecraftClient client = MinecraftClient.getInstance();
     CbbgConfig config = CbbgConfig.get();

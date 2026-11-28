@@ -154,16 +154,7 @@ public final class Gl2PresentationParity {
     GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
     int noiseSize = renderer.textures().size();
     ByteBuffer noise = BufferUtils.createByteBuffer(noiseSize * noiseSize * 4);
-    renderer.present(
-        SIZE,
-        () -> {
-          if (!fallback && mode != CbbgConfig.Mode.DISABLED) {
-            platform.active(GL13.GL_TEXTURE1);
-            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, noise);
-            platform.active(GL13.GL_TEXTURE0);
-          }
-          source.draw();
-        });
+    presentSample(renderer, platform, source, noise, !fallback && mode != CbbgConfig.Mode.DISABLED);
     ByteBuffer pixels = BufferUtils.createByteBuffer(SIZE * SIZE * 4);
     GL11.glReadPixels(0, 0, SIZE, SIZE, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
     int low = 0;
@@ -202,11 +193,34 @@ public final class Gl2PresentationParity {
         }
       }
     }
-    if (!fallback && mode == CbbgConfig.Mode.ENABLED && strength == 1f && (low == 0 || high == 0)) {
-      throw new AssertionError("Enabled presentation did not produce both quantization levels");
-    }
+    requireQuantization(mode, strength, fallback, low, high);
     if (GL11.glGetError() != GL11.GL_NO_ERROR)
       throw new AssertionError("Presentation produced GL error");
     return checks + 1;
+  }
+
+  private static void presentSample(
+      Gl2Dither renderer,
+      Platform platform,
+      Target source,
+      ByteBuffer noise,
+      boolean collectNoise) {
+    renderer.present(
+        SIZE,
+        () -> {
+          if (collectNoise) {
+            platform.active(GL13.GL_TEXTURE1);
+            GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, noise);
+            platform.active(GL13.GL_TEXTURE0);
+          }
+          source.draw();
+        });
+  }
+
+  private static void requireQuantization(
+      CbbgConfig.Mode mode, float strength, boolean fallback, int low, int high) {
+    if (!fallback && mode == CbbgConfig.Mode.ENABLED && strength == 1f && (low == 0 || high == 0)) {
+      throw new AssertionError("Enabled presentation did not produce both quantization levels");
+    }
   }
 }

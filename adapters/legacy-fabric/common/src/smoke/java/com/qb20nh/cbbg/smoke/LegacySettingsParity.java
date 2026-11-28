@@ -135,15 +135,15 @@ final class LegacySettingsParity extends CbbgConfigScreen {
       click(7);
       require(CbbgConfig.get().notifyToast() != toast, "Toast preference did not change");
     }
-    int started = LegacyNotificationParity.started;
+    int started = LegacyNotificationParity.started();
     click(5);
     require(
         client.currentScreen instanceof ConfirmScreen
-            && LegacyNotificationParity.started == started,
+            && LegacyNotificationParity.started() == started,
         "Generate did not wait for native confirmation");
     confirmResult(false, 0);
     require(
-        client.currentScreen == this && LegacyNotificationParity.started == started,
+        client.currentScreen == this && LegacyNotificationParity.started() == started,
         "Cancelling generation started work or lost the settings screen");
     render(-1, -1, 0);
     click(8);

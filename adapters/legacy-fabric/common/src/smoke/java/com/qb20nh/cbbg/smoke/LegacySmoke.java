@@ -24,6 +24,7 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
+/** Runs installed-client rendering assertions across startup, reload, failure, and recovery. */
 public final class LegacySmoke {
   private static int stage;
   private static int checks;
@@ -34,22 +35,24 @@ public final class LegacySmoke {
   private static int settingsChecks;
   private static int menuChecks;
   private static int screenshotChecks;
-  private static boolean finished;
+  private static boolean finished = false;
   private static ShaderEffect effect;
   private static Framebuffer intermediate;
   private static int noiseTexture;
   private static int noiseDeletionCount;
   private static final Map<Integer, Integer> textureDeletions = new LinkedHashMap<>();
   private static long presentations;
-  private static boolean failShader;
+  private static boolean failShader = false;
   private static int shaderFailures;
 
+  /** Checks that the render loop released a noise texture before recording the deletion. */
   public static void textureDeleted(int texture) {
     if (GL11.glIsTexture(texture))
       throw new AssertionError("Deleted noise texture remains live: " + texture);
     textureDeletions.put(texture, textureDeletions.getOrDefault(texture, 0) + 1);
   }
 
+  /** Injects a deterministic shader error only in the fixture’s fault stage. */
   public static CharSequence shaderSource(CharSequence source) {
     if (failShader && source.toString().contains("gl_FragColor")) {
       shaderFailures++;
@@ -58,6 +61,7 @@ public final class LegacySmoke {
     return source;
   }
 
+  /** Pins the initial installed-client smoke workload to RGBA16F and a fixed noise seed. */
   public static void initialize() {
     CbbgConfig.setMode(CbbgConfig.Mode.ENABLED);
     CbbgConfig.setPixelFormat(PixelFormat.RGBA16F);
@@ -66,6 +70,7 @@ public final class LegacySmoke {
     CbbgConfig.setStbnSeed(0);
   }
 
+  /** Advances one smoke stage from the render loop after its GPU prerequisites are ready. */
   public static void frame() {
     if (finished) return;
     MinecraftClient client = MinecraftClient.getInstance();
@@ -77,55 +82,7 @@ public final class LegacySmoke {
       require(LegacyFramebuffers.owns(main), "Main target is not tracked");
       require(main.depthAttachment >= 0, "Main depth attachment missing");
       if (stage == 0) {
-        // Graphics parity does not exercise the legacy asynchronous audio decoder.
-        client.options.setSoundVolume(SoundCategory.MASTER, 0f);
-        client.getSoundManager().updateSoundVolume(SoundCategory.MASTER, 0f);
-        require(
-            LegacyNotificationParity.started == 0 && LegacyNotificationParity.completed == 0,
-            "Startup noise preparation emitted regeneration notifications");
-        notificationChecks = LegacyNotificationParity.run();
-        languageChecks = LegacyLanguageParity.run();
-        commandChecks = LegacyCommandParity.run();
-        settingsChecks = LegacySettingsParity.run();
-        menuChecks = LegacyMenuParity.run();
-        require(LegacyDither.presentations() > 0, "No dither presentation occurred");
-        checkPresentationState(main.textureWidth);
-        pixelChecks = LegacyPresentationParity.run();
-        screenshotChecks = LegacyScreenshotParity.run();
-        checkPrecisionBindings(main);
-        noiseTexture = LegacyDither.textures().texture(0);
-        noiseDeletionCount = textureDeletions.getOrDefault(noiseTexture, 0);
-        require(GL11.glIsTexture(noiseTexture), "Noise texture missing");
-        require(
-            LegacyDither.textures().size() == 16 && LegacyDither.textures().depth() == 8,
-            "Wrong noise dimensions");
-        require(format(main) == GL30.GL_RGBA16F, "Initial main target is not 16F");
-        effect =
-            new ShaderEffect(
-                client.getTextureManager(),
-                client.getResourceManager(),
-                main,
-                new Identifier("cbbg", "shaders/post/smoke.json"));
-        intermediate = ((ShaderEffectAccessor) effect).cbbg$getTarget("cbbg-test");
-        require(LegacyFramebuffers.owns(intermediate), "Post-process target is not tracked");
-        require(format(intermediate) == GL30.GL_RGBA16F, "Post-process target is not 16F");
-        effect.setupDimensions(16, 12);
-        require(
-            intermediate.textureWidth == 16 && intermediate.textureHeight == 12,
-            "Post-process resize failed");
-        require(format(intermediate) == GL30.GL_RGBA16F, "Post-process resize lost 16F");
-        Framebuffer custom = new Framebuffer(8, 8, true);
-        try {
-          require(!LegacyFramebuffers.owns(custom), "Custom target claimed");
-          require(format(custom) == GL11.GL_RGBA8, "Custom target format changed");
-          custom.resize(16, 12);
-          require(format(custom) == GL11.GL_RGBA8, "Custom resize changed format");
-          require(custom.textureWidth == 16 && custom.textureHeight == 12, "Custom resize failed");
-          require(custom.depthAttachment >= 0, "Custom depth attachment missing");
-        } finally {
-          custom.delete();
-        }
-        CbbgConfig.setStbnSize(32);
+        checkInitialState(client, main);
       } else if (stage == 1) {
         presentations = LegacyDither.presentations();
         require(
@@ -164,69 +121,127 @@ public final class LegacySmoke {
         noiseDeletionCount = textureDeletions.getOrDefault(noiseTexture, 0);
         CbbgConfig.setStbnSize(32);
         CommandRoutingParity.send("/cbbg stbn generate");
-      } else if (stage == 4) {
-        require(
-            LegacyNotificationParity.started == 1 && LegacyNotificationParity.completed == 1,
-            "Regeneration did not emit exactly one start/completion pair");
-        require(
-            LegacyDither.textures().size() == 32, "Explicit reload did not apply noise settings");
-        require(
-            textureDeletions.getOrDefault(noiseTexture, 0) > noiseDeletionCount,
-            "Reload retained old noise texture");
-        int[] oldProgram = new int[1];
-        LegacyDither.present(
-            main.textureWidth, () -> oldProgram[0] = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM));
-        require(oldProgram[0] != 0, "Missing shader before resource reload");
-        noiseTexture = LegacyDither.textures().texture(0);
-        CbbgConfig.setStbnSize(64);
-        client.reloadResources();
-        require(!GL20.glIsProgram(oldProgram[0]), "Resource reload retained old shader");
-        require(
-            LegacyDither.isReady() && LegacyDither.textures().texture(0) == noiseTexture,
-            "Resource reload replaced procedural noise");
-        require(
-            LegacyDither.textures().size() == 32, "Resource reload applied unconfirmed settings");
-        CbbgConfig.setStbnSize(32);
-        presentations = LegacyDither.presentations();
-      } else if (stage == 5) {
-        require(
-            LegacyDither.presentations() > presentations,
-            "Presentation did not resume after resource reload");
-        pixelChecks += LegacyPresentationParity.run();
-        failShader = true;
-        client.reloadResources();
-        presentations = LegacyDither.presentations();
-      } else if (stage == 6) {
-        require(LegacyDither.hasFailed(), "Injected shader failure was not observed");
-        settingsChecks += LegacySettingsParity.failedRenderer();
-        pixelChecks += LegacyPresentationParity.runFallback();
-        pixelChecks += LegacyPresentationParity.runFallback();
-        require(shaderFailures == 1, "Failed shader retried without resource reload");
-        require(
-            LegacyDither.presentations() == presentations, "Failed shader counted a presentation");
-        failShader = false;
-        client.reloadResources();
-      } else if (stage == 7) {
-        require(
-            LegacyDither.presentations() > presentations,
-            "Resource reload did not recover from shader failure");
-        pixelChecks += LegacyPresentationParity.run();
-        CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
-        LegacyDither.regenerate();
-      } else {
-        if (LegacyNotificationParity.completed < 2) return;
-        require(
-            LegacyNotificationParity.started == 2 && LegacyNotificationParity.completed == 2,
-            "Disabled regeneration notification lifecycle is incorrect");
-        require(
-            !LegacyDither.isReady() && LegacyDither.textures() == null,
-            "Disabled regeneration uploaded GPU textures");
-        finish(client, null);
+      } else if (!verifyAfterRegeneration(client, main)) {
+        return;
       }
       stage++;
     } catch (Throwable failure) {
       finish(client, failure);
     }
+  }
+
+  private static void checkInitialState(MinecraftClient client, Framebuffer main) throws Exception {
+    // Graphics parity does not exercise the legacy asynchronous audio decoder.
+    client.options.setSoundVolume(SoundCategory.MASTER, 0f);
+    client.getSoundManager().updateSoundVolume(SoundCategory.MASTER, 0f);
+    require(
+        LegacyNotificationParity.started() == 0 && LegacyNotificationParity.completed() == 0,
+        "Startup noise preparation emitted regeneration notifications");
+    notificationChecks = LegacyNotificationParity.run();
+    languageChecks = LegacyLanguageParity.run();
+    commandChecks = LegacyCommandParity.run();
+    settingsChecks = LegacySettingsParity.run();
+    menuChecks = LegacyMenuParity.run();
+    require(LegacyDither.presentations() > 0, "No dither presentation occurred");
+    checkPresentationState(main.textureWidth);
+    pixelChecks = LegacyPresentationParity.run();
+    screenshotChecks = LegacyScreenshotParity.run();
+    checkPrecisionBindings(main);
+    noiseTexture = LegacyDither.textures().texture(0);
+    noiseDeletionCount = textureDeletions.getOrDefault(noiseTexture, 0);
+    require(GL11.glIsTexture(noiseTexture), "Noise texture missing");
+    require(
+        LegacyDither.textures().size() == 16 && LegacyDither.textures().depth() == 8,
+        "Wrong noise dimensions");
+    require(format(main) == GL30.GL_RGBA16F, "Initial main target is not 16F");
+    effect =
+        new ShaderEffect(
+            client.getTextureManager(),
+            client.getResourceManager(),
+            main,
+            new Identifier("cbbg", "shaders/post/smoke.json"));
+    intermediate = ((ShaderEffectAccessor) effect).cbbg$getTarget("cbbg-test");
+    require(LegacyFramebuffers.owns(intermediate), "Post-process target is not tracked");
+    require(format(intermediate) == GL30.GL_RGBA16F, "Post-process target is not 16F");
+    effect.setupDimensions(16, 12);
+    require(
+        intermediate.textureWidth == 16 && intermediate.textureHeight == 12,
+        "Post-process resize failed");
+    require(format(intermediate) == GL30.GL_RGBA16F, "Post-process resize lost 16F");
+    Framebuffer custom = new Framebuffer(8, 8, true);
+    try {
+      require(!LegacyFramebuffers.owns(custom), "Custom target claimed");
+      require(format(custom) == GL11.GL_RGBA8, "Custom target format changed");
+      custom.resize(16, 12);
+      require(format(custom) == GL11.GL_RGBA8, "Custom resize changed format");
+      require(custom.textureWidth == 16 && custom.textureHeight == 12, "Custom resize failed");
+      require(custom.depthAttachment >= 0, "Custom depth attachment missing");
+    } finally {
+      custom.delete();
+    }
+    CbbgConfig.setStbnSize(32);
+  }
+
+  private static boolean verifyAfterRegeneration(MinecraftClient client, Framebuffer main)
+      throws Exception {
+    if (stage == 4) {
+      require(
+          LegacyNotificationParity.started() == 1 && LegacyNotificationParity.completed() == 1,
+          "Regeneration did not emit exactly one start/completion pair");
+      require(LegacyDither.textures().size() == 32, "Explicit reload did not apply noise settings");
+      require(
+          textureDeletions.getOrDefault(noiseTexture, 0) > noiseDeletionCount,
+          "Reload retained old noise texture");
+      int[] oldProgram = new int[1];
+      LegacyDither.present(
+          main.textureWidth, () -> oldProgram[0] = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM));
+      require(oldProgram[0] != 0, "Missing shader before resource reload");
+      noiseTexture = LegacyDither.textures().texture(0);
+      CbbgConfig.setStbnSize(64);
+      client.reloadResources();
+      require(!GL20.glIsProgram(oldProgram[0]), "Resource reload retained old shader");
+      require(
+          LegacyDither.isReady() && LegacyDither.textures().texture(0) == noiseTexture,
+          "Resource reload replaced procedural noise");
+      require(LegacyDither.textures().size() == 32, "Resource reload applied unconfirmed settings");
+      CbbgConfig.setStbnSize(32);
+      presentations = LegacyDither.presentations();
+    } else if (stage == 5) {
+      require(
+          LegacyDither.presentations() > presentations,
+          "Presentation did not resume after resource reload");
+      pixelChecks += LegacyPresentationParity.run();
+      failShader = true;
+      client.reloadResources();
+      presentations = LegacyDither.presentations();
+    } else if (stage == 6) {
+      require(LegacyDither.hasFailed(), "Injected shader failure was not observed");
+      settingsChecks += LegacySettingsParity.failedRenderer();
+      pixelChecks += LegacyPresentationParity.runFallback();
+      pixelChecks += LegacyPresentationParity.runFallback();
+      require(shaderFailures == 1, "Failed shader retried without resource reload");
+      require(
+          LegacyDither.presentations() == presentations, "Failed shader counted a presentation");
+      failShader = false;
+      client.reloadResources();
+    } else if (stage == 7) {
+      require(
+          LegacyDither.presentations() > presentations,
+          "Resource reload did not recover from shader failure");
+      pixelChecks += LegacyPresentationParity.run();
+      CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
+      LegacyDither.regenerate();
+    } else {
+      if (LegacyNotificationParity.completed() < 2) return false;
+      require(
+          LegacyNotificationParity.started() == 2 && LegacyNotificationParity.completed() == 2,
+          "Disabled regeneration notification lifecycle is incorrect");
+      require(
+          !LegacyDither.isReady() && LegacyDither.textures() == null,
+          "Disabled regeneration uploaded GPU textures");
+      finish(client, null);
+    }
+    return true;
   }
 
   private static int format(Framebuffer target) {
@@ -351,7 +366,7 @@ public final class LegacySmoke {
     report.put("settingsChecks", settingsChecks);
     report.put("menuChecks", menuChecks);
     report.put("screenshotChecks", screenshotChecks);
-    report.put("regenerationsCompleted", LegacyNotificationParity.completed);
+    report.put("regenerationsCompleted", LegacyNotificationParity.completed());
     report.put(
         "textureDeletions", textureDeletions.values().stream().mapToInt(Integer::intValue).sum());
     report.put("presentations", LegacyDither.presentations());

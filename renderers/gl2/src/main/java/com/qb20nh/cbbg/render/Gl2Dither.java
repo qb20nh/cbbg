@@ -24,6 +24,9 @@ public final class Gl2Dither {
   private boolean notificationPending;
   private boolean suppressed;
 
+  /**
+   * Creates a renderer using the adapter’s texture bindings and generation notification callback.
+   */
   public Gl2Dither(
       Path cache,
       IntConsumer activeTexture,
@@ -35,6 +38,7 @@ public final class Gl2Dither {
     this.generation = generation;
   }
 
+  /** Advances noise preparation and releases GPU resources when dithering is disabled. */
   public void tick() {
     if (CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
       if (preparation != null && active) {
@@ -66,6 +70,7 @@ public final class Gl2Dither {
     request(false);
   }
 
+  /** Requests fresh noise and reports the explicit generation lifecycle, even in Disabled mode. */
   public void regenerate() {
     request(true);
   }
@@ -83,11 +88,13 @@ public final class Gl2Dither {
     if (regenerate) generation.accept(false);
   }
 
+  /** Suspends CBBG draws while a shader pack or unsupported renderer owns presentation. */
   public void setSuppressed(boolean value) {
     if (value && !suppressed) closeProgram();
     suppressed = value;
   }
 
+  /** Wraps one vanilla draw and applies dithering only when its program and textures are ready. */
   public void present(int width, Runnable draw) {
     if (suppressed
         || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED
@@ -142,18 +149,22 @@ public final class Gl2Dither {
     }
   }
 
+  /** Reports whether the current request has an uploaded noise batch. */
   public boolean isReady() {
     return preparation != null && preparation.isReady();
   }
 
+  /** Reports failed preparation or shader compilation for the current renderer state. */
   public boolean hasFailed() {
     return programFailed || preparation != null && preparation.hasFailed();
   }
 
+  /** Exposes the current batch to the adapter, or {@code null} before upload. */
   public Gl2NoiseTextures textures() {
     return preparation == null ? null : preparation.textures();
   }
 
+  /** Counts draws that actually executed the dither shader. */
   public long presentations() {
     return presentations;
   }
@@ -170,6 +181,7 @@ public final class Gl2Dither {
     nextFrame = 0;
   }
 
+  /** Releases the current program, noise textures, and worker on renderer shutdown. */
   public void close() {
     if (preparation != null) preparation.close();
     preparation = null;

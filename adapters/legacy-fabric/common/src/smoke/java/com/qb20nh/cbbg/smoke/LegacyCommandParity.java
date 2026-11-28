@@ -32,6 +32,14 @@ final class LegacyCommandParity {
   }
 
   private void verify() {
+    checkCompletion();
+    checkHelp();
+    checkSetters();
+    checkInvalidCommands();
+    checkNotificationsAndReload();
+  }
+
+  private void checkCompletion() {
     require(
         LegacyCommands.suggest("/help") == null && LegacyCommands.suggest("/cbbgother") == null,
         "Completion claimed unrelated commands");
@@ -73,6 +81,9 @@ final class LegacyCommandParity {
     require(
         CommandCompletionParity.complete("/cbbg unknown ", 1).equals("/cbbg unknown "),
         "Empty completion changed input");
+  }
+
+  private void checkHelp() {
     require(
         !execute("/cbbgother") && !execute("hello") && !execute("/help"),
         "Unrelated chat was claimed");
@@ -91,6 +102,9 @@ final class LegacyCommandParity {
         }) {
       require(execute("/cbbg " + command) && !messages.isEmpty(), "Missing help: " + command);
     }
+  }
+
+  private void checkSetters() {
     execute("/cbbg mode set DEMO");
     require(CbbgConfig.get().mode() == CbbgConfig.Mode.DEMO, "Mode did not change");
     require(
@@ -109,6 +123,9 @@ final class LegacyCommandParity {
       execute("/cbbg stbn seed " + seed);
       require(CbbgConfig.get().stbnSeed() == seed, "Seed did not change");
     }
+  }
+
+  private void checkInvalidCommands() {
     for (String command :
         new String[] {
           "mode set unknown",
@@ -134,6 +151,9 @@ final class LegacyCommandParity {
           !messages.isEmpty() && messages.get(0).getStyle().getColor() == Formatting.RED,
           "Invalid command did not report an error: " + command);
     }
+  }
+
+  private void checkNotificationsAndReload() {
     execute("/cbbg notification chat false");
     require(!CbbgConfig.get().notifyChat(), "Chat setting did not change");
     boolean toast = CbbgConfig.get().notifyToast();

@@ -12,19 +12,23 @@ import net.minecraft.util.Formatting;
 public final class LegacyCommands {
   private LegacyCommands() {}
 
+  /** Returns local completions, or {@code null} for chat outside the CBBG command root. */
   public static List<String> suggest(String message) {
     return LegacyCommandGrammar.suggest(message, LegacyToasts.supported());
   }
 
+  /** Handles a CBBG command using the current client chat and renderer callbacks. */
   public static boolean execute(String message) {
     return execute(
         message, text -> MinecraftClient.getInstance().inGameHud.getChatHud().addMessage(text));
   }
 
+  /** Handles a local command while allowing the client to route its feedback. */
   public static boolean execute(String message, Consumer<Text> feedback) {
     return execute(message, feedback, LegacyDither::regenerate, LegacyDither::reload);
   }
 
+  /** Handles a local command with explicit feedback, regeneration, and reload callbacks. */
   public static boolean execute(
       String message, Consumer<Text> feedback, Runnable regenerate, Runnable reload) {
     return LegacyCommandGrammar.execute(

@@ -23,14 +23,17 @@ public final class Gl2NoisePreparation implements AutoCloseable {
   private int requestedSize;
   private boolean failed;
 
+  /** Creates a preparation worker whose outputs and cache writes belong to the given directory. */
   public Gl2NoisePreparation(Path directory) {
     this.directory = directory;
   }
 
+  /** Requests the current frames, reusing a verified cache if one exists. */
   public void request(int size, int depth, long seed) {
     request(size, depth, seed, false);
   }
 
+  /** Supersedes the pending request and optionally bypasses cached frames. */
   public void request(int size, int depth, long seed, boolean regenerate) {
     if (pending != null) pending.cancel(true);
     requestedSize = size;
@@ -43,6 +46,7 @@ public final class Gl2NoisePreparation implements AutoCloseable {
                     : Gl2NoiseImages.loadOrGenerate(directory, size, depth, seed));
   }
 
+  /** Consumes a finished request and uploads replacement textures on the render thread. */
   public void tick() {
     tick(true);
   }
@@ -68,18 +72,22 @@ public final class Gl2NoisePreparation implements AutoCloseable {
     }
   }
 
+  /** Reports whether the latest request has completed without failure and has live textures. */
   public boolean isReady() {
     return textures != null && pending == null && !failed;
   }
 
+  /** Reports a failed preparation or upload until the next request or release. */
   public boolean hasFailed() {
     return failed;
   }
 
+  /** Returns the current GPU batch, or {@code null} if no batch has been uploaded. */
   public Gl2NoiseTextures textures() {
     return textures;
   }
 
+  /** Cancels pending preparation and releases textures while retaining the worker for reuse. */
   public void release() {
     if (pending != null) pending.cancel(true);
     pending = null;
@@ -88,6 +96,7 @@ public final class Gl2NoisePreparation implements AutoCloseable {
     failed = false;
   }
 
+  /** Releases textures and shuts down the preparation worker. */
   @Override
   public void close() {
     release();

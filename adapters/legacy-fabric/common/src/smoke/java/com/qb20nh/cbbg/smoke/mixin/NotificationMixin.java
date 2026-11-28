@@ -14,8 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class NotificationMixin {
   @Inject(method = "generation", at = @At("HEAD"))
   private static void cbbg$notification(boolean complete, CallbackInfo ci) {
-    if (complete) LegacyNotificationParity.completed++;
-    else LegacyNotificationParity.started++;
+    LegacyNotificationParity.observeGeneration(complete);
   }
 
   @WrapOperation(
@@ -25,8 +24,9 @@ public abstract class NotificationMixin {
               value = "INVOKE",
               target =
                   "Lcom/qb20nh/cbbg/LegacyToasts;show(Lnet/minecraft/text/Text;Lnet/minecraft/text/Text;)V"))
+  // skipcq: JAVA-W0324
   private static void cbbg$toast(Text title, Text message, Operation<Void> original) {
-    LegacyNotificationParity.toasts++;
+    LegacyNotificationParity.observeToast();
     original.call(title, message);
   }
 }

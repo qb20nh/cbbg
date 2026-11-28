@@ -19,11 +19,15 @@ public final class Gl2NoiseTextures implements AutoCloseable {
     this.size = size;
   }
 
+  /** Uploads verified cache frames on the current GL context. A cache miss returns {@code null}. */
   public static Gl2NoiseTextures loadCache(Path directory, int size, int depth, long seed) {
     BufferedImage[] frames = Gl2NoiseImages.loadCache(directory, size, depth, seed);
     return frames == null ? null : upload(frames, size);
   }
 
+  /**
+   * Uploads every square frame, preserves unpack state, and releases partial uploads on failure.
+   */
   public static Gl2NoiseTextures upload(BufferedImage[] frames, int size) {
     int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
     int alignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
@@ -91,18 +95,22 @@ public final class Gl2NoiseTextures implements AutoCloseable {
     }
   }
 
+  /** Returns the width and height shared by all uploaded frames. */
   public int size() {
     return size;
   }
 
+  /** Returns the number of frames available in the temporal sequence. */
   public int depth() {
     return textures.length;
   }
 
+  /** Returns the texture owned by this batch for the given frame index. */
   public int texture(int frame) {
     return textures[frame];
   }
 
+  /** Releases the owned texture objects on the current GL context. Repeated calls are safe. */
   @Override
   public void close() {
     for (int frame = 0; frame < textures.length; frame++) {

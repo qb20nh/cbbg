@@ -18,6 +18,7 @@ public final class Gl2NoiseImages {
 
   private Gl2NoiseImages() {}
 
+  /** Loads verified cache frames, or generates and saves them on a cache miss. */
   public static BufferedImage[] loadOrGenerate(Path directory, int size, int depth, long seed)
       throws InterruptedException {
     interrupted();
@@ -51,10 +52,12 @@ public final class Gl2NoiseImages {
     return images;
   }
 
+  /** Returns the decoded frames, or null on a miss so callers can schedule regeneration. */
   public static BufferedImage[] loadCache(Path directory, int size, int depth, long seed) {
     NoiseCache cache =
         new NoiseCache(
             directory, (message, failure) -> LOGGER.log(Level.WARNING, message, failure));
+    // skipcq: JAVA-W1066
     if (!cache.isCacheValid(size, size, depth, seed)) return null;
     BufferedImage[] frames = new BufferedImage[depth];
     try {
@@ -63,12 +66,14 @@ public final class Gl2NoiseImages {
         if (frames[frame] == null
             || frames[frame].getWidth() != size
             || frames[frame].getHeight() != size) {
+          // skipcq: JAVA-W1066
           return null;
         }
       }
       return frames;
     } catch (IOException failure) {
       LOGGER.log(Level.WARNING, "Could not decode legacy STBN cache", failure);
+      // skipcq: JAVA-W1066
       return null;
     }
   }

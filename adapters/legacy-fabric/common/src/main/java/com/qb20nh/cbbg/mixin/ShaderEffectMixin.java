@@ -12,6 +12,7 @@ public abstract class ShaderEffectMixin {
   @ModifyExpressionValue(
       method = "addTarget",
       at = @At(value = "NEW", target = "(IIZ)Lnet/minecraft/client/gl/Framebuffer;"))
+  // skipcq: JAVA-W0324
   private Framebuffer cbbg$postTarget(Framebuffer target) {
     return LegacyFramebuffers.track(target);
   }

@@ -9,7 +9,7 @@ final class OptiFineShaders {
   private static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded("optifabric");
   private static final Object[] NO_ARGUMENTS = {};
   private static Method query;
-  private static boolean unavailable;
+  private static boolean unavailable = false;
 
   private OptiFineShaders() {}
 
@@ -21,6 +21,8 @@ final class OptiFineShaders {
     if (!INSTALLED) return false;
     if (unavailable) return true;
     try {
+      // Lookups and invocations occur only in the client render loop.
+      // skipcq: JAVA-E1053
       if (query == null) query = Class.forName("Config").getMethod("isShaders");
       Object state = query.invoke(null, NO_ARGUMENTS);
       if (state instanceof Boolean) return (Boolean) state;

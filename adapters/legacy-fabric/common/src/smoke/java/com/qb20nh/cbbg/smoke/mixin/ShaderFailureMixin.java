@@ -15,6 +15,7 @@ public abstract class ShaderFailureMixin {
               value = "INVOKE",
               target = "Lorg/lwjgl/opengl/GL20;glShaderSource(ILjava/lang/CharSequence;)V"),
       index = 1)
+  // skipcq: JAVA-W0324
   private static CharSequence cbbg$shaderSource(CharSequence source) {
     return LegacySmoke.shaderSource(source);
   }

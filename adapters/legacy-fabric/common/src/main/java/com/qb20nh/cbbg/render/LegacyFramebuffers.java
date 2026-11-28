@@ -17,16 +17,19 @@ public final class LegacyFramebuffers {
 
   private LegacyFramebuffers() {}
 
+  /** Registers a game-owned framebuffer and updates its color storage on the render thread. */
   public static Framebuffer track(Framebuffer target) {
     TARGETS.add(target);
     refreshColor(target);
     return target;
   }
 
+  /** Returns whether the adapter manages the target’s color storage. */
   public static boolean owns(Framebuffer target) {
     return TARGETS.contains(target);
   }
 
+  /** Reads the effective color format for the current renderer and CBBG mode. */
   public static PixelFormat requestedFormat() {
     CbbgConfig config = CbbgConfig.get();
     return config.mode() == CbbgConfig.Mode.DISABLED || LegacyDither.isSuppressed()
@@ -34,8 +37,11 @@ public final class LegacyFramebuffers {
         : config.pixelFormat();
   }
 
+  /** Refreshes tracked targets when the client render loop changes format. */
   public static void tick() {
     PixelFormat requested = requestedFormat();
+    // The client render loop owns the cache and all framebuffer updates.
+    // skipcq: JAVA-E1053
     if (previous == requested) return;
     previous = requested;
     for (Framebuffer target : TARGETS.toArray(new Framebuffer[0])) {

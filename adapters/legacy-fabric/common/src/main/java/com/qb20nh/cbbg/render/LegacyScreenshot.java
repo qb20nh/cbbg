@@ -8,6 +8,7 @@ import net.minecraft.client.gl.Framebuffer;
 public final class LegacyScreenshot {
   private LegacyScreenshot() {}
 
+  /** Invokes screenshot readback with CBBG processing for the tracked main framebuffer. */
   public static void read(Framebuffer source, Runnable read) {
     if (source != MinecraftClient.getInstance().getFramebuffer()
         || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED

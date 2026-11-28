@@ -12,6 +12,7 @@ public abstract class TextureLifetimeMixin {
   @WrapOperation(
       method = "close",
       at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glDeleteTextures(I)V"))
+  // skipcq: JAVA-W0324
   private void cbbg$deleted(int texture, Operation<Void> original) {
     original.call(texture);
     LegacySmoke.textureDeleted(texture);

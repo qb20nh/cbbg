@@ -4,10 +4,30 @@ import com.qb20nh.cbbg.LegacyNotifications;
 import com.qb20nh.cbbg.LegacyToasts;
 import com.qb20nh.cbbg.config.CbbgConfig;
 
+/** Counts the actual notification dispatches observed by the installed smoke fixture. */
 public final class LegacyNotificationParity {
-  public static int started;
-  public static int completed;
-  public static int toasts;
+  private static int started = 0;
+  private static int completed = 0;
+  private static int toasts = 0;
+
+  /** Records a generation event at the same point as normal client notification routing. */
+  public static void observeGeneration(boolean complete) {
+    if (complete) completed++;
+    else started++;
+  }
+
+  /** Records a dispatch to the legacy toast renderer. */
+  public static void observeToast() {
+    toasts++;
+  }
+
+  static int started() {
+    return started;
+  }
+
+  static int completed() {
+    return completed;
+  }
 
   static int run() throws Exception {
     boolean supported = LegacyToasts.supported();

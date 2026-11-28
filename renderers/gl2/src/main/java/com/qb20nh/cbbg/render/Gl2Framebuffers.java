@@ -26,6 +26,8 @@ public final class Gl2Framebuffers {
   public static void allocateColor(
       PixelFormat requested, int originalFormat, IntConsumer allocate) {
     ContextCapabilities capabilities = GLContext.getCapabilities();
+    // The caller owns the current render context and its format cache.
+    // skipcq: JAVA-E1053
     if (context != capabilities) {
       context = capabilities;
       SUPPORTED.clear();
@@ -90,20 +92,7 @@ public final class Gl2Framebuffers {
           GL11.GL_FLOAT,
           (ByteBuffer) null);
       bind(caps, GL30.GL_FRAMEBUFFER, framebuffer);
-      int status;
-      if (caps.OpenGL30) {
-        GL30.glFramebufferTexture2D(
-            GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
-        status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-      } else if (caps.GL_ARB_framebuffer_object) {
-        ARBFramebufferObject.glFramebufferTexture2D(
-            GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
-        status = ARBFramebufferObject.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-      } else {
-        EXTFramebufferObject.glFramebufferTexture2DEXT(
-            GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
-        status = EXTFramebufferObject.glCheckFramebufferStatusEXT(GL30.GL_FRAMEBUFFER);
-      }
+      int status = attachAndCheck(caps, texture);
       int error = GL11.glGetError();
       return status == GL30.GL_FRAMEBUFFER_COMPLETE
           && error == GL11.GL_NO_ERROR
@@ -123,6 +112,24 @@ public final class Gl2Framebuffers {
       else EXTFramebufferObject.glDeleteFramebuffersEXT(framebuffer);
       GL11.glDeleteTextures(texture);
     }
+  }
+
+  private static int attachAndCheck(ContextCapabilities caps, int texture) {
+    int status;
+    if (caps.OpenGL30) {
+      GL30.glFramebufferTexture2D(
+          GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
+      status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+    } else if (caps.GL_ARB_framebuffer_object) {
+      ARBFramebufferObject.glFramebufferTexture2D(
+          GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
+      status = ARBFramebufferObject.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+    } else {
+      EXTFramebufferObject.glFramebufferTexture2DEXT(
+          GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
+      status = EXTFramebufferObject.glCheckFramebufferStatusEXT(GL30.GL_FRAMEBUFFER);
+    }
+    return status;
   }
 
   static int create(ContextCapabilities caps) {

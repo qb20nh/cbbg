@@ -28,7 +28,7 @@ import org.lwjgl.opengl.GLContext;
 
 /** Local GPU fixture only: no Minecraft startup or production entrypoint. */
 public final class Gl2AllocationParity {
-  private static int checks;
+  private static int checks = 0;
 
   public static void main(String[] args) throws Exception {
     scenario(PixelFormat.RGBA16F, false, GL30.GL_RGBA16F, GL30.GL_RGBA16F);

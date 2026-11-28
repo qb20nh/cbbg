@@ -5,13 +5,16 @@ import net.minecraft.class_3264;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 
+/** Adapts regeneration notices to the Minecraft 1.12.2 toast manager. */
 public final class LegacyToasts {
   private LegacyToasts() {}
 
+  /** Reports that this legacy client includes the toast manager. */
   public static boolean supported() {
     return true;
   }
 
+  /** Enqueues a translated CBBG notice when a client is available. */
   public static void show(Text title, Text message) {
     // Legacy Yarn names: class_3264 is ToastManager, class_3260 is SystemToast.
     class_3264 manager = MinecraftClient.getInstance().method_14462();
