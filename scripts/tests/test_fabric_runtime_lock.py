@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from fabric_runtime_lock import capture_runtime, verify_runtime
+from fabric_runtime_lock import capture_runtime, resolve_fabric_command, verify_runtime
 
 
 class RuntimeLockTests(unittest.TestCase):
@@ -36,6 +36,31 @@ class RuntimeLockTests(unittest.TestCase):
         verify_runtime(self.root, 'fabric', self.command, lock)
         self.assertNotIn('must-not-be-recorded', json.dumps(lock))
         self.assertEqual(lock['classpath'], ['libraries/loader.jar', 'versions/base/base.jar'])
+
+    def test_nonlegacy_profile_preserves_the_launcher_command(self):
+        self.assertEqual(resolve_fabric_command(self.root, 'fabric', self.command), self.command)
+
+    def test_legacy_profile_resolves_inherited_client_and_native_only_dependencies(self):
+        legacy_profile = self.root / 'versions/fabric/fabric.json'
+        legacy_profile.write_text(json.dumps({'id': 'fabric', 'inheritsFrom': 'base', 'libraries': [
+            {'name': 'net.legacyfabric:intermediary:base'},
+            {'name': 'org.lwjgl.lwjgl:lwjgl-platform:legacy', 'natives': {'linux': 'natives-linux'}},
+        ]}))
+        (self.root / 'versions/base/base.json').write_text(json.dumps({'id': 'base', 'libraries': [
+            {'name': 'net.java.jinput:jinput-platform:2.0.5', 'natives': {'linux': 'natives-linux'},
+             'downloads': {'classifiers': {'natives-linux': {}}}},
+        ]}))
+        lwjgl = 'libraries/org/lwjgl/lwjgl/lwjgl-platform/'
+        jinput = 'libraries/net/java/jinput/jinput-platform/2.0.5/jinput-platform-2.0.5'
+        entries = ['libraries/loader.jar', lwjgl + 'legacy/lwjgl-platform-legacy.jar',
+                   lwjgl + 'legacy-natives-linux/lwjgl-platform-legacy-natives-linux.jar',
+                   jinput + '.jar', jinput + '-natives-linux.jar', 'versions/fabric/fabric.jar']
+        self.command[3] = os.pathsep.join(str(self.root / entry) for entry in entries)
+        expected = ['libraries/loader.jar', lwjgl + 'legacy/lwjgl-platform-legacy-natives-linux.jar',
+                    jinput + '-natives-linux.jar', 'versions/base/base.jar']
+        resolved = resolve_fabric_command(self.root, 'fabric', self.command)
+        self.assertEqual(resolved[:3] + resolved[4:], self.command[:3] + self.command[4:])
+        self.assertEqual(resolved[3].split(os.pathsep), [str(self.root / entry) for entry in expected])
 
     def test_loader_profile_timestamps_do_not_change_runtime_identity(self):
         lock = capture_runtime(self.root, 'fabric', self.command)
