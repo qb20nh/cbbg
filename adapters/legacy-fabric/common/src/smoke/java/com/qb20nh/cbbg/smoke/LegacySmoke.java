@@ -37,11 +37,11 @@ public final class LegacySmoke {
   private static int screenshotChecks;
   private static boolean finished = false;
   private static ShaderEffect effect;
-  private static Framebuffer intermediate;
-  private static int noiseTexture;
-  private static int noiseDeletionCount;
+  private static Framebuffer intermediate = null;
+  private static int noiseTexture = 0;
+  private static int noiseDeletionCount = 0;
   private static final Map<Integer, Integer> textureDeletions = new LinkedHashMap<>();
-  private static long presentations;
+  private static long presentations = 0;
   private static boolean failShader = false;
   private static int shaderFailures;
 
@@ -81,53 +81,70 @@ public final class LegacySmoke {
       Framebuffer main = client.getFramebuffer();
       require(LegacyFramebuffers.owns(main), "Main target is not tracked");
       require(main.depthAttachment >= 0, "Main depth attachment missing");
-      if (stage == 0) {
-        checkInitialState(client, main);
-      } else if (stage == 1) {
-        presentations = LegacyDither.presentations();
-        require(
-            LegacyDither.textures().texture(0) == noiseTexture
-                && LegacyDither.textures().size() == 16,
-            "Unconfirmed noise settings applied");
-        CbbgConfig.setStbnSize(16);
-        require(format(main) == GL30.GL_RGBA16F, "Enabled target did not retain RGBA16F");
-        require(
-            format(intermediate) == GL30.GL_RGBA16F,
-            "Enabled post-process target did not retain RGBA16F");
-        CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
-      } else if (stage == 2) {
-        require(
-            LegacyDither.presentations() == presentations,
-            "Disabled mode still presented dithering");
-        require(
-            !LegacyDither.isReady() && LegacyDither.textures() == null, "Disabled noise retained");
-        require(
-            textureDeletions.getOrDefault(noiseTexture, 0) > noiseDeletionCount,
-            "Disabled noise texture leaked");
-        require(format(main) == GL11.GL_RGBA8, "Disabled target is not RGBA8");
-        require(format(intermediate) == GL11.GL_RGBA8, "Disabled post-process target is not RGBA8");
-        client.reloadResources();
-        require(
-            !LegacyDither.isReady() && LegacyDither.textures() == null,
-            "Resource reload activated disabled noise");
-        CbbgConfig.setPixelFormat(PixelFormat.RGBA16F);
-        CbbgConfig.setMode(CbbgConfig.Mode.DEMO);
-      } else if (stage == 3) {
-        require(
-            LegacyDither.presentations() > presentations, "Demo mode did not resume presentation");
-        require(format(main) == GL30.GL_RGBA16F, "Demo target is not 16F");
-        require(format(intermediate) == GL30.GL_RGBA16F, "Demo post-process target is not 16F");
-        noiseTexture = LegacyDither.textures().texture(0);
-        noiseDeletionCount = textureDeletions.getOrDefault(noiseTexture, 0);
-        CbbgConfig.setStbnSize(32);
-        CommandRoutingParity.send("/cbbg stbn generate");
-      } else if (!verifyAfterRegeneration(client, main)) {
-        return;
-      }
+      if (!verifyStage(client, main)) return;
       stage++;
     } catch (Throwable failure) {
       finish(client, failure);
     }
+  }
+
+  private static boolean verifyStage(MinecraftClient client, Framebuffer main) throws Exception {
+    switch (stage) {
+      case 0:
+        checkInitialState(client, main);
+        return true;
+      case 1:
+        verifyEnabledAndDisable(main);
+        return true;
+      case 2:
+        verifyDisabledAndStartDemo(client, main);
+        return true;
+      case 3:
+        verifyDemoAndRequestRegeneration(main);
+        return true;
+      default:
+        return verifyAfterRegeneration(client, main);
+    }
+  }
+
+  private static void verifyEnabledAndDisable(Framebuffer main) {
+    presentations = LegacyDither.presentations();
+    require(
+        LegacyDither.textures().texture(0) == noiseTexture && LegacyDither.textures().size() == 16,
+        "Unconfirmed noise settings applied");
+    CbbgConfig.setStbnSize(16);
+    require(format(main) == GL30.GL_RGBA16F, "Enabled target did not retain RGBA16F");
+    require(
+        format(intermediate) == GL30.GL_RGBA16F,
+        "Enabled post-process target did not retain RGBA16F");
+    CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
+  }
+
+  private static void verifyDisabledAndStartDemo(MinecraftClient client, Framebuffer main) {
+    require(
+        LegacyDither.presentations() == presentations, "Disabled mode still presented dithering");
+    require(!LegacyDither.isReady() && LegacyDither.textures() == null, "Disabled noise retained");
+    require(
+        textureDeletions.getOrDefault(noiseTexture, 0) > noiseDeletionCount,
+        "Disabled noise texture leaked");
+    require(format(main) == GL11.GL_RGBA8, "Disabled target is not RGBA8");
+    require(format(intermediate) == GL11.GL_RGBA8, "Disabled post-process target is not RGBA8");
+    client.reloadResources();
+    require(
+        !LegacyDither.isReady() && LegacyDither.textures() == null,
+        "Resource reload activated disabled noise");
+    CbbgConfig.setPixelFormat(PixelFormat.RGBA16F);
+    CbbgConfig.setMode(CbbgConfig.Mode.DEMO);
+  }
+
+  private static void verifyDemoAndRequestRegeneration(Framebuffer main) {
+    require(LegacyDither.presentations() > presentations, "Demo mode did not resume presentation");
+    require(format(main) == GL30.GL_RGBA16F, "Demo target is not 16F");
+    require(format(intermediate) == GL30.GL_RGBA16F, "Demo post-process target is not 16F");
+    noiseTexture = LegacyDither.textures().texture(0);
+    noiseDeletionCount = textureDeletions.getOrDefault(noiseTexture, 0);
+    CbbgConfig.setStbnSize(32);
+    CommandRoutingParity.send("/cbbg stbn generate");
   }
 
   private static void checkInitialState(MinecraftClient client, Framebuffer main) throws Exception {
