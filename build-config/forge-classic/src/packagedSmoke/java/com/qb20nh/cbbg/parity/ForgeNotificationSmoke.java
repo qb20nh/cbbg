@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.parity;
 import static com.qb20nh.cbbg.parity.ClassicSettingsControls.click;
 import static com.qb20nh.cbbg.parity.ClassicSettingsControls.titleIs;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -57,7 +58,7 @@ final class ForgeNotificationSmoke {
     client.setScreen(settings);
   }
 
-  boolean tick(Minecraft client) throws Exception {
+  boolean tick(Minecraft client) throws IOException {
     switch (phase) {
       case OPEN -> {
         requireScreen(client, settings);
@@ -68,31 +69,8 @@ final class ForgeNotificationSmoke {
         click(confirmation(client), "gui.no");
         phase = Phase.CANCELLED;
       }
-      case CANCELLED -> {
-        requireScreen(client, settings);
-        if (!Files.readString(MANIFEST).equals(warmManifest)
-            || ClassicNotificationObservation.started()
-            || ClassicNotificationObservation.completed()
-            || ClassicNotificationObservation.chatCount(client, "generating") != 0
-            || ClassicNotificationObservation.chatCount(client, "complete") != 0) {
-          throw new AssertionError("Cancellation changed noise or displayed a notification");
-        }
-        System.out.println("CBBG_FORGE_NOTIFICATION_CANCEL unchanged");
-        if (MEASURE_GENERATION) {
-          recordTiming("baseline-start");
-          controlDeadline = System.nanoTime() + CONTROL_NANOS;
-          phase = Phase.BASELINE;
-          return false;
-        }
-        click(settings, GENERATE);
-        phase = Phase.CONFIRM;
-      }
-      case BASELINE -> {
-        if (System.nanoTime() < controlDeadline) return false;
-        recordTiming("baseline-end");
-        click(settings, GENERATE);
-        phase = Phase.CONFIRM;
-      }
+      case CANCELLED -> checkCancellation(client);
+      case BASELINE, SETTLED -> finishTimingControl(client);
       case CONFIRM -> {
         if (MEASURE_GENERATION) recordTiming("generation-start");
         click(confirmation(client), "gui.yes");
@@ -102,54 +80,93 @@ final class ForgeNotificationSmoke {
         phase = Phase.GENERATING;
       }
       case GENERATING -> {
-        if (EXPECT_TOAST) {
-          if (!ClassicNotificationObservation.completed()) return false;
-        } else {
-          if (!Files.isRegularFile(MANIFEST)) return false;
-          if (controlDeadline == 0) controlDeadline = System.nanoTime() + TOAST_OBSERVATION_NANOS;
-          if (System.nanoTime() < controlDeadline) return false;
-        }
-        if (MEASURE_GENERATION) recordTiming("generation-end");
-        if (ClassicNotificationObservation.started() != EXPECT_TOAST
-            || ClassicNotificationObservation.completed() != EXPECT_TOAST) {
-          throw new AssertionError("Unexpected rendered generation toast for " + CHANNELS);
-        }
-        checkChat(client, "generating", ChatFormatting.YELLOW);
-        checkChat(client, "complete", ChatFormatting.GREEN);
-        if (!Files.readString(MANIFEST).equals(warmManifest)) {
-          throw new AssertionError("Confirmed regeneration changed the deterministic manifest");
-        }
-        Files.copy(MANIFEST, Path.of("notifications-complete.sha256"));
-        capture(client, "notifications-complete.png");
-        if (MEASURE_GENERATION) {
-          recordTiming("settled-start");
-          controlDeadline = System.nanoTime() + CONTROL_NANOS;
-          phase = Phase.SETTLED;
-        } else {
-          closeSettings(client);
-        }
-      }
-      case SETTLED -> {
-        if (System.nanoTime() < controlDeadline) return false;
-        recordTiming("settled-end");
-        closeSettings(client);
+        if (generationReady()) verifyGeneration(client);
       }
       case RETURNED -> {
-        if (client.level == null || client.player == null || client.screen != null) {
-          throw new AssertionError("The notification test did not return to the world");
-        }
-        if (ForgePackagedSmoke.ditherDraws() - drawsBeforeClosing < 6) return false;
-        ClassicOpenGlLifecycle.checkTarget(client);
-        capture(client, "notifications-world.png");
-        System.out.println(
-            "CBBG_FORGE_NOTIFICATION_RESULT confirmations=2 chat="
-                + (EXPECT_CHAT ? 2 : 0)
-                + " toasts="
-                + (EXPECT_TOAST ? 2 : 0));
-        return true;
+        return verifyReturned(client);
       }
     }
     return false;
+  }
+
+  private void checkCancellation(Minecraft client) throws IOException {
+    requireScreen(client, settings);
+    if (!Files.readString(MANIFEST).equals(warmManifest)
+        || ClassicNotificationObservation.started()
+        || ClassicNotificationObservation.completed()
+        || ClassicNotificationObservation.chatCount(client, "generating") != 0
+        || ClassicNotificationObservation.chatCount(client, "complete") != 0) {
+      throw new AssertionError("Cancellation changed noise or displayed a notification");
+    }
+    System.out.println("CBBG_FORGE_NOTIFICATION_CANCEL unchanged");
+    if (MEASURE_GENERATION) {
+      recordTiming("baseline-start");
+      controlDeadline = System.nanoTime() + CONTROL_NANOS;
+      phase = Phase.BASELINE;
+      return;
+    }
+    click(settings, GENERATE);
+    phase = Phase.CONFIRM;
+  }
+
+  private void finishTimingControl(Minecraft client) {
+    if (System.nanoTime() < controlDeadline) return;
+    if (phase == Phase.BASELINE) {
+      recordTiming("baseline-end");
+      click(settings, GENERATE);
+      phase = Phase.CONFIRM;
+    } else {
+      recordTiming("settled-end");
+      closeSettings(client);
+    }
+  }
+
+  private boolean generationReady() {
+    if (EXPECT_TOAST) {
+      if (!ClassicNotificationObservation.completed()) return false;
+    } else {
+      if (!Files.isRegularFile(MANIFEST)) return false;
+      if (controlDeadline == 0) controlDeadline = System.nanoTime() + TOAST_OBSERVATION_NANOS;
+      if (System.nanoTime() < controlDeadline) return false;
+    }
+    return true;
+  }
+
+  private void verifyGeneration(Minecraft client) throws IOException {
+    if (MEASURE_GENERATION) recordTiming("generation-end");
+    if (ClassicNotificationObservation.started() != EXPECT_TOAST
+        || ClassicNotificationObservation.completed() != EXPECT_TOAST) {
+      throw new AssertionError("Unexpected rendered generation toast for " + CHANNELS);
+    }
+    checkChat(client, "generating", ChatFormatting.YELLOW);
+    checkChat(client, "complete", ChatFormatting.GREEN);
+    if (!Files.readString(MANIFEST).equals(warmManifest)) {
+      throw new AssertionError("Confirmed regeneration changed the deterministic manifest");
+    }
+    Files.copy(MANIFEST, Path.of("notifications-complete.sha256"));
+    capture(client, "notifications-complete.png");
+    if (MEASURE_GENERATION) {
+      recordTiming("settled-start");
+      controlDeadline = System.nanoTime() + CONTROL_NANOS;
+      phase = Phase.SETTLED;
+    } else {
+      closeSettings(client);
+    }
+  }
+
+  private boolean verifyReturned(Minecraft client) throws IOException {
+    if (client.level == null || client.player == null || client.screen != null) {
+      throw new AssertionError("The notification test did not return to the world");
+    }
+    if (ForgePackagedSmoke.ditherDraws() - drawsBeforeClosing < 6) return false;
+    ClassicOpenGlLifecycle.checkTarget(client);
+    capture(client, "notifications-world.png");
+    System.out.println(
+        "CBBG_FORGE_NOTIFICATION_RESULT confirmations=2 chat="
+            + (EXPECT_CHAT ? 2 : 0)
+            + " toasts="
+            + (EXPECT_TOAST ? 2 : 0));
+    return true;
   }
 
   private void closeSettings(Minecraft client) {
@@ -194,7 +211,7 @@ final class ForgeNotificationSmoke {
     }
   }
 
-  private static void capture(Minecraft client, String name) throws Exception {
+  private static void capture(Minecraft client, String name) throws IOException {
     try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
       image.writeToFile(Path.of(name));
     }

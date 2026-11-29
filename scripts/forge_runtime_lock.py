@@ -13,6 +13,28 @@ from fabric_runtime_lock import fabric_command as minecraft_command, installed_p
 from parity_evidence import digest, read_json
 
 
+def absolute_launcher_paths(command, option, relative):
+    if command.count(option) != 1 or command.index(option) + 1 == len(command):
+        raise ValueError(f'Expected exactly one {option} path list')
+    paths = command[command.index(option) + 1].split(os.pathsep)
+    if any(not Path(path).is_absolute() for path in paths):
+        raise ValueError(f'Expected absolute paths for {option}')
+    return [relative(path) for path in paths]
+
+
+def installed_library_paths(libraries, relative):
+    # FML loads patched clients and language providers outside the JVM paths.
+    # Native libraries shipped inside the installed JARs are covered here too.
+    files = set()
+    for path in libraries.rglob('*'):
+        if path.is_symlink() and path.is_dir():
+            raise ValueError('Library subdirectories must be listed directly')
+        if path.suffix == '.jar':
+            files.add(relative(path))
+
+    return files
+
+
 def capture_runtime(runtime, profile, command, installer):
     runtime = Path(os.path.abspath(runtime))
     profiles, metadata = installed_profiles(runtime, profile)
@@ -26,16 +48,8 @@ def capture_runtime(runtime, profile, command, installer):
     def relative(path):
         return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
 
-    def path_list(option):
-        if command.count(option) != 1 or command.index(option) + 1 == len(command):
-            raise ValueError(f'Expected exactly one {option} path list')
-        paths = command[command.index(option) + 1].split(os.pathsep)
-        if any(not Path(path).is_absolute() for path in paths):
-            raise ValueError(f'Expected absolute paths for {option}')
-        return [relative(path) for path in paths]
-
-    classpath = path_list('-cp')
-    module_path = path_list('-p')
+    classpath = absolute_launcher_paths(command, '-cp', relative)
+    module_path = absolute_launcher_paths(command, '-p', relative)
     library_directories = [relative(arg.split('=', 1)[1]) for arg in command
                            if arg.startswith('-DlibraryDirectory=')]
     libraries = runtime / 'libraries'
@@ -53,14 +67,7 @@ def capture_runtime(runtime, profile, command, installer):
             files.remove(profile_jar)
             absent.append(profile_jar)
 
-    # FML loads patched clients and language providers outside the JVM paths.
-    # Native libraries shipped inside the installed JARs are covered here too.
-    for path in libraries.rglob('*'):
-        if path.is_symlink() and path.is_dir():
-            raise ValueError('Library subdirectories must be listed directly')
-        if path.suffix == '.jar':
-            files.add(relative(path))
-
+    files.update(installed_library_paths(libraries, relative))
     digests = {name: digest(runtime / name) for name in sorted(files)}
     for name, data in metadata.items():
         if name == profile_json:

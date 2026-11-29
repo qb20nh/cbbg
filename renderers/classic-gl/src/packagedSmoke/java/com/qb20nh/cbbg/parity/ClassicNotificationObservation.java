@@ -21,8 +21,8 @@ public final class ClassicNotificationObservation {
       FORGE ? "CBBG_FORGE_NOTIFICATION_TOAST" : "CBBG_CLASSIC_VULKAN_TOAST";
   private static final CompletableFuture<@Nullable Void> generatingToastRendered =
       new CompletableFuture<>();
-  private static boolean started;
-  private static boolean completed;
+  private static boolean started = false;
+  private static boolean completed = false;
 
   private ClassicNotificationObservation() {}
 

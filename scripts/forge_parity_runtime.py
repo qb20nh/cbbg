@@ -53,8 +53,7 @@ STATE_FILES = (*CONFIG_FILES, 'config/oculus.properties', 'saves/cbbg-forge-smok
                'shaderpacks/cbbg-parity/shaders/final.fsh', 'shaderpacks/cbbg-parity/shaders/final.vsh')
 
 
-def selected_artifacts(target, args):
-    profile = args.compat
+def required_dependencies(target, profile):
     if target['compatibilityProfiles'].get(profile) != ['opengl']:
         raise ValueError('Unknown Forge OpenGL profile')
     required = set() if profile == 'none' else {MOD_NAMES[name] for name in profile.split('+')}
@@ -62,8 +61,12 @@ def selected_artifacts(target, args):
         required.add('embeddium')
     if 'renderScale' in required:
         required.add('clothConfig')
+    return required
+
+
+def checked_dependencies(target, required, specifications):
     dependencies = {}
-    for spec in args.dependency:
+    for spec in specifications:
         name, sep, path = spec.partition('=')
         if not sep or not path or name in dependencies:
             raise ValueError('Dependencies must be distinct name=path arguments')
@@ -75,6 +78,12 @@ def selected_artifacts(target, args):
             actual = hashlib.file_digest(stream, 'sha512').hexdigest()
         if actual != target['dependencies'][name + 'Sha512']:
             raise ValueError(f'Dependency checksum mismatch: {name}')
+    return dependencies
+
+
+def selected_artifacts(target, args):
+    required = required_dependencies(target, args.compat)
+    dependencies = checked_dependencies(target, required, args.dependency)
     sources = (args.candidate, args.driver, *dependencies.values())
     if len({path.name for path in sources}) != len(sources) or any(path.suffix != '.jar' for path in sources):
         raise ValueError('Test inputs must have distinct JAR filenames')
@@ -182,13 +191,49 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
+    verify_smoke_completion(game, log, scenario, marker, profile)
+    expected = expected_framebuffers(phase, shader, allocation, notifications, locales, commands)
+    formats, renderer = observe_framebuffers(
+        log, expected, shader, allocation, notifications, locales, mesa_gl3)
+    captures = [name for name, _ in expected]
+    result = {'backend': 'opengl', 'renderer': renderer,
+              'formats': [list(row) for row in formats]}
+    observe_compatibility(log, phase, profile.split('+'), captures, result)
+    viewport = scenario_viewport(pixels or allocation)
+    dimensions = dict.fromkeys(captures, viewport)
+    extra = []
+    if cache:
+        observe_cache(game, log, cache, marker, dimensions, extra, result)
+    if shader:
+        observe_shader_recovery(game, log, viewport, scenario, dimensions, extra, result)
+    if lifecycle:
+        observe_lifecycle(game, log, resource_lifetime, dimensions, extra, result)
+    if pixels or allocation:
+        observe_pixels(game, log, viewport, dimensions, extra, result)
+    if allocation:
+        observe_allocation(game, log, pixels, cache, viewport, extra, result)
+    if notifications:
+        observe_notifications(game, log, channels, measure_generation, viewport, dimensions, extra, result)
+    if locales:
+        observe_locales(game, log, viewport, dimensions, extra, result)
+    if commands:
+        observe_commands(game, log, resource_lifetime, extra, result)
+    if any((lifecycle, pixels, shader, allocation, notifications, locales, commands, profile in CONTEXT_MODS)):
+        observe_context(log, scenario, profile, mesa_gl3, result)
+    verify_capture_dimensions(game, dimensions)
+    return result, [*dimensions, *extra, scenario + '-pass.txt']
+
+
+def verify_smoke_completion(game, log, scenario, marker, profile):
     if (log.splitlines().count(marker) != 1 or 'CBBG_FORGE_SMOKE_FAIL' in log
             or 'CBBG_FORGE_CONFIG_PASS' not in log
             or (game / (scenario + '-pass.txt')).read_text().strip() != marker):
         raise ValueError('Client did not complete the Forge smoke scenario')
     if re.findall(r'^CBBG_FORGE_PROFILE_PASS (.+)$', log, re.M) != [profile]:
         raise ValueError('Missing or unexpected loaded Forge compatibility profile')
-    selected = profile.split('+')
+
+
+def expected_framebuffers(phase, shader, allocation, notifications, locales, commands):
     expected = [('enabled.png', '34842'), ('demo.png', '34842'),
                 ('disabled.png', '32856'), ('restored.png', '34842')]
     if phase == 'read':
@@ -197,6 +242,10 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
         expected = []
     if commands:
         expected = [('commands-world.png', '34842')]
+    return expected
+
+
+def observe_framebuffers(log, expected, shader, allocation, notifications, locales, mesa_gl3):
     formats = re.findall(r'^CBBG_FORGE_FORMAT_PASS (\S+) format=(\d+) renderer=(.+)$', log, re.M)
     if [(name, fmt) for name, fmt, _ in formats] != expected:
         raise ValueError('Missing or unexpected framebuffer observations')
@@ -212,9 +261,10 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
         renderers = {renderer for _, _, renderer in formats}
     if len(renderers) != 1 or (not mesa_gl3 and re.search(r'llvmpipe|softpipe', next(iter(renderers)), re.I)):
         raise ValueError('Expected a single OpenGL renderer matching the launch profile')
-    captures = [name for name, _ in expected]
-    result = {'backend': 'opengl', 'renderer': next(iter(renderers)),
-              'formats': [list(row) for row in formats]}
+    return formats, next(iter(renderers))
+
+
+def observe_compatibility(log, phase, selected, captures, result):
     shaders = re.findall(r'^CBBG_FORGE_SHADER_PASS (.+)$', log, re.M)
     if phase:
         state = 'active' if phase == 'write' else 'restart-active'
@@ -237,114 +287,131 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
         if len(atlas) != 1 or int(atlas[0]) == 0:
             raise ValueError('Incomplete ImmediatelyFast atlas or HUD checks')
         result.update(atlasChecks=7, hudFrames=int(atlas[0]))
-    viewport = scenario_viewport(pixels or allocation)
-    dimensions = dict.fromkeys(captures, viewport)
-    extra = []
-    if cache:
-        dimensions.update(classic_cache_captures(log, game, cache, pass_marker=marker))
-        cache_files = snapshot(game / 'cache-output', pixel_cache_files())
-        extra.extend(f'cache-input/{name}' for name in classic_cache_input(cache))
-        extra.append(f'cache-output/{CLASSIC_CACHE_MANIFEST}')
-        result['cache'] = {'scenario': cache, 'output': cache_files}
-    if shader:
-        frames = opengl_shader_captures(
-            log, game, *viewport, initial_config=f'{scenario}-initial/config/cbbg.json')
-        dimensions.update(frames)
-        extra.extend(f'shader-pack-input/{name}' for name in OPENGL_BROKEN_SHADER)
-        extra.append('final-cbbg.json')
-        result['shaderRecovery'] = list(frames)
-    if lifecycle:
-        frames = opengl_lifecycle_dimensions(log, 854, 480)
-        dimensions.update(frames)
-        start, finish = 'lifecycle-start-cbbg.json', 'lifecycle-finish-cbbg.json'
-        if (game / start).read_bytes() != (game / finish).read_bytes():
-            raise ValueError('OpenGL lifecycle changed the saved configuration')
-        extra = [start, finish]
-        result['lifecycle'] = {name: list(size) for name, size in frames.items()}
-        if resource_lifetime:
-            result['resourceLifetime'] = observe_resource_lifetime(log)
-    if pixels or allocation:
-        frames = opengl_pixel_captures(log, game, *viewport)
-        dimensions.update(frames)
-        for name, contents in pixel_cache_files().items():
-            if (game / '.cbbg' / name).read_bytes() != contents:
-                raise ValueError('The pixel run changed its deterministic cache')
-            extra.extend((f'pixel-input/{name}', f'.cbbg/{name}'))
-        result['pixels'] = {name: list(size) for name, size in frames.items()}
-    if allocation:
-        config = initial_config(pixels, cache, allocation=True)
-        validate_opengl_allocation(log, game, RGBA16F_ALLOCATION_CASE, config, *viewport)
-        extra.append('final-cbbg.json')
-        result['allocationFallback'] = {'rejected': 'RGBA16F', 'effective': 'RGBA8'}
-    if notifications:
-        events = re.findall(r'^CBBG_FORGE_NOTIFICATION_(CANCEL .+|TOAST .+|RESULT .+)$', log, re.M)
-        expected_chat = 2 if channels in ('both', 'chat') else 0
-        expected_toasts = 2 if channels in ('both', 'toast') else 0
-        expected_events = ['CANCEL unchanged']
-        if expected_toasts:
-            expected_events.extend(('TOAST rendered=generating', 'TOAST rendered=complete'))
-        expected_events.append(f'RESULT confirmations=2 chat={expected_chat} toasts={expected_toasts}')
-        if events != expected_events:
-            raise ValueError('Incomplete Forge settings confirmation or notifications')
-        if log.count('Starting Async STBN Math Generation (128x128x16)') != 2:
-            raise ValueError('Expected one cold generation and one confirmed regeneration')
-        manifests = ('notifications-warm.sha256', 'notifications-complete.sha256')
-        if (game / manifests[0]).read_bytes() != (game / manifests[1]).read_bytes():
-            raise ValueError('Confirmed regeneration changed the saved noise manifest')
-        if read_json(game / 'final-cbbg.json') != read_json(game / 'notifications-initial/config/cbbg.json'):
-            raise ValueError('Regeneration changed the saved configuration')
-        dimensions.update(dict.fromkeys(('notifications-complete.png', 'notifications-world.png'), viewport))
-        extra.extend((*manifests, 'final-cbbg.json'))
-        result['notifications'] = {'confirmations': 2, 'chat': expected_chat, 'toasts': expected_toasts}
-        if measure_generation:
-            result['generationTiming'] = observe_generation_timing(log)
-    if locales:
-        expected_locales = read_json(game / 'locale-files.json')
-        verify_classic_locales(log, expected_locales)
-        if read_json(game / 'final-cbbg.json') != read_json(game / 'locales-initial/config/cbbg.json'):
-            raise ValueError('Locale checks changed the saved configuration')
-        dimensions.update({f'locale-{locale}.png': viewport for locale in expected_locales})
-        extra.extend(('locale-files.json', 'final-cbbg.json'))
-        result['locales'] = expected_locales
-    if commands:
-        marks = re.findall(r'^CBBG_FORGE_COMMAND result=(0|1) (.+)$', log, re.M)
-        if tuple(marks) != COMMAND_RESULTS:
-            raise ValueError('Missing or incorrect Forge command results')
-        initial = read_json(game / 'commands-initial/config/cbbg.json')
-        final = dict(initial, stbnSize=32, stbnDepth=16, stbnSeed=-7, notifyChat=True, notifyToast=True)
-        if read_json(game / 'final-cbbg.json') != final:
-            raise ValueError('Forge commands did not persist the expected settings')
-        manifest = 'commands-noise.sha256'
-        lines = (game / manifest).read_text().splitlines()
-        noise = [f'.cbbg/stbn_32x32x16_{frame}.png' for frame in range(16)]
-        expected_manifest = [f'{digest(game / name)}  {Path(name).name}' for name in noise]
-        if (len(lines) != 18 or lines[0] != '# seed -7'
-                or not re.fullmatch(r'# algorithm \d+', lines[1])
-                or lines[2:] != expected_manifest
-                or log.count('Starting Async STBN Math Generation (32x32x16)') != 1):
-            raise ValueError('Invalid command-generated noise cache')
-        extra.extend((manifest, 'final-cbbg.json', *noise))
-        accepted = sum(value == '1' for value, _ in marks)
-        result['commands'] = {'accepted': accepted, 'rejected': len(marks) - accepted,
-                              'noiseFrames': len(noise)}
-        if resource_lifetime:
-            result['noiseTextureLifetime'] = observe_noise_texture_lifetime(log)
-    if lifecycle or pixels or shader or allocation or notifications or locales or commands or profile in CONTEXT_MODS:
-        context = re.findall(r'^CBBG_FORGE_GL_CONTEXT (.+?) \| (.+?) \| (\d+) \| (true|false) \| (true|false)$',
-                             log, re.M)
-        if len(context) != 1 or context[0][3] != 'true':
-            raise ValueError('Missing OpenGL context capabilities')
-        gl, glsl, profile_id, gl30, gl32 = context[0]
-        result['context'] = {'gl': gl, 'glsl': glsl, 'profile': int(profile_id),
-                             'openGL30': gl30 == 'true', 'openGL32': gl32 == 'true'}
-        if profile in CONTEXT_MODS:
-            version = re.match(r'^(\d+\.\d+)(?=[. ]|$)', gl)
-            if version is None:
-                raise ValueError('Missing actual OpenGL context version')
-            context_scenario = REDUCED_GL_SCENARIO if mesa_gl3 else scenario
-            result['contextChanger'] = validate_classic_gl_context(
-                log, context_scenario, profile, result['renderer'], CONTEXT_MODS[profile],
-                version[1], profile_id, gl30, gl32, glsl)
+
+def observe_cache(game, log, cache, marker, dimensions, extra, result):
+    dimensions.update(classic_cache_captures(log, game, cache, pass_marker=marker))
+    cache_files = snapshot(game / 'cache-output', pixel_cache_files())
+    extra.extend(f'cache-input/{name}' for name in classic_cache_input(cache))
+    extra.append(f'cache-output/{CLASSIC_CACHE_MANIFEST}')
+    result['cache'] = {'scenario': cache, 'output': cache_files}
+
+
+def observe_shader_recovery(game, log, viewport, scenario, dimensions, extra, result):
+    frames = opengl_shader_captures(
+        log, game, *viewport, initial_config=f'{scenario}-initial/config/cbbg.json')
+    dimensions.update(frames)
+    extra.extend(f'shader-pack-input/{name}' for name in OPENGL_BROKEN_SHADER)
+    extra.append('final-cbbg.json')
+    result['shaderRecovery'] = list(frames)
+
+
+def observe_lifecycle(game, log, resource_lifetime, dimensions, extra, result):
+    frames = opengl_lifecycle_dimensions(log, 854, 480)
+    dimensions.update(frames)
+    start, finish = 'lifecycle-start-cbbg.json', 'lifecycle-finish-cbbg.json'
+    if (game / start).read_bytes() != (game / finish).read_bytes():
+        raise ValueError('OpenGL lifecycle changed the saved configuration')
+    extra[:] = [start, finish]
+    result['lifecycle'] = {name: list(size) for name, size in frames.items()}
+    if resource_lifetime:
+        result['resourceLifetime'] = observe_resource_lifetime(log)
+
+
+def observe_pixels(game, log, viewport, dimensions, extra, result):
+    frames = opengl_pixel_captures(log, game, *viewport)
+    dimensions.update(frames)
+    for name, contents in pixel_cache_files().items():
+        if (game / '.cbbg' / name).read_bytes() != contents:
+            raise ValueError('The pixel run changed its deterministic cache')
+        extra.extend((f'pixel-input/{name}', f'.cbbg/{name}'))
+    result['pixels'] = {name: list(size) for name, size in frames.items()}
+
+
+def observe_allocation(game, log, pixels, cache, viewport, extra, result):
+    config = initial_config(pixels, cache, allocation=True)
+    validate_opengl_allocation(log, game, RGBA16F_ALLOCATION_CASE, config, *viewport)
+    extra.append('final-cbbg.json')
+    result['allocationFallback'] = {'rejected': 'RGBA16F', 'effective': 'RGBA8'}
+
+
+def observe_notifications(game, log, channels, measure_generation, viewport, dimensions, extra, result):
+    events = re.findall(r'^CBBG_FORGE_NOTIFICATION_(CANCEL .+|TOAST .+|RESULT .+)$', log, re.M)
+    expected_chat = 2 if channels in ('both', 'chat') else 0
+    expected_toasts = 2 if channels in ('both', 'toast') else 0
+    expected_events = ['CANCEL unchanged']
+    if expected_toasts:
+        expected_events.extend(('TOAST rendered=generating', 'TOAST rendered=complete'))
+    expected_events.append(f'RESULT confirmations=2 chat={expected_chat} toasts={expected_toasts}')
+    if events != expected_events:
+        raise ValueError('Incomplete Forge settings confirmation or notifications')
+    if log.count('Starting Async STBN Math Generation (128x128x16)') != 2:
+        raise ValueError('Expected one cold generation and one confirmed regeneration')
+    manifests = ('notifications-warm.sha256', 'notifications-complete.sha256')
+    if (game / manifests[0]).read_bytes() != (game / manifests[1]).read_bytes():
+        raise ValueError('Confirmed regeneration changed the saved noise manifest')
+    if read_json(game / 'final-cbbg.json') != read_json(game / 'notifications-initial/config/cbbg.json'):
+        raise ValueError('Regeneration changed the saved configuration')
+    dimensions.update(dict.fromkeys(('notifications-complete.png', 'notifications-world.png'), viewport))
+    extra.extend((*manifests, 'final-cbbg.json'))
+    result['notifications'] = {'confirmations': 2, 'chat': expected_chat, 'toasts': expected_toasts}
+    if measure_generation:
+        result['generationTiming'] = observe_generation_timing(log)
+
+
+def observe_locales(game, log, viewport, dimensions, extra, result):
+    expected_locales = read_json(game / 'locale-files.json')
+    verify_classic_locales(log, expected_locales)
+    if read_json(game / 'final-cbbg.json') != read_json(game / 'locales-initial/config/cbbg.json'):
+        raise ValueError('Locale checks changed the saved configuration')
+    dimensions.update({f'locale-{locale}.png': viewport for locale in expected_locales})
+    extra.extend(('locale-files.json', 'final-cbbg.json'))
+    result['locales'] = expected_locales
+
+
+def observe_commands(game, log, resource_lifetime, extra, result):
+    marks = re.findall(r'^CBBG_FORGE_COMMAND result=(0|1) (.+)$', log, re.M)
+    if tuple(marks) != COMMAND_RESULTS:
+        raise ValueError('Missing or incorrect Forge command results')
+    initial = read_json(game / 'commands-initial/config/cbbg.json')
+    final = dict(initial, stbnSize=32, stbnDepth=16, stbnSeed=-7, notifyChat=True, notifyToast=True)
+    if read_json(game / 'final-cbbg.json') != final:
+        raise ValueError('Forge commands did not persist the expected settings')
+    manifest = 'commands-noise.sha256'
+    lines = (game / manifest).read_text().splitlines()
+    noise = [f'.cbbg/stbn_32x32x16_{frame}.png' for frame in range(16)]
+    expected_manifest = [f'{digest(game / name)}  {Path(name).name}' for name in noise]
+    if (len(lines) != 18 or lines[0] != '# seed -7'
+            or not re.fullmatch(r'# algorithm \d+', lines[1])
+            or lines[2:] != expected_manifest
+            or log.count('Starting Async STBN Math Generation (32x32x16)') != 1):
+        raise ValueError('Invalid command-generated noise cache')
+    extra.extend((manifest, 'final-cbbg.json', *noise))
+    accepted = sum(value == '1' for value, _ in marks)
+    result['commands'] = {'accepted': accepted, 'rejected': len(marks) - accepted,
+                          'noiseFrames': len(noise)}
+    if resource_lifetime:
+        result['noiseTextureLifetime'] = observe_noise_texture_lifetime(log)
+
+
+def observe_context(log, scenario, profile, mesa_gl3, result):
+    context = re.findall(r'^CBBG_FORGE_GL_CONTEXT (.+?) \| (.+?) \| (\d+) \| (true|false) \| (true|false)$',
+                         log, re.M)
+    if len(context) != 1 or context[0][3] != 'true':
+        raise ValueError('Missing OpenGL context capabilities')
+    gl, glsl, profile_id, gl30, gl32 = context[0]
+    result['context'] = {'gl': gl, 'glsl': glsl, 'profile': int(profile_id),
+                         'openGL30': gl30 == 'true', 'openGL32': gl32 == 'true'}
+    if profile in CONTEXT_MODS:
+        gl_version = re.match(r'^(\d+\.\d+)(?=[. ]|$)', gl)
+        if gl_version is None:
+            raise ValueError('Missing actual OpenGL context version')
+        context_scenario = REDUCED_GL_SCENARIO if mesa_gl3 else scenario
+        result['contextChanger'] = validate_classic_gl_context(
+            log, context_scenario, profile, result['renderer'], CONTEXT_MODS[profile],
+            gl_version[1], profile_id, gl30, gl32, glsl)
+
+
+def verify_capture_dimensions(game, dimensions):
     for name, (width, height) in dimensions.items():
         with (game / name).open('rb') as stream:
             header = stream.read(24)
@@ -354,8 +421,6 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
                     or int.from_bytes(header[20:24], 'big') != height
                     or stream.seek(0, os.SEEK_END) <= minimum):
                 raise ValueError(f'Incomplete screenshot: {name}')
-    return result, [*dimensions, *extra, scenario + '-pass.txt']
-
 
 def observe_resource_lifetime(log):
     stages = re.split(r'^CBBG_CLASSIC_OPENGL_LIFECYCLE stage=(\w+) [^\n]*\n', log, flags=re.M)
@@ -417,6 +482,13 @@ def observe_gameplay(game, log, variant, profile):
             or (game / 'gameplay-pass.txt').read_text().strip() != marker
             or re.findall(r'^CBBG_FORGE_PROFILE_PASS (.+)$', log, re.M) != [profile]):
         raise ValueError('Client did not complete the Forge gameplay scenario')
+    sample, viewport, pose, gl_version, renderer = observe_gameplay_context(log, variant)
+    stats = observe_gameplay_intervals(game / raw_name, sample, variant)
+    return {'backend': 'opengl', 'glVersion': gl_version, 'renderer': renderer,
+            'viewport': viewport, 'camera': pose, **stats}, ['gameplay-pass.txt', raw_name]
+
+
+def observe_gameplay_context(log, variant):
     sample = re.findall(r'^CBBG_FORGE_GAMEPLAY_PASS variant=(\w+) frames=(\d+) ditherDraws=(\d+)$', log, re.M)
     graphics = re.findall(r'^CBBG_FORGE_GAMEPLAY_BACKEND (.+) \| (.+)$', log, re.M)
     views = re.findall(r'^CBBG_FORGE_GAMEPLAY_VIEW (.+)$', log, re.M)
@@ -428,87 +500,91 @@ def observe_gameplay(game, log, variant, profile):
     gl_version, renderer = graphics[0]
     if re.search(r'llvmpipe|softpipe', renderer, re.I):
         raise ValueError('Expected hardware OpenGL')
-    samples = sorted(int(line) for line in (game / raw_name).read_text().splitlines())
+    return sample[0], [int(width), int(height)], [float(value) for value in pose], gl_version, renderer
+
+
+def observe_gameplay_intervals(path, sample, variant):
+    samples = sorted(int(line) for line in path.read_text().splitlines())
     count = len(samples)
-    draws = int(sample[0][2])
+    draws = int(sample[2])
     duration = sum(samples)
-    if (count != int(sample[0][1]) or count == 0 or samples[0] <= 0
+    if (count != int(sample[1]) or count == 0 or samples[0] <= 0
             or duration < 30_000_000_000
             or (draws < count if variant == 'enabled' else draws != 0)):
         raise ValueError('Invalid Forge gameplay intervals or dither draw count')
     tail_1 = math.ceil(count / 100)
     tail_01 = math.ceil(count / 1000)
     return {
-        'backend': 'opengl', 'glVersion': gl_version, 'renderer': renderer,
-        'viewport': [int(width), int(height)], 'camera': [float(value) for value in pose],
         'frameCount': count, 'ditherDraws': draws, 'variant': variant,
         'durationNanos': duration, 'averageNanos': duration / count,
         'slowest1PercentNanos': sum(samples[-tail_1:]) / tail_1,
         'slowestPoint1PercentNanos': sum(samples[-tail_01:]) / tail_01,
-    }, ['gameplay-pass.txt', raw_name]
+    }
 
 
-def run(args):
-    target, = select_targets(load_catalog(), TARGET)
-    profile = args.compat
-    mesa_gl3 = mesa_gl3_requested(args)
-    phase = args.restart_phase
-    lifecycle = getattr(args, 'lifecycle', False)
-    resource_lifetime = resource_lifetime_requested(args)
-    pixels = getattr(args, 'pixels', False)
-    gameplay = getattr(args, 'gameplay', None)
-    cache = getattr(args, 'cache_scenario', None)
-    shader = getattr(args, 'shader_recovery', False)
-    allocation = getattr(args, 'allocation_fallback', False)
-    notifications = getattr(args, 'notifications', False)
-    locales = getattr(args, 'locales', False)
-    commands = getattr(args, 'commands', False)
-    measure_generation = getattr(args, 'measure_generation', False)
-    channels = notification_channels(args)
+def source_head():
+    git = shutil.which("git")
+    if git is None:
+        raise ValueError("The Forge smoke runner requires Git")
+    return subprocess.check_output([str(Path(git).resolve(strict=True)), "rev-parse", "HEAD"],
+                                   cwd=ROOT, text=True).strip()
+
+
+def observer_options(args, cache):
+    return {
+        'lifecycle': getattr(args, 'lifecycle', False),
+        'resource_lifetime': resource_lifetime_requested(args),
+        'mesa_gl3': mesa_gl3_requested(args),
+        'pixels': getattr(args, 'pixels', False),
+        'cache': cache,
+        'shader': getattr(args, 'shader_recovery', False),
+        'allocation': getattr(args, 'allocation_fallback', False),
+        'notifications': getattr(args, 'notifications', False),
+        'locales': getattr(args, 'locales', False),
+        'commands': getattr(args, 'commands', False),
+        'measure_generation': getattr(args, 'measure_generation', False),
+        'channels': notification_channels(args),
+    }
+
+
+def verify_scenario_profile(profile, phase, gameplay, options):
     if phase and profile != 'oculus':
         raise ValueError('A restart requires the Oculus profile')
-    if (lifecycle or pixels or gameplay or cache or shader or allocation or notifications or locales or commands) and (
-            phase or profile not in GRAPHICS_PROFILES):
+    scenarios = ('lifecycle', 'pixels', 'cache', 'shader', 'allocation', 'notifications', 'locales', 'commands')
+    if (gameplay or any(options[name] for name in scenarios)) and (phase or profile not in GRAPHICS_PROFILES):
         raise ValueError('Graphics checks require the no-mod or standalone Embeddium profile')
+
+
+def launch_arguments(profile, phase, gameplay, options):
+    jvm = ['-Xmx1536m', f'-Dcbbg.test.forge.profile={profile}']
+    if options['mesa_gl3']:
+        jvm.append('-XX:-CreateCoredumpOnCrash')
+    if phase:
+        jvm.append(f'-Dcbbg.test.forge.restart={phase}')
+    boolean_properties = (('lifecycle', 'lifecycle'), ('resource_lifetime', 'resourceLifetime'),
+                          ('pixels', 'pixels'), ('shader', 'shaderRecovery'), ('notifications', 'notifications'),
+                          ('locales', 'locales'), ('commands', 'commands'), ('measure_generation', 'measureGeneration'))
+    jvm.extend(f'-Dcbbg.test.forge.{prop}=true' for name, prop in boolean_properties if options[name])
+    if options['allocation']:
+        jvm.append('-Dcbbg.test.openGlAllocation=' + RGBA16F_ALLOCATION_CASE[0])
+    if options['notifications']:
+        jvm.append(f'-Dcbbg.test.forge.notificationChannels={options["channels"]}')
+    if gameplay:
+        jvm.append(f'-Dcbbg.test.forge.gameplay={gameplay}')
+    return jvm
+
+
+def prepare_launch(args, target, game, runtime, phase, profile, gameplay, options, width, height):
     if version('minecraft-launcher-lib') != '8.0':
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
 
-    game, runtime = args.game_dir.resolve(), args.runtime.resolve()
-    if game == runtime or runtime in game.parents or game in runtime.parents:
-        raise ValueError('Use separate runtime and game directories')
-    sources, hashes = selected_artifacts(target, args)
     version_id = f'{target["minecraft"]}-forge-{target["dependencies"][LOADERS[args.loader]]}'
     lock = ROOT / f'runtime-locks/1.20.1-{args.loader}-linux-x86_64.json'
     java = java_identity(args.java)
     if not re.search(r'version "17(?:\.|\")', java['versionOutput']):
         raise ValueError('The Forge smoke driver requires Java 17')
-    jvm = ['-Xmx1536m', f'-Dcbbg.test.forge.profile={profile}']
-    if mesa_gl3:
-        jvm.append('-XX:-CreateCoredumpOnCrash')
-    if phase:
-        jvm.append(f'-Dcbbg.test.forge.restart={phase}')
-    if lifecycle:
-        jvm.append('-Dcbbg.test.forge.lifecycle=true')
-    if resource_lifetime:
-        jvm.append('-Dcbbg.test.forge.resourceLifetime=true')
-    if pixels:
-        jvm.append('-Dcbbg.test.forge.pixels=true')
-    if shader:
-        jvm.append('-Dcbbg.test.forge.shaderRecovery=true')
-    if allocation:
-        jvm.append('-Dcbbg.test.openGlAllocation=' + RGBA16F_ALLOCATION_CASE[0])
-    if notifications:
-        jvm.extend(('-Dcbbg.test.forge.notifications=true', f'-Dcbbg.test.forge.notificationChannels={channels}'))
-    if locales:
-        jvm.append('-Dcbbg.test.forge.locales=true')
-    if commands:
-        jvm.append('-Dcbbg.test.forge.commands=true')
-    if measure_generation:
-        jvm.append('-Dcbbg.test.forge.measureGeneration=true')
-    if gameplay:
-        jvm.append(f'-Dcbbg.test.forge.gameplay={gameplay}')
-    width, height = scenario_viewport(pixels or allocation)
+    jvm = launch_arguments(profile, phase, gameplay, options)
     command = get_minecraft_command(version_id, runtime, {
         'username': 'CbbgSmoke', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': java['executable'], 'gameDirectory': str(game),
@@ -516,22 +592,31 @@ def run(args):
         'resolutionWidth': str(width), 'resolutionHeight': str(height),
     })
     verify_runtime(runtime, version_id, command, args.installer, read_json(lock))
+    return command, version_id, lock, java
+
+
+def run_identity(args, version_id, lock, hashes, java, width, height, gameplay, options):
+    profile = args.compat
     identity = {'target': TARGET, 'loader': args.loader, 'runtime': version_id, 'profile': profile,
                 'runtimeLockSha256': digest(lock), 'catalogSha256': digest(ROOT / 'targets.json'),
                 'runnerSha256': digest(__file__), 'mods': hashes, 'java': java,
                 'candidate': args.candidate.name, 'driver': args.driver.name,
                 'dependencies': {spec.split('=', 1)[0]: Path(spec.split('=', 1)[1]).name
                                  for spec in args.dependency},
-                'sourceHead': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+                'sourceHead': source_head(),
                 'sourceDirty': source_dirty(ROOT), 'display': args.x_display, 'viewport': [width, height]}
-    if resource_lifetime:
+    if options['resource_lifetime']:
         identity['resourceLifetime'] = True
-    if mesa_gl3:
+    if options['mesa_gl3']:
         identity['mesaGl3'] = True
     if gameplay:
         identity['candidateSha256'] = args.candidate_sha256
-    if cache:
+    if options['cache']:
         identity['cacheFixtureSha256'] = digest(CACHE_FIXTURE_PATH)
+    return identity
+
+
+def launch_capacity(game):
     available = int(re.search(r'^MemAvailable:\s+(\d+) kB$', Path('/proc/meminfo').read_text(), re.M)[1]) * 1024
     free_disk = shutil.disk_usage(game.parent).free
     disk_gib = free_disk / 1024 ** 3
@@ -540,81 +625,136 @@ def run(args):
         raise ValueError(f'Client requires 4.5 GiB available memory and 1 GiB free disk. '
                          f'Found {memory_gib:.2f} GiB available memory and {disk_gib:.2f} GiB free disk.')
 
-    prefix = cache or ('gameplay' if gameplay else
-                       scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
-                                     locales=locales, commands=commands))
-    receipt_path = game / (prefix + '.json')
-    log_path = game / (prefix + '-client.log')
-    inputs_path = game / (prefix + '-inputs.json')
-    pending = receipt_path.with_suffix('.json.tmp')
-    if phase == 'read':
-        if any(path.exists() for path in (receipt_path, log_path, inputs_path, pending)):
-            raise ValueError('Restart evidence already exists')
-        writer = read_json(game / 'restart-write.json')
-        writer_log = game / 'restart-write-client.log'
-        observations, writer_files = observe(game, writer_log.read_text(errors='replace'), 'write', profile)
-        writer_files.extend(f'restart-write-initial/{name}' for name in CONFIG_FILES)
-        writer_files.extend(f'restart-write-state/{name}' for name in STATE_FILES)
-        if (writer.get('passed') is not True or writer['identity'] != identity
-                or writer['result'] != observations
-                or writer['evidence'] != snapshot(game, [writer_log.name, 'restart-write-inputs.json', *writer_files])
-                or writer['savedState'] != snapshot(game, STATE_FILES)):
-            raise ValueError('Restart inputs differ from the verified writer run')
-        shader_state(game, True)
-    else:
-        game.mkdir()
-        (game / 'mods').mkdir()
-        (game / 'config').mkdir()
-        for source in sources:
-            shutil.copyfile(source, game / 'mods' / source.name)
-        config = initial_config(pixels, cache, allocation, notifications, channels=channels,
-                                locales=locales, commands=commands)
-        if gameplay == 'disabled':
-            config = dict(config, mode='DISABLED')
-        (game / 'config/cbbg.json').write_text(json.dumps(config, indent=2) + '\n')
-        if profile in CONTEXT_MODS:
-            # The early display otherwise creates the context before the changer can apply its hints.
-            (game / FML_CONTEXT_CONFIG).write_text(FML_CONTEXT_SETTINGS)
-        if locales:
-            (game / 'locale-files.json').write_text(json.dumps(packaged_locale_counts(args.candidate)) + '\n')
-        (game / 'options.txt').write_text(OPTIONS.replace('maxFps:60\n', 'maxFps:260\n') if gameplay else OPTIONS)
-        if pixels or allocation:
-            for directory in ('pixel-input', '.cbbg'):
-                (game / directory).mkdir()
-                for name, contents in pixel_cache_files().items():
-                    (game / directory / name).write_bytes(contents)
-        if cache:
-            prepare_classic_cache(game, game, cache)
-        if shader:
-            for directory in ('shader-pack-input', 'resourcepacks/cbbg-test-broken-shader'):
-                for name, content in OPENGL_BROKEN_SHADER.items():
-                    path = game / directory / name
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content)
-    if {path.name: digest(path) for path in (game / 'mods').iterdir()} != hashes:
-        raise ValueError('Installed mod set differs from its verified inputs')
+    return available, free_disk
 
+
+def verify_restart_seed(game, profile, identity, output_paths):
+    if any(path.exists() for path in output_paths):
+        raise ValueError('Restart evidence already exists')
+    writer = read_json(game / 'restart-write.json')
+    writer_log = game / 'restart-write-client.log'
+    observations, writer_files = observe(game, writer_log.read_text(errors='replace'), 'write', profile)
+    writer_files.extend(f'restart-write-initial/{name}' for name in CONFIG_FILES)
+    writer_files.extend(f'restart-write-state/{name}' for name in STATE_FILES)
+    if (writer.get('passed') is not True or writer['identity'] != identity
+            or writer['result'] != observations
+            or writer['evidence'] != snapshot(game, [writer_log.name, 'restart-write-inputs.json', *writer_files])
+            or writer['savedState'] != snapshot(game, STATE_FILES)):
+        raise ValueError('Restart inputs differ from the verified writer run')
+    shader_state(game, True)
+
+
+def prepare_game(game, args, profile, gameplay, sources, options):
+    game.mkdir()
+    (game / 'mods').mkdir()
+    (game / 'config').mkdir()
+    for source in sources:
+        shutil.copyfile(source, game / 'mods' / source.name)
+    config = initial_config(
+        options['pixels'], options['cache'], options['allocation'], options['notifications'],
+        channels=options['channels'], locales=options['locales'], commands=options['commands'])
+    if gameplay == 'disabled':
+        config = dict(config, mode='DISABLED')
+    (game / 'config/cbbg.json').write_text(json.dumps(config, indent=2) + '\n')
+    if profile in CONTEXT_MODS:
+        # The early display otherwise creates the context before the changer can apply its hints.
+        (game / FML_CONTEXT_CONFIG).write_text(FML_CONTEXT_SETTINGS)
+    if options['locales']:
+        (game / 'locale-files.json').write_text(json.dumps(packaged_locale_counts(args.candidate)) + '\n')
+    (game / 'options.txt').write_text(OPTIONS.replace('maxFps:60\n', 'maxFps:260\n') if gameplay else OPTIONS)
+    if options['pixels'] or options['allocation']:
+        for directory in ('pixel-input', '.cbbg'):
+            (game / directory).mkdir()
+            for name, contents in pixel_cache_files().items():
+                (game / directory / name).write_bytes(contents)
+    if options['cache']:
+        prepare_classic_cache(game, game, options['cache'])
+    if options['shader']:
+        for directory in ('shader-pack-input', 'resourcepacks/cbbg-test-broken-shader'):
+            for name, content in OPENGL_BROKEN_SHADER.items():
+                path = game / directory / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+
+
+def launch_environment(display, mesa_gl3):
     environment = os.environ.copy()
     for name in ('WAYLAND_DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
         environment.pop(name, None)
-    environment.update(DISPLAY=args.x_display, XDG_SESSION_TYPE='x11', SDL_VIDEODRIVER='x11')
+    environment.update(DISPLAY=display, XDG_SESSION_TYPE='x11', SDL_VIDEODRIVER='x11')
     if mesa_gl3:
         environment.pop('MESA_GLSL_VERSION_OVERRIDE', None)
         environment.update(LIBGL_ALWAYS_SOFTWARE='1', __GLX_VENDOR_LIBRARY_NAME='mesa',
                            MESA_GL_VERSION_OVERRIDE='3.0')
-    config_files = smoke_config_files(profile)
+    return environment
+
+
+def input_receipt(game, phase, prefix, identity, config_files, available, free_disk, options):
     receipt = {'schemaVersion': 1, 'identity': identity, 'scenario': prefix,
                'initialConfig': snapshot(game, config_files),
                'availableBytesBeforeLaunch': available, 'freeDiskBytesBeforeLaunch': free_disk,
                'passed': False}
     if phase == 'read':
         receipt['writerSha256'] = digest(game / 'restart-write.json')
-    if pixels or allocation:
+    if options['pixels'] or options['allocation']:
         receipt['pixelInput'] = snapshot(game / 'pixel-input', pixel_cache_files())
-    if cache:
-        receipt['cacheInput'] = snapshot(game / 'cache-input', classic_cache_input(cache))
-    if shader:
+    if options['cache']:
+        receipt['cacheInput'] = snapshot(game / 'cache-input', classic_cache_input(options['cache']))
+    if options['shader']:
         receipt['shaderInput'] = snapshot(game / 'shader-pack-input', OPENGL_BROKEN_SHADER)
+    return receipt
+
+
+def observe_run(game, log, phase, profile, gameplay, options):
+    if gameplay:
+        return observe_gameplay(game, log, gameplay, profile)
+    if options['cache']:
+        retain_classic_cache(game, game, options['cache'])
+    return observe(game, log, phase, profile, **options)
+
+
+def run(args):
+    target, = select_targets(load_catalog(), TARGET)
+    profile, phase = args.compat, args.restart_phase
+    gameplay = getattr(args, 'gameplay', None)
+    options = observer_options(args, getattr(args, 'cache_scenario', None))
+    verify_scenario_profile(profile, phase, gameplay, options)
+    game, runtime = args.game_dir.resolve(), args.runtime.resolve()
+    if game == runtime or runtime in game.parents or game in runtime.parents:
+        raise ValueError('Use separate runtime and game directories')
+    sources, hashes = selected_artifacts(target, args)
+    width, height = scenario_viewport(options['pixels'] or options['allocation'])
+    command, version_id, lock, java = prepare_launch(
+        args, target, game, runtime, phase, profile, gameplay, options, width, height)
+    identity = run_identity(args, version_id, lock, hashes, java, width, height, gameplay, options)
+    available, free_disk = launch_capacity(game)
+    prefix = options['cache'] or ('gameplay' if gameplay else scenario_name(
+        phase, options['lifecycle'], options['pixels'], options['shader'], options['allocation'],
+        options['notifications'], locales=options['locales'], commands=options['commands']))
+    receipt_path = game / (prefix + '.json')
+    log_path = game / (prefix + '-client.log')
+    inputs_path = game / (prefix + '-inputs.json')
+    pending = receipt_path.with_suffix('.json.tmp')
+    if phase == 'read':
+        verify_restart_seed(game, profile, identity, (receipt_path, log_path, inputs_path, pending))
+    else:
+        prepare_game(game, args, profile, gameplay, sources, options)
+    if {path.name: digest(path) for path in (game / 'mods').iterdir()} != hashes:
+        raise ValueError('Installed mod set differs from its verified inputs')
+
+    environment = launch_environment(args.x_display, options['mesa_gl3'])
+    config_files = smoke_config_files(profile)
+    receipt = input_receipt(game, phase, prefix, identity, config_files, available, free_disk, options)
+    record_client_run(game, command, environment, receipt, phase, profile, gameplay, options)
+
+
+def record_client_run(game, command, environment, receipt, phase, profile, gameplay, options):
+    prefix = receipt['scenario']
+    receipt_path = game / (prefix + '.json')
+    log_path = game / (prefix + '-client.log')
+    inputs_path = game / (prefix + '-inputs.json')
+    pending = receipt_path.with_suffix('.json.tmp')
+    config_files = smoke_config_files(profile)
     files = [log_path.name, inputs_path.name]
     output = log_path.open('x')
     try:
@@ -628,17 +768,7 @@ def run(args):
         if result.returncode != 0:
             raise ValueError(f'Client exited with code {result.returncode}')
         log = log_path.read_text(errors='replace')
-        if gameplay:
-            receipt['result'], observed_files = observe_gameplay(game, log, gameplay, profile)
-        else:
-            if cache:
-                retain_classic_cache(game, game, cache)
-            receipt['result'], observed_files = observe(game, log, phase, profile,
-                                                        lifecycle=lifecycle, pixels=pixels, cache=cache, shader=shader,
-                                                        allocation=allocation, notifications=notifications,
-                                                        measure_generation=measure_generation, channels=channels,
-                                                        locales=locales, commands=commands,
-                                                        resource_lifetime=resource_lifetime, mesa_gl3=mesa_gl3)
+        receipt['result'], observed_files = observe_run(game, log, phase, profile, gameplay, options)
         files.extend(observed_files)
         if phase:
             shader_state(game, phase == 'write')

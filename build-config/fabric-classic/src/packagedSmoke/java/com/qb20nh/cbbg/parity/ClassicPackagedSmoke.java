@@ -2,6 +2,7 @@ package com.qb20nh.cbbg.parity;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -301,11 +302,11 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
                     .createWorldDimensions());
   }
 
-  private static void setMode(Minecraft client, String mode) throws Exception {
+  private static void setMode(Minecraft client, String mode) throws CommandSyntaxException {
     command(client, "cbbg mode set " + mode);
   }
 
-  static void command(Minecraft client, String command) throws Exception {
+  static void command(Minecraft client, String command) throws CommandSyntaxException {
     var commands = ClientCommandManager.getActiveDispatcher();
     var connection = client.getConnection();
     if (commands == null

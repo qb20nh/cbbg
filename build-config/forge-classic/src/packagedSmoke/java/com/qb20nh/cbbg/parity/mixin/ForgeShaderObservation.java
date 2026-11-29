@@ -19,7 +19,7 @@ abstract class ForgeShaderObservation {
   private static final boolean cbbg$observeRelease =
       Boolean.getBoolean("cbbg.test.forge.resourceLifetime");
 
-  @Unique private static int cbbg$previousProgram;
+  @Unique private static int cbbg$previousProgram = 0;
 
   @Inject(method = "setSampler", at = @At("HEAD"))
   private void cbbg$observeNoise(String name, @Nullable Object value, CallbackInfo ci) {

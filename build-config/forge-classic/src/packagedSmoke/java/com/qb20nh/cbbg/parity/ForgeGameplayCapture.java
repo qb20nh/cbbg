@@ -20,12 +20,17 @@ public final class ForgeGameplayCapture {
   private static final long SAMPLE_NANOS = 30_000_000_000L;
   private static final long[] INTERVALS = requested() ? new long[300_000] : new long[0];
   private static long warmupStart;
-  private static long previousFrame;
+  private static long previousFrame = 0L;
   private static long elapsedNanos;
   private static long initialDitherDraws;
-  private static int count;
-  private static boolean sampling;
-  private static boolean finished;
+  private static int count = 0;
+  private static Phase phase = Phase.WARMUP;
+
+  private enum Phase {
+    WARMUP,
+    SAMPLING,
+    FINISHED
+  }
 
   private ForgeGameplayCapture() {}
 
@@ -47,39 +52,46 @@ public final class ForgeGameplayCapture {
         || client.player == null
         || client.screen != null
         || client.isPaused()) {
-      if (sampling || finished) throw new AssertionError("Gameplay interrupted during capture");
+      if (phase != Phase.WARMUP) throw new AssertionError("Gameplay interrupted during capture");
       warmupStart = 0;
       return false;
     }
     long now = System.nanoTime();
     if (warmupStart == 0) warmupStart = now;
-    if (!sampling && !finished && now - warmupStart >= WARMUP_NANOS) {
-      verifyFormat(client);
-      var player = Objects.requireNonNull(client.player);
-      System.out.println(
-          "CBBG_FORGE_GAMEPLAY_VIEW "
-              + client.getWindow().getWidth()
-              + " "
-              + client.getWindow().getHeight()
-              + " "
-              + player.getX()
-              + " "
-              + player.getY()
-              + " "
-              + player.getZ()
-              + " "
-              + player.getXRot()
-              + " "
-              + player.getYRot());
-      initialDitherDraws = ForgePackagedSmoke.ditherDraws();
-      sampling = true;
-      System.out.println(
-          "CBBG_FORGE_GAMEPLAY_BACKEND "
-              + GL11.glGetString(GL11.GL_VERSION)
-              + " | "
-              + GL11.glGetString(GL11.GL_RENDERER));
-    }
-    if (!finished) return false;
+    if (phase == Phase.WARMUP && now - warmupStart >= WARMUP_NANOS) startSampling(client);
+    if (phase != Phase.FINISHED) return false;
+    saveFrames(client);
+    return true;
+  }
+
+  private static void startSampling(Minecraft client) {
+    verifyFormat(client);
+    var player = Objects.requireNonNull(client.player);
+    System.out.println(
+        "CBBG_FORGE_GAMEPLAY_VIEW "
+            + client.getWindow().getWidth()
+            + " "
+            + client.getWindow().getHeight()
+            + " "
+            + player.getX()
+            + " "
+            + player.getY()
+            + " "
+            + player.getZ()
+            + " "
+            + player.getXRot()
+            + " "
+            + player.getYRot());
+    initialDitherDraws = ForgePackagedSmoke.ditherDraws();
+    phase = Phase.SAMPLING;
+    System.out.println(
+        "CBBG_FORGE_GAMEPLAY_BACKEND "
+            + GL11.glGetString(GL11.GL_VERSION)
+            + " | "
+            + GL11.glGetString(GL11.GL_RENDERER));
+  }
+
+  private static void saveFrames(Minecraft client) throws IOException {
     verifyFormat(client);
     long draws = ForgePackagedSmoke.ditherDraws() - initialDitherDraws;
     if (VARIANT.equals("enabled") ? draws < count : draws != 0) {
@@ -103,7 +115,6 @@ public final class ForgeGameplayCapture {
             + count
             + " ditherDraws="
             + draws);
-    return true;
   }
 
   private static void verifyFormat(Minecraft client) {
@@ -112,7 +123,7 @@ public final class ForgeGameplayCapture {
   }
 
   public static void beforeBlit() {
-    if (!sampling) return;
+    if (phase != Phase.SAMPLING) return;
     long now = System.nanoTime();
     if (previousFrame != 0) {
       if (count == INTERVALS.length) throw new AssertionError("Frame sample capacity exceeded");
@@ -120,8 +131,7 @@ public final class ForgeGameplayCapture {
       INTERVALS[count++] = interval;
       elapsedNanos += interval;
       if (elapsedNanos >= SAMPLE_NANOS) {
-        sampling = false;
-        finished = true;
+        phase = Phase.FINISHED;
       }
     }
     previousFrame = now;

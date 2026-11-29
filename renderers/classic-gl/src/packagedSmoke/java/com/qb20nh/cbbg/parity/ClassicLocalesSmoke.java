@@ -1,5 +1,6 @@
 package com.qb20nh.cbbg.parity;
 
+import java.io.IOException;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -74,7 +75,7 @@ final class ClassicLocalesSmoke {
     next(client);
   }
 
-  boolean tick(Minecraft client) throws Exception {
+  boolean tick(Minecraft client) throws IOException, ReflectiveOperationException {
     if (++ticksSinceReload > 1200) {
       throw new AssertionError(
           "Timed out checking locale " + client.getLanguageManager().getSelected());
@@ -98,15 +99,7 @@ final class ClassicLocalesSmoke {
     String locale = language.getKey();
     Screen screen = settings;
     if (screen == null) {
-      if (!locale.equals(client.getLanguageManager().getSelected())) {
-        throw new AssertionError("Minecraft did not select " + locale);
-      }
-      for (var entry : language.getValue().entrySet()) {
-        if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
-          throw new AssertionError(
-              "Incorrect active translation: " + locale + "/" + entry.getKey());
-        }
-      }
+      requireTranslations(client, locale, language.getValue());
       screen = factory.open(client);
       if (!ClassicSettingsControls.titleIs(screen, "cbbg.config.title")) {
         throw new AssertionError("Incorrect localized settings title: " + locale);
@@ -117,13 +110,7 @@ final class ClassicLocalesSmoke {
     }
     if (presentations.getAsLong() <= openedAt) return false;
     requireScreen(client, screen);
-    try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
-      if (image.getWidth() != client.getWindow().getWidth()
-          || image.getHeight() != client.getWindow().getHeight()) {
-        throw new AssertionError("Localized settings screenshot does not match the window");
-      }
-      image.writeToFile(client.gameDirectory.toPath().resolve("locale-" + locale + ".png"));
-    }
+    captureSettings(client, locale);
     ClassicSettingsControls.click(screen, "cbbg.config.button.done");
     requireScreen(client, parent);
     if (parent != null) parent.onClose();
@@ -133,6 +120,28 @@ final class ClassicLocalesSmoke {
     settings = null;
     next(client);
     return false;
+  }
+
+  private static void captureSettings(Minecraft client, String locale) throws IOException {
+    try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+      if (image.getWidth() != client.getWindow().getWidth()
+          || image.getHeight() != client.getWindow().getHeight()) {
+        throw new AssertionError("Localized settings screenshot does not match the window");
+      }
+      image.writeToFile(client.gameDirectory.toPath().resolve("locale-" + locale + ".png"));
+    }
+  }
+
+  private static void requireTranslations(
+      Minecraft client, String locale, Map<String, String> translations) {
+    if (!locale.equals(client.getLanguageManager().getSelected())) {
+      throw new AssertionError("Minecraft did not select " + locale);
+    }
+    for (var entry : translations.entrySet()) {
+      if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
+        throw new AssertionError("Incorrect active translation: " + locale + "/" + entry.getKey());
+      }
+    }
   }
 
   private void next(Minecraft client) {

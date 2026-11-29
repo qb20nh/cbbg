@@ -43,12 +43,7 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
         # outside the runtime rather than recording arbitrary host files.
         return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
 
-    if command.count('-cp') != 1:
-        raise ValueError('Expected exactly one launch classpath')
-    classpath = command[command.index('-cp') + 1].split(os.pathsep)
-    if not classpath or any(not path for path in classpath):
-        raise ValueError('Empty launch classpath')
-    classpath = [relative(path) for path in classpath]
+    classpath = launch_classpath(command, relative)
     profiles, profile_files = installed_profiles(runtime, profile)
     files = set(classpath) | profile_files.keys()
 
@@ -58,6 +53,25 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
         raise ValueError('Expected exactly one native library directory')
     for directory in native_directories:
         files.update(relative(path) for path in (runtime / directory).rglob('*') if path.is_file())
+    digests = runtime_file_digests(runtime, files, profile, exclude_profile_timestamps)
+    lock = {'schemaVersion': 1, 'scope': 'classpath-profiles-native-libraries',
+            'profile': profile, 'profiles': profiles, 'classpath': classpath,
+            'nativeDirectories': native_directories, 'files': digests}
+    if exclude_profile_timestamps:
+        lock['profileTimestampFieldsExcluded'] = ['time', 'releaseTime']
+    return lock
+
+
+def launch_classpath(command, relative):
+    if command.count('-cp') != 1:
+        raise ValueError('Expected exactly one launch classpath')
+    classpath = command[command.index('-cp') + 1].split(os.pathsep)
+    if not classpath or any(not path for path in classpath):
+        raise ValueError('Empty launch classpath')
+    return [relative(path) for path in classpath]
+
+
+def runtime_file_digests(runtime, files, profile, exclude_profile_timestamps):
     digests = {}
     for name in sorted(files):
         if exclude_profile_timestamps and name == f'versions/{profile}/{profile}.json':
@@ -65,12 +79,7 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
         else:
             with (runtime / name).open('rb') as stream:
                 digests[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
-    lock = {'schemaVersion': 1, 'scope': 'classpath-profiles-native-libraries',
-            'profile': profile, 'profiles': profiles, 'classpath': classpath,
-            'nativeDirectories': native_directories, 'files': digests}
-    if exclude_profile_timestamps:
-        lock['profileTimestampFieldsExcluded'] = ['time', 'releaseTime']
-    return lock
+    return digests
 
 
 def verify_runtime(runtime, profile, command, expected):

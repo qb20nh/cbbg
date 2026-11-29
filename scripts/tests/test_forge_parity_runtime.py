@@ -439,6 +439,56 @@ class ForgeLauncherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'shorter'):
             launcher.observe_generation_timing(log.replace('2000001000', '1000001000'))
 
+    def run_cache_cases(self, client, parent, args):
+        def fake_cache_client(command, cwd, stdout, **_):
+            settings = json.loads((cwd / 'config/cbbg.json').read_text())
+            self.assertEqual((settings['stbnSize'], settings['stbnDepth'], settings['stbnSeed']), (16, 8, 0))
+            cache = cwd / '.cbbg'
+            inputs = {p.name: p.read_bytes() for p in cache.iterdir()} if cache.exists() else {}
+            self.assertEqual(inputs, launcher.classic_cache_input(cwd.name))
+            if cwd.name == 'cache-warm':
+                stdout.write('STBN Frames loaded from cache.\n')
+            else:
+                cache.mkdir(exist_ok=True)
+                for name, data in launcher.pixel_cache_files(offset=3 if cwd.parent.name == 'invalid' else 2).items():
+                    (cache / name).write_bytes(data)
+                stdout.write('Starting Async STBN Math Generation (16x16x8)\n'
+                             'STBN Math Complete in 1 ms\nSTBN Images generated from math fields.\n')
+            stdout.write(self.log)
+            for path in (*self.game.glob('*.png'), self.game / 'smoke-pass.txt'):
+                (cwd / path.name).write_bytes(path.read_bytes())
+            return subprocess.CompletedProcess(command, 0)
+
+        client.side_effect = fake_cache_client
+        cache_group = parent / 'cache'
+        invalid = parent / 'invalid'
+        for group in (cache_group, invalid):
+            group.mkdir()
+            scenarios = launcher.CLASSIC_CACHE_SCENARIOS if group == cache_group else ('cache-damaged',)
+            for scenario in scenarios:
+                run(SimpleNamespace(**(vars(args) | {'game_dir': group / scenario, 'cache_scenario': scenario})))
+        warm_receipt = json.loads((cache_group / 'cache-warm/cache-warm.json').read_text())
+        self.assertTrue(warm_receipt['passed'])
+        self.assertEqual(warm_receipt['cacheInput'], warm_receipt['result']['cache']['output'])
+        self.assertIn('cache-output/stbn_16x16x8.sha256', warm_receipt['evidence'])
+
+        return cache_group, invalid
+
+    def check_cache_receipts(self, cache_group, invalid, expected):
+        warm_args = SimpleNamespace(**vars(expected), cache_scenario='cache-warm')
+        self.assertEqual(len(verify(cache_group / 'cache-warm', warm_args)['receipts']), 1)
+        warm_args.runner_sha256 = 'f' * 64
+        with self.assertRaisesRegex(ValueError, 'expected run inputs'):
+            verify(cache_group / 'cache-warm', warm_args)
+        lifecycle_args = SimpleNamespace(**vars(expected), cache_lifecycle=True)
+        self.assertEqual(len(verify(cache_group, lifecycle_args)['receipts']), 3)
+        (cache_group / 'cache-damaged').rename(cache_group / 'cache-damaged-old')
+        with self.assertRaises(OSError):
+            verify(cache_group, lifecycle_args)
+        (invalid / 'cache-damaged').rename(cache_group / 'cache-damaged')
+        with self.assertRaisesRegex(ValueError, 'did not regenerate the cold-start bytes'):
+            verify(cache_group, lifecycle_args)
+
     def test_checks_runtime_and_records_inputs_before_starting_client(self):
         candidate, driver = self.game / 'mod.jar', self.game / 'driver.jar'
         bundle = self.game / 'bundle'
@@ -452,7 +502,7 @@ class ForgeLauncherTests(unittest.TestCase):
             path.write_bytes(name.encode())
             setattr(args, name + '_sha256', hashlib.sha256(path.read_bytes()).hexdigest())
 
-        def fake_client(command, cwd, stdout, **unused):
+        def fake_client(command, cwd, stdout, **_):
             verified_runtime.assert_called_once()
             self.assertEqual(command, ['java', 'test'])
             inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
@@ -502,38 +552,7 @@ class ForgeLauncherTests(unittest.TestCase):
             with patch('forge_parity_runtime.observe_gameplay', return_value=({}, [])):
                 run(disabled)
 
-            def fake_cache_client(command, cwd, stdout, **unused):
-                settings = json.loads((cwd / 'config/cbbg.json').read_text())
-                self.assertEqual((settings['stbnSize'], settings['stbnDepth'], settings['stbnSeed']), (16, 8, 0))
-                cache = cwd / '.cbbg'
-                inputs = {p.name: p.read_bytes() for p in cache.iterdir()} if cache.exists() else {}
-                self.assertEqual(inputs, launcher.classic_cache_input(cwd.name))
-                if cwd.name == 'cache-warm':
-                    stdout.write('STBN Frames loaded from cache.\n')
-                else:
-                    cache.mkdir(exist_ok=True)
-                    for name, data in launcher.pixel_cache_files(offset=3 if cwd.parent.name == 'invalid' else 2).items():
-                        (cache / name).write_bytes(data)
-                    stdout.write('Starting Async STBN Math Generation (16x16x8)\n'
-                                 'STBN Math Complete in 1 ms\nSTBN Images generated from math fields.\n')
-                stdout.write(self.log)
-                for path in (*self.game.glob('*.png'), self.game / 'smoke-pass.txt'):
-                    (cwd / path.name).write_bytes(path.read_bytes())
-                return subprocess.CompletedProcess(command, 0)
-
-            client.side_effect = fake_cache_client
-            cache_group = game.parent / 'cache'
-            invalid = game.parent / 'invalid'
-            for group in (cache_group, invalid):
-                group.mkdir()
-                scenarios = launcher.CLASSIC_CACHE_SCENARIOS if group == cache_group else ('cache-damaged',)
-                for scenario in scenarios:
-                    run(SimpleNamespace(**(vars(args) | {'game_dir': group / scenario, 'cache_scenario': scenario})))
-            warm_receipt = json.loads((cache_group / 'cache-warm/cache-warm.json').read_text())
-            self.assertTrue(warm_receipt['passed'])
-            self.assertEqual(warm_receipt['cacheInput'], warm_receipt['result']['cache']['output'])
-            self.assertIn('cache-output/stbn_16x16x8.sha256', warm_receipt['evidence'])
-
+            cache_group, invalid = self.run_cache_cases(client, game.parent, args)
         receipt = json.loads((args.game_dir / 'smoke.json').read_text())
         self.assertTrue(receipt['passed'])
         self.assertIn('smoke-inputs.json', receipt['evidence'])
@@ -546,19 +565,7 @@ class ForgeLauncherTests(unittest.TestCase):
         result = verify(args.game_dir, expected)
         self.assertEqual(result['receipts']['smoke.json'], digest(args.game_dir / 'smoke.json'))
         self.assertFalse(result['releaseAcceptance'])
-        warm_args = SimpleNamespace(**vars(expected), cache_scenario='cache-warm')
-        self.assertEqual(len(verify(cache_group / 'cache-warm', warm_args)['receipts']), 1)
-        warm_args.runner_sha256 = 'f' * 64
-        with self.assertRaisesRegex(ValueError, 'expected run inputs'):
-            verify(cache_group / 'cache-warm', warm_args)
-        lifecycle_args = SimpleNamespace(**vars(expected), cache_lifecycle=True)
-        self.assertEqual(len(verify(cache_group, lifecycle_args)['receipts']), 3)
-        (cache_group / 'cache-damaged').rename(cache_group / 'cache-damaged-old')
-        with self.assertRaises(OSError):
-            verify(cache_group, lifecycle_args)
-        (invalid / 'cache-damaged').rename(cache_group / 'cache-damaged')
-        with self.assertRaisesRegex(ValueError, 'did not regenerate the cold-start bytes'):
-            verify(cache_group, lifecycle_args)
+        self.check_cache_receipts(cache_group, invalid, expected)
         for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
             with self.subTest(name=name):
                 file = args.game_dir / name

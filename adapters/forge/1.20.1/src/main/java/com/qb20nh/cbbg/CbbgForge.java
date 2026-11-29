@@ -10,7 +10,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 @Mod("cbbg")
 public final class CbbgForge {
-  private static boolean configInitialized;
+  private static boolean configInitialized = false;
 
   public CbbgForge() {
     initializeConfig();

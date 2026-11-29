@@ -22,7 +22,7 @@ public final class ClassicNoise {
     }
   }
 
-  private static @Nullable NoiseSpec requested;
+  private static @Nullable NoiseSpec requested = null;
   private static @Nullable CompletableFuture<STBNGenerator.@Nullable STBNFields> pending;
   private static @Nullable CompletableFuture<@Nullable Void> notification;
   private static boolean failed;

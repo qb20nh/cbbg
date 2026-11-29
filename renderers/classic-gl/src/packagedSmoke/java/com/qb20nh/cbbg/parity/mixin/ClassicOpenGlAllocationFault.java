@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -28,13 +29,7 @@ abstract class ClassicOpenGlAllocationFault {
       @Nullable IntBuffer pixels,
       CallbackInfo ci) {
     String rejection = System.getProperty("cbbg.test.openGlAllocation");
-    if (rejection == null
-        || target != GL11.GL_TEXTURE_2D
-        || level != 0
-        || width != 803
-        || height != 601
-        || format != GL11.GL_RGBA
-        || pixels != null) return;
+    if (!matchesFixture(rejection, target, level, width, height, format, pixels)) return;
     boolean full =
         internalFormat == GL30.GL_RGBA32F && ("full".equals(rejection) || "both".equals(rejection));
     boolean half =
@@ -52,5 +47,23 @@ abstract class ClassicOpenGlAllocationFault {
               + height);
       ci.cancel();
     }
+  }
+
+  @Unique
+  private static boolean matchesFixture(
+      @Nullable String rejection,
+      int target,
+      int level,
+      int width,
+      int height,
+      int format,
+      @Nullable IntBuffer pixels) {
+    return !(rejection == null
+        || target != GL11.GL_TEXTURE_2D
+        || level != 0
+        || width != 803
+        || height != 601
+        || format != GL11.GL_RGBA
+        || pixels != null);
   }
 }

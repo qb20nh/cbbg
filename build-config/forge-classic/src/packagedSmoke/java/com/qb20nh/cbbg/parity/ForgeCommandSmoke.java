@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.parity;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.qb20nh.cbbg.parity.mixin.ClassicChatObservation;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
@@ -68,7 +69,7 @@ final class ForgeCommandSmoke {
     return true;
   }
 
-  private static JsonObject settings() throws Exception {
+  private static JsonObject settings() throws IOException {
     return JsonParser.parseString(Files.readString(CONFIG)).getAsJsonObject();
   }
 

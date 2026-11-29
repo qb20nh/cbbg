@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.parity;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.qb20nh.cbbg.reference.DitherReference;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,19 +25,20 @@ public final class ClassicOpenGlPixels {
       System.getProperty("cbbg.test.openGlAllocation");
   private static final boolean EIGHT_BIT =
       "both".equals(ALLOCATION_FAULT) || "half".equals(ALLOCATION_FAULT);
-  private static int phase;
+  private static int phase = 0;
   private static int readyAt = -1;
-  private static boolean requested;
-  private static boolean drawn;
+  private static boolean requested = false;
+  private static boolean drawn = false;
 
   @FunctionalInterface
   interface ModeCommand {
-    void set(String mode) throws Exception;
+    void set(String mode) throws CommandSyntaxException;
   }
 
   private ClassicOpenGlPixels() {}
 
-  static boolean tick(Minecraft client, int tick, ModeCommand command) throws Exception {
+  static boolean tick(Minecraft client, int tick, ModeCommand command)
+      throws IOException, CommandSyntaxException {
     if (readyAt < 0) readyAt = tick + 8;
     if (tick < readyAt) return false;
     if (!requested) {
@@ -141,60 +143,79 @@ public final class ClassicOpenGlPixels {
       requireDimensions(presented, width, height);
       requireDimensions(noise, 16, 16);
       boolean demo = mode.equals("demo");
-      int screenshotErrors = 0;
-      int windowErrors = 0;
-      int topOriginErrors = 0;
-      int alphaErrors = 0;
-      int changed = 0;
-      for (int y = 0; y < height; y++) {
-        int bottom = DitherReference.noiseCoordinate(height - 1 - y, 1, 16);
-        int top = DitherReference.noiseCoordinate(y, 1, 16);
-        for (int x = 0; x < width; x++) {
-          int shot = screenshot.getPixelRGBA(x, y);
-          int window = presented.getPixelRGBA(x, y);
-          if ((shot >>> 24) != 255) alphaErrors++;
-          int nx = DitherReference.noiseCoordinate(x, 1, 16);
-          int sample = noise.getPixelRGBA(nx, bottom);
-          int topSample = noise.getPixelRGBA(nx, top);
-          for (int channel = 0; channel < 3; channel++) {
-            int shift = 8 * channel;
-            float input = referenceInput(x * STRIPS / width, y < height / 2, channel);
-            int expected =
-                DitherReference.shaderChannel(
-                    input, (sample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
-            int topExpected =
-                DitherReference.shaderChannel(
-                    input, (topSample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
-            int pixel = (window >>> shift) & 255;
-            if (((shot >>> shift) & 255) != expected) screenshotErrors++;
-            if (pixel != expected) windowErrors++;
-            if (pixel != topExpected) topOriginErrors++;
-            if (pixel != DitherReference.shaderChannel(input, 0, 0, x, width, false)) changed++;
-          }
-        }
-      }
+      var errors =
+          comparePixels(screenshot, presented, noise, width, height, enabled ? 2 : 0, demo);
       System.out.println(
           "CBBG_CLASSIC_OPENGL_PIXELS mode="
               + mode
               + " channels="
               + width * height * 3
               + " screenshotMismatches="
-              + screenshotErrors
+              + errors.screenshot()
               + " windowMismatches="
-              + windowErrors
+              + errors.window()
               + " topOriginMismatches="
-              + topOriginErrors
+              + errors.topOrigin()
               + " alphaMismatches="
-              + alphaErrors
+              + errors.alpha()
               + " changedChannels="
-              + changed);
-      if (screenshotErrors != 0
-          || windowErrors != 0
-          || alphaErrors != 0
-          || !hasExpectedNoise(enabled, changed, topOriginErrors)) {
+              + errors.changed());
+      if (!errors.isValid(enabled)) {
         throw new AssertionError("OpenGL output differs from the deterministic CPU pixels");
       }
     }
+  }
+
+  private record PixelErrors(int screenshot, int window, int topOrigin, int alpha, int changed) {
+    boolean isValid(boolean enabled) {
+      return screenshot == 0
+          && window == 0
+          && alpha == 0
+          && hasExpectedNoise(enabled, changed, topOrigin);
+    }
+  }
+
+  private static PixelErrors comparePixels(
+      NativeImage screenshot,
+      NativeImage presented,
+      NativeImage noise,
+      int width,
+      int height,
+      int strength,
+      boolean demo) {
+    int screenshotErrors = 0;
+    int windowErrors = 0;
+    int topOriginErrors = 0;
+    int alphaErrors = 0;
+    int changed = 0;
+    for (int y = 0; y < height; y++) {
+      int bottom = DitherReference.noiseCoordinate(height - 1 - y, 1, 16);
+      int top = DitherReference.noiseCoordinate(y, 1, 16);
+      for (int x = 0; x < width; x++) {
+        int shot = screenshot.getPixelRGBA(x, y);
+        int window = presented.getPixelRGBA(x, y);
+        if ((shot >>> 24) != 255) alphaErrors++;
+        int nx = DitherReference.noiseCoordinate(x, 1, 16);
+        int sample = noise.getPixelRGBA(nx, bottom);
+        int topSample = noise.getPixelRGBA(nx, top);
+        for (int channel = 0; channel < 3; channel++) {
+          int shift = 8 * channel;
+          float input = referenceInput(x * STRIPS / width, y < height / 2, channel);
+          int expected =
+              DitherReference.shaderChannel(
+                  input, (sample >>> shift) & 255, strength, x, width, demo);
+          int topExpected =
+              DitherReference.shaderChannel(
+                  input, (topSample >>> shift) & 255, strength, x, width, demo);
+          int pixel = (window >>> shift) & 255;
+          if (((shot >>> shift) & 255) != expected) screenshotErrors++;
+          if (pixel != expected) windowErrors++;
+          if (pixel != topExpected) topOriginErrors++;
+          if (pixel != DitherReference.shaderChannel(input, 0, 0, x, width, false)) changed++;
+        }
+      }
+    }
+    return new PixelErrors(screenshotErrors, windowErrors, topOriginErrors, alphaErrors, changed);
   }
 
   private static boolean hasExpectedNoise(boolean enabled, int changed, int topOriginErrors) {

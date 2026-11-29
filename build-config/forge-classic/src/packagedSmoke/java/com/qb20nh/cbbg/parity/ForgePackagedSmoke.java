@@ -3,7 +3,9 @@ package com.qb20nh.cbbg.parity;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.qb20nh.cbbg.gametest.IrisFixture;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -106,7 +108,6 @@ public final class ForgePackagedSmoke {
   private @Nullable ClassicLocalesSmoke localesSmoke;
   private @Nullable ForgeCommandSmoke commandSmoke;
   private static long ditherDraws;
-  private static @Nullable Method isHudBatching;
   private static int hudFrames;
 
   public ForgePackagedSmoke() {
@@ -129,14 +130,22 @@ public final class ForgePackagedSmoke {
   public static void observeHudBatching() {
     if (!SIGN_ATLAS) return;
     try {
-      if (isHudBatching == null) {
-        isHudBatching =
-            Class.forName("net.raphimc.immediatelyfast.feature.batching.BatchingBuffers")
-                .getMethod("isHudBatching");
-      }
-      if (Boolean.TRUE.equals(isHudBatching.invoke(null))) hudFrames++;
+      if (Boolean.TRUE.equals(HudBatching.IS_BATCHING.invoke(null))) hudFrames++;
     } catch (ReflectiveOperationException failure) {
       throw new LinkageError("Could not observe ImmediatelyFast HUD batching", failure);
+    }
+  }
+
+  private static final class HudBatching {
+    private static final Method IS_BATCHING = findMethod();
+
+    private static Method findMethod() {
+      try {
+        return Class.forName("net.raphimc.immediatelyfast.feature.batching.BatchingBuffers")
+            .getMethod("isHudBatching");
+      } catch (ReflectiveOperationException failure) {
+        throw new LinkageError("Could not find ImmediatelyFast HUD batching", failure);
+      }
     }
   }
 
@@ -147,107 +156,134 @@ public final class ForgePackagedSmoke {
       if (++totalTicks > (ForgeGameplayCapture.requested() ? 2400 : 1200)) {
         throw new AssertionError("Timed out in phase " + phase);
       }
-      if (phase == Phase.TITLE && totalTicks % 120 == 0) {
-        System.out.println(
-            "CBBG_FORGE_WAIT screen="
-                + (client.screen == null ? "none" : client.screen.getClass().getName())
-                + " overlay="
-                + (client.getOverlay() == null
-                    ? "none"
-                    : client.getOverlay().getClass().getName()));
-      }
-      if (phase == Phase.TITLE) {
-        if (client.getOverlay() == null && client.screen instanceof TitleScreen title) {
-          phase = openWorld(client, title);
-        }
-      } else if (phase == Phase.GAMEPLAY) {
-        if (ForgeGameplayCapture.tick(client)) phase = finish(client, "gameplay");
-      } else if (phase == Phase.LIFECYCLE) {
-        if (Objects.requireNonNull(lifecycle).tick(client)) {
-          Files.copy(Path.of("config/cbbg.json"), Path.of("lifecycle-finish-cbbg.json"));
-          phase = finish(client, "lifecycle");
-        }
-      } else if (phase == Phase.SHADER_RECOVERY) {
-        if (shaderSmoke == null) {
-          shaderSmoke = new ClassicOpenGlShaderSmoke(client, ForgePackagedSmoke::ditherDraws);
-          logContext(client);
-          System.out.println("CBBG_FORGE_SHADER_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
-        }
-        if (Objects.requireNonNull(shaderSmoke).tick(client)) {
-          Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
-          phase = finish(client, "opengl-shader-recovery");
-        }
-      } else if (phase == Phase.NOTIFICATIONS) {
-        if (notificationSmoke == null) {
-          if (client.player == null
-              || client.level == null
-              || client.screen != null
-              || ditherDraws == 0
-              || !Files.isRegularFile(ForgeNotificationSmoke.MANIFEST)) return;
-          logContext(client);
-          System.out.println(
-              "CBBG_FORGE_NOTIFICATIONS_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
-          var parent = new Screen(Component.empty()) {};
-          notificationSmoke =
-              new ForgeNotificationSmoke(client, configScreen(client, parent), parent);
-        }
-        if (Objects.requireNonNull(notificationSmoke).tick(client)) {
-          Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
-          phase = finish(client, "notifications");
-        }
-      } else if (phase == Phase.LOCALES) {
-        if (localesSmoke == null) {
-          if (client.player == null
-              || client.level == null
-              || client.screen != null
-              || ditherDraws == 0) return;
-          logContext(client);
-          System.out.println("CBBG_FORGE_LOCALES_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
-          var parent = new Screen(Component.empty()) {};
-          localesSmoke =
-              new ClassicLocalesSmoke(
-                  client,
-                  minecraft -> openLocaleSettings(minecraft, parent),
-                  ForgePackagedSmoke::ditherDraws,
-                  parent);
-        }
-        if (Objects.requireNonNull(localesSmoke).tick(client)) {
-          ClassicOpenGlLifecycle.checkTarget(client);
-          Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
-          phase = finish(client, "locales");
-        }
-      } else if (phase == Phase.COMMANDS) {
-        if (commandSmoke == null) {
-          if (client.player == null
-              || client.level == null
-              || client.screen != null
-              || ditherDraws == 0
-              || !ForgeNoiseLifetime.canStart()
-              || ClientCommandHandler.getDispatcher() == null) return;
-          commandSmoke = new ForgeCommandSmoke(client);
-        }
-        if (Objects.requireNonNull(commandSmoke).tick(client)) {
-          logContext(client);
-          verifyFormatAndCapture(client, GL30.GL_RGBA16F, "commands-world.png");
-          phase = finish(client, "commands");
-        }
-      } else if (phase == Phase.PIXELS) {
-        if (client.player == null || client.level == null || client.screen != null) return;
-        if (ClassicOpenGlPixels.tick(client, totalTicks, ForgePackagedSmoke::setMode)) {
-          if (ALLOCATION_CHECK) {
-            Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
-          }
-          phase = finish(client, ALLOCATION_CHECK ? "opengl-allocation-fallback" : "pixels");
-        }
-      } else if (client.player != null && client.screen == null && ++phaseTicks >= 30) {
-        phase = advance(client);
-        phaseTicks = 0;
-      }
+      tickPhase(client);
     } catch (Exception | AssertionError failure) {
       System.err.println("CBBG_FORGE_SMOKE_FAIL phase=" + phase);
       failure.printStackTrace();
       phase = Phase.DONE;
       client.stop();
+    }
+  }
+
+  private void tickPhase(Minecraft client) throws Exception {
+    switch (phase) {
+      case TITLE -> tickTitle(client);
+      case GAMEPLAY -> tickGameplay(client);
+      case LIFECYCLE -> tickLifecycle(client);
+      case SHADER_RECOVERY -> tickShaderRecovery(client);
+      case NOTIFICATIONS -> tickNotifications(client);
+      case LOCALES -> tickLocales(client);
+      case COMMANDS -> tickCommands(client);
+      case PIXELS -> tickPixels(client);
+      default -> tickWorldTransition(client);
+    }
+  }
+
+  private void tickGameplay(Minecraft client) throws IOException {
+    if (ForgeGameplayCapture.tick(client)) phase = finish(client, "gameplay");
+  }
+
+  private void tickTitle(Minecraft client) {
+    if (totalTicks % 120 == 0) {
+      System.out.println(
+          "CBBG_FORGE_WAIT screen="
+              + (client.screen == null ? "none" : client.screen.getClass().getName())
+              + " overlay="
+              + (client.getOverlay() == null ? "none" : client.getOverlay().getClass().getName()));
+    }
+    if (client.getOverlay() == null && client.screen instanceof TitleScreen title) {
+      phase = openWorld(client, title);
+    }
+  }
+
+  private void tickLifecycle(Minecraft client) throws Exception {
+    if (Objects.requireNonNull(lifecycle).tick(client)) {
+      Files.copy(Path.of("config/cbbg.json"), Path.of("lifecycle-finish-cbbg.json"));
+      phase = finish(client, "lifecycle");
+    }
+  }
+
+  private void tickShaderRecovery(Minecraft client) throws Exception {
+    if (shaderSmoke == null) {
+      shaderSmoke = new ClassicOpenGlShaderSmoke(client, ForgePackagedSmoke::ditherDraws);
+      logContext(client);
+      System.out.println("CBBG_FORGE_SHADER_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
+    }
+    if (Objects.requireNonNull(shaderSmoke).tick(client)) {
+      Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
+      phase = finish(client, "opengl-shader-recovery");
+    }
+  }
+
+  private void tickNotifications(Minecraft client) throws Exception {
+    if (notificationSmoke == null) {
+      if (!worldReady(client)
+          || ditherDraws == 0
+          || !Files.isRegularFile(ForgeNotificationSmoke.MANIFEST)) return;
+      logContext(client);
+      System.out.println("CBBG_FORGE_NOTIFICATIONS_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
+      var parent = new Screen(Component.empty()) {};
+      notificationSmoke = new ForgeNotificationSmoke(client, configScreen(client, parent), parent);
+    }
+    if (Objects.requireNonNull(notificationSmoke).tick(client)) {
+      Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
+      phase = finish(client, "notifications");
+    }
+  }
+
+  private void tickLocales(Minecraft client) throws Exception {
+    if (localesSmoke == null) {
+      if (!worldReady(client) || ditherDraws == 0) return;
+      logContext(client);
+      System.out.println("CBBG_FORGE_LOCALES_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
+      var parent = new Screen(Component.empty()) {};
+      localesSmoke =
+          new ClassicLocalesSmoke(
+              client,
+              minecraft -> openLocaleSettings(minecraft, parent),
+              ForgePackagedSmoke::ditherDraws,
+              parent);
+    }
+    if (Objects.requireNonNull(localesSmoke).tick(client)) {
+      ClassicOpenGlLifecycle.checkTarget(client);
+      Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
+      phase = finish(client, "locales");
+    }
+  }
+
+  private void tickCommands(Minecraft client) throws Exception {
+    if (commandSmoke == null) {
+      if (!worldReady(client)
+          || ditherDraws == 0
+          || !ForgeNoiseLifetime.canStart()
+          || ClientCommandHandler.getDispatcher() == null) return;
+      commandSmoke = new ForgeCommandSmoke(client);
+    }
+    if (Objects.requireNonNull(commandSmoke).tick(client)) {
+      logContext(client);
+      verifyFormatAndCapture(client, GL30.GL_RGBA16F, "commands-world.png");
+      phase = finish(client, "commands");
+    }
+  }
+
+  private void tickPixels(Minecraft client) throws Exception {
+    if (!worldReady(client)) return;
+    if (ClassicOpenGlPixels.tick(client, totalTicks, ForgePackagedSmoke::setMode)) {
+      if (ALLOCATION_CHECK) {
+        Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
+      }
+      phase = finish(client, ALLOCATION_CHECK ? "opengl-allocation-fallback" : "pixels");
+    }
+  }
+
+  private static boolean worldReady(Minecraft client) {
+    return client.player != null && client.level != null && client.screen == null;
+  }
+
+  private void tickWorldTransition(Minecraft client) throws Exception {
+    if (client.player != null && client.screen == null && ++phaseTicks >= 30) {
+      phase = advance(client);
+      phaseTicks = 0;
     }
   }
 
@@ -350,27 +386,47 @@ public final class ForgePackagedSmoke {
         setMode("enabled");
         yield Phase.RESTORED;
       }
-      case RESTORED -> {
-        verifyFormatAndCapture(client, GL30.GL_RGBA16F, "restored.png");
-        if (PIXEL_CHECK) {
-          logContext(client);
-          setMode("demo");
-          yield Phase.PIXELS;
-        }
-        if (LIFECYCLE_CHECK) {
-          Files.copy(Path.of("config/cbbg.json"), Path.of("lifecycle-start-cbbg.json"));
-          logContext(client);
-          lifecycle = new ClassicOpenGlLifecycle(client, WORLD, () -> ditherDraws);
-          yield Phase.LIFECYCLE;
-        }
-        if (SIGN_ATLAS) verifySignAtlas(client);
-        if (!SHADERS) yield beginScaleOrFinish(client);
-        // Command feedback would cover the shader pixels sampled by the fixture.
-        client.gui.getChat().clearMessages(false);
-        IrisFixture.installPack();
-        setShaders(true);
-        yield Phase.SHADER_ACTIVE;
+      case RESTORED -> restored(client);
+      case SHADER_ACTIVE, SHADER_RELOADED, SHADER_RESTORED -> advanceShader(client);
+      case SCALE_HALF, SCALE_ONE, SCALE_DOUBLE -> advanceScale(client);
+      case RESTART_ACTIVE -> {
+        verifyShader(client, "restart-active");
+        setShaders(false);
+        yield Phase.RESTART_RESTORED;
       }
+      case RESTART_RESTORED -> {
+        verifySavedMode();
+        verifyFormatAndCapture(client, GL30.GL_RGBA16F, "restart-restored.png");
+        yield finish(client, "restart-read");
+      }
+      default -> throw new AssertionError("Unexpected world phase " + phase);
+    };
+  }
+
+  private Phase restored(Minecraft client) throws Exception {
+    verifyFormatAndCapture(client, GL30.GL_RGBA16F, "restored.png");
+    if (PIXEL_CHECK) {
+      logContext(client);
+      setMode("demo");
+      return Phase.PIXELS;
+    }
+    if (LIFECYCLE_CHECK) {
+      Files.copy(Path.of("config/cbbg.json"), Path.of("lifecycle-start-cbbg.json"));
+      logContext(client);
+      lifecycle = new ClassicOpenGlLifecycle(client, WORLD, () -> ditherDraws);
+      return Phase.LIFECYCLE;
+    }
+    if (SIGN_ATLAS) verifySignAtlas(client);
+    if (!SHADERS) return beginScaleOrFinish(client);
+    // Command feedback would cover the shader pixels sampled by the fixture.
+    client.gui.getChat().clearMessages(false);
+    IrisFixture.installPack();
+    setShaders(true);
+    return Phase.SHADER_ACTIVE;
+  }
+
+  private Phase advanceShader(Minecraft client) throws Exception {
+    return switch (phase) {
       case SHADER_ACTIVE -> {
         verifyShader(client, "active");
         if (RESTART == Restart.WRITE) yield finish(client, "restart-write");
@@ -388,6 +444,12 @@ public final class ForgePackagedSmoke {
         System.out.println("CBBG_FORGE_SHADER_PASS restored format=34842");
         yield beginScaleOrFinish(client);
       }
+      default -> throw new AssertionError("Unexpected shader phase " + phase);
+    };
+  }
+
+  private Phase advanceScale(Minecraft client) throws Exception {
+    return switch (phase) {
       case SCALE_HALF -> {
         verifyScale(client, 0.5f);
         setScale(1f);
@@ -402,17 +464,7 @@ public final class ForgePackagedSmoke {
         verifyScale(client, 2f);
         yield finish(client, "smoke");
       }
-      case RESTART_ACTIVE -> {
-        verifyShader(client, "restart-active");
-        setShaders(false);
-        yield Phase.RESTART_RESTORED;
-      }
-      case RESTART_RESTORED -> {
-        verifySavedMode();
-        verifyFormatAndCapture(client, GL30.GL_RGBA16F, "restart-restored.png");
-        yield finish(client, "restart-read");
-      }
-      default -> throw new AssertionError("Unexpected world phase " + phase);
+      default -> throw new AssertionError("Unexpected scale phase " + phase);
     };
   }
 
@@ -437,7 +489,7 @@ public final class ForgePackagedSmoke {
     return Phase.SCALE_HALF;
   }
 
-  private static Phase finish(Minecraft client, String scenario) throws Exception {
+  private static Phase finish(Minecraft client, String scenario) throws IOException {
     String marker = "CBBG_FORGE_" + scenario.replace('-', '_').toUpperCase(Locale.ROOT) + "_PASS";
     Files.writeString(Path.of(scenario + "-pass.txt"), marker + "\n");
     System.out.println(marker);
@@ -452,7 +504,7 @@ public final class ForgePackagedSmoke {
     IrisFixture.saveAndReload();
   }
 
-  private static void verifySavedMode() throws Exception {
+  private static void verifySavedMode() throws IOException {
     String mode =
         JsonParser.parseString(Files.readString(Path.of("config/cbbg.json")))
             .getAsJsonObject()
@@ -473,7 +525,7 @@ public final class ForgePackagedSmoke {
     System.out.println("CBBG_FORGE_SHADER_PASS " + state + " format=32856");
   }
 
-  private static void setScale(float scale) throws Exception {
+  private static void setScale(float scale) throws ReflectiveOperationException {
     Class<?> renderer = Class.forName("dev.zelo.renderscale.RenderScale");
     Object instance = renderer.getMethod("getInstance").invoke(null);
     Object config = Objects.requireNonNull(renderer.getMethod("getConfig").invoke(null));
@@ -519,11 +571,11 @@ public final class ForgePackagedSmoke {
             + expectedFilter);
   }
 
-  private static void setMode(String mode) throws Exception {
+  private static void setMode(String mode) throws CommandSyntaxException {
     command("cbbg mode set " + mode);
   }
 
-  private static void command(String command) throws Exception {
+  private static void command(String command) throws CommandSyntaxException {
     var dispatcher = ClientCommandHandler.getDispatcher();
     if (dispatcher == null || dispatcher.execute(command, ClientCommandHandler.getSource()) != 1) {
       throw new AssertionError("Client command failed: " + command);
