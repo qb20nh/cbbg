@@ -55,11 +55,6 @@ print(json.dumps({'runs':runs,'dependencies':{p:locked_dependencies(spec,p,lock)
         if (options.weston == null && (options.xDisplay == null || legacyTargets.size() != targets.size())) {
             throw new GradleException('Fresh candidate acceptance displays require Weston')
         }
-        legacyTargets.each { id ->
-            if (!(options.runtimes?.get(id) as File)?.isDirectory()) {
-                throw new GradleException("Provide -PacceptanceRuntime.${id}=<installed Legacy Fabric runtime>")
-            }
-        }
         targets.collect { candidate.specifications[it].java }.toSet().each { version ->
             if (!(options['java' + version] as File)?.isFile()) {
                 throw new GradleException("Provide -PacceptanceJava${version}=<Java executable> for the selected targets")
@@ -159,12 +154,19 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
                 }
                 writeIndex(index, rows)
             }
-            File runtime = options.runtimes?.get(id) as File ?: new File(output, 'runtimes/' + id)
+            File suppliedRuntime = options.runtimes?.get(id) as File
+            File runtime = suppliedRuntime ?: new File(output, 'runtimes/' + id)
             String profile = 'fabric-loader-' + target.dependencies.loader + '-' + target.minecraft
-            if (target.loader != 'legacy-fabric') {
+            boolean legacy = target.loader == 'legacy-fabric'
+            boolean externallyInstalled = legacy && suppliedRuntime?.isDirectory() &&
+                    !new File(runtime, 'cbbg-install-receipt.json').exists()
+            if (!externallyInstalled) {
                 FabricRuntimeInstallation.ensure(runtime, id, profile) { boolean resume ->
                     List install = [options.python, new File(root, 'scripts/install_fabric_parity_runtime.py'),
                                     TARGET_OPTION, id, '--runtime', runtime]
+                    if (legacy) {
+                        install.addAll(['--runtime-lock', files.runtime_lock])
+                    }
                     if (resume) {
                         install.add('--resume')
                     }

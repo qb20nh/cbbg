@@ -80,6 +80,52 @@ class FabricProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_profile(profile, self.target, '0.19.4')
 
+    def test_legacy_install_resumes_only_the_same_locked_profile(self):
+        target = {'id': '1.7.10-legacy-fabric', 'loader': 'legacy-fabric', 'minecraft': '1.7.10',
+                  'dependencies': {'loader': '0.18.3'}}
+        profile_id = 'fabric-loader-0.18.3-1.7.10'
+        profile = dict(self.profile, id=profile_id, inheritsFrom='1.7.10', time='first',
+                       libraries=[{'name': 'net.fabricmc:fabric-loader:0.18.3'}])
+        profile_name = f'versions/{profile_id}/{profile_id}.json'
+        response = types.SimpleNamespace(content=json.dumps(profile).encode(), json=lambda: profile,
+                                         raise_for_status=lambda: None)
+        requests = types.ModuleType('requests')
+        requests.get = unittest.mock.Mock(return_value=response)
+        install = types.ModuleType('minecraft_launcher_lib.install')
+        install.install_minecraft_version = unittest.mock.Mock()
+        with tempfile.TemporaryDirectory() as temp:
+            runtime = Path(temp) / 'runtime'
+            lock = Path(temp) / 'lock.json'
+            lock.write_text(json.dumps({'profile': profile_id,
+                'profileTimestampFieldsExcluded': ['time', 'releaseTime'],
+                'files': {profile_name: installer.profile_sha256(response.content, exclude_timestamps=True)}}))
+            running = ['installer', '--target', target['id'], '--runtime', str(runtime), '--runtime-lock', str(lock)]
+            with (patch.object(sys, 'argv', running),
+                  patch.object(installer, 'version', return_value='8.0'),
+                  patch.object(installer, 'select_targets', return_value=[target]),
+                  patch.dict(sys.modules, {'requests': requests,
+                                            'minecraft_launcher_lib': types.ModuleType('minecraft_launcher_lib'),
+                                            'minecraft_launcher_lib.install': install}),
+                  patch.object(installer, 'install_legacy', side_effect=OSError('download interrupted')) as stage):
+                with self.assertRaisesRegex(OSError, 'interrupted'):
+                    installer.main()
+                requests.get.assert_called_once_with(
+                    'https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.18.3/profile/json', timeout=30)
+                receipt = runtime / 'cbbg-install-receipt.json'
+                self.assertFalse(json.loads(receipt.read_bytes())['installed'])
+                running.append('--resume')
+                profile['time'] = 'updated by the server'
+                response.content = json.dumps(profile).encode()
+                with self.assertRaisesRegex(OSError, 'interrupted'):
+                    installer.main()
+                self.assertEqual(2, stage.call_count)
+                profile['libraries'].append({'name': 'test:changed:1'})
+                response.content = json.dumps(profile).encode()
+                with self.assertRaisesRegex(ValueError, 'differs from the runtime lock'):
+                    installer.main()
+                self.assertEqual(2, stage.call_count)
+            install.install_minecraft_version.assert_not_called()
+
     def test_wrong_runtime_identity(self):
         for key in ("id", "inheritsFrom", "mainClass"):
             with self.subTest(key=key):
