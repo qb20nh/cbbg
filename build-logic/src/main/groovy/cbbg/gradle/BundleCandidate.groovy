@@ -194,13 +194,16 @@ abstract class BundleCandidate extends DefaultTask {
             }
             File runtimeFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-linux-x86_64.json') : runtimeLock.get().asFile
             File dependencyFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-mods.json') : dependencyLock.get().asFile
+            boolean neoForge = target.loader == 'neoforge'
+            String metadataAsset = neoForge ? 'ordinary-metadata.toml' : 'ordinary-metadata.json'
             record.client_tests.putAll(
-                    ordinary_metadata: metadataReference ?: add(prefix + 'ordinary-metadata.json', metadata),
+                    ordinary_metadata: metadataReference ?: add(prefix + metadataAsset, metadata),
                     runtime_lock: add(prefix + 'runtime-lock.json', runtimeFile),
                     dependency_lock: add(prefix + 'dependency-lock.json', dependencyFile))
             File dependencies = new File(outputsFile.parentFile, target.id + '-test-dependencies.json')
+            File neoForgeMetadata = neoForge ? metadata : null
             ReproducibleText.writeJson(dependencies, suites.collectEntries { suite ->
-                [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]))]
+                [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]), neoForgeMetadata)]
             })
             record.client_tests.test_dependencies = add(prefix + 'test-dependencies.json', dependencies)
         }

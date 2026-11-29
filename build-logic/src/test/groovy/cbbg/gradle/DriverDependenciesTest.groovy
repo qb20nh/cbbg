@@ -1,6 +1,7 @@
 package cbbg.gradle
 
 import groovy.json.JsonOutput
+import org.gradle.api.GradleException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -56,6 +57,30 @@ class DriverDependenciesTest {
         assertEquals(['probe/Test.class', 'probe/Helper.class', 'probe/Leaf.class',
                       'fabric.mod.json', 'probe.mixins.json'] as Set, inventory.files.keySet())
     }
+
+    @Test void bindsNeoForgeMetadataAndInventoriesTheEntireDriver() {
+        File metadata = new File(directory, 'neoforge.mods.toml')
+        metadata.text = '[[mods]]\nmodId = "cbbg_neoforge_parity"\n'
+        File driver = new File(directory, 'neo-driver.jar')
+        Map entries = ['META-INF/neoforge.mods.toml': metadata.text, 'Test.class': 'class bytes',
+                       'cbbg-iris-fixture/final.fsh': 'shader bytes']
+        new ZipOutputStream(new FileOutputStream(driver)).withCloseable { output ->
+            entries.each { name, content ->
+                output.putNextEntry(new ZipEntry(name))
+                output.write(content.getBytes('UTF-8'))
+                output.closeEntry()
+            }
+        }
+        Map inventory = DriverDependencies.inventory(driver, metadata)
+        assertTrue(inventory.complete)
+        assertTrue(inventory.full_archive)
+        assertEquals(entries.keySet(), inventory.files.keySet())
+        assertEquals(CandidateFiles.sha256(driver), inventory.driver_sha256)
+        assertThrows(GradleException) { DriverDependencies.inventory(fixture('return 1;', 'return 2;'), metadata) }
+        metadata.text = '[[mods]]\nmodId = "another_mod"\n'
+        assertThrows(GradleException) { DriverDependencies.inventory(driver, metadata) }
+    }
+
 
     private File fixture(String leaf, String other, boolean reflection = false, boolean mixinOnly = false) {
         Map sources = [Test: 'public class Test { public void run() throws Exception { Helper.run(); ' +

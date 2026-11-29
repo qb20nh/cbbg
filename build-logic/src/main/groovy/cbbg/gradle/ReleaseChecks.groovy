@@ -114,7 +114,11 @@ class ReleaseChecks {
             Map packageReport = packages[id] as Map
             identity(packageReport, expected, id)
             File resultsPath = indexes[selected.indexOf(id)]
-            List<String> command = candidate.specifications[id].loader == 'forge' ?
+            String loader = candidate.specifications[id].loader
+            if (loader == 'neoforge') {
+                throw new IllegalArgumentException('NeoForge release acceptance requires the complete packaged runtime suite and its verifier: ' + id)
+            }
+            List<String> command = loader == 'forge' ?
                     ['python3', new File(sourceRoot, 'scripts/forge_smoke_matrix.py').absolutePath,
                      '--candidate', candidate.file.absolutePath, '--bundle', resultsPath.absolutePath] :
                     ['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
@@ -126,7 +130,7 @@ class ReleaseChecks {
             }
             Map runtime = (Map) parsed
             identity(runtime, expected, id)
-            if (candidate.specifications[id].loader == 'forge' && runtime.candidateMatrixComplete != true) {
+            if (loader == 'forge' && runtime.candidateMatrixComplete != true) {
                 throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
             }
             targets[id] = [package: packageReport, runtime: runtime]

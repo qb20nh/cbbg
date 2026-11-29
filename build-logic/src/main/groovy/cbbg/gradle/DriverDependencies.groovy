@@ -20,11 +20,14 @@ import java.util.zip.ZipException
 class DriverDependencies {
     private static final String CLASS_SUFFIX = '.class'
 
-    static Map inventory(File driver) {
+    static Map inventory(File driver, File neoForgeMetadata = null) {
         Map<String, byte[]> entries = new TreeMap<>()
         ZipFile archive
         try { archive = new ZipFile(driver) }
         catch (ZipException ignored) {
+            if (neoForgeMetadata != null) {
+                throw new GradleException('Invalid NeoForge test driver archive', ignored)
+            }
             // Archives without a readable class graph require a matching full checksum.
             return [schema: 1, driver_sha256: CandidateFiles.sha256(driver), complete: false, files: [:]]
         }
@@ -37,6 +40,13 @@ class DriverDependencies {
                     entries[entry.name] = jar.getInputStream(entry).withCloseable { it.bytes }
                 }
             }
+        }
+        if (neoForgeMetadata != null) {
+            if (!Arrays.equals(entries['META-INF/neoforge.mods.toml'], neoForgeMetadata.bytes) ||
+                    entries.containsKey('fabric.mod.json')) {
+                throw new GradleException('NeoForge test driver metadata differs from the scenario contract')
+            }
+            return report(driver, true, entries)
         }
         Map metadata = CandidateFiles.parse(new StringReader(new String(entries['fabric.mod.json'], 'UTF-8'))) as Map
         List entrypoints = metadata.get('entrypoints', [:]).values().flatten()
@@ -116,8 +126,14 @@ class DriverDependencies {
                 }
             }
         }
-        Map files = entries.findAll { name, bytes -> fullArchive || !name.endsWith(CLASS_SUFFIX) || visited.contains(name.substring(0, name.length() - 6)) }
-                .collectEntries { name, bytes -> [(name): MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()] }
+        report(driver, fullArchive, entries.findAll { name, bytes ->
+            fullArchive || !name.endsWith(CLASS_SUFFIX) || visited.contains(name.substring(0, name.length() - 6))
+        })
+    }
+    private static Map report(File driver, boolean fullArchive, Map<String, byte[]> entries) {
+        Map files = entries.collectEntries { name, bytes ->
+            [(name): MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()]
+        }
         [schema: 1, driver_sha256: CandidateFiles.sha256(driver), complete: true, full_archive: fullArchive, files: files]
     }
 }
