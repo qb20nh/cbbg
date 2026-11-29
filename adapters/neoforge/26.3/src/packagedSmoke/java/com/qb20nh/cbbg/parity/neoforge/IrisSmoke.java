@@ -1,5 +1,6 @@
 package com.qb20nh.cbbg.parity.neoforge;
 
+import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.gametest.IrisFixture;
 import java.io.IOException;
@@ -9,13 +10,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
 
 /** Checks the installed shader pipeline and CBBG's return to RGBA16F after reload. */
 @NullMarked
 final class IrisSmoke {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private @Nullable CompletableFuture<Boolean> screenshot;
     private long suspendedPresentations;
-    private int readyTicks;
+    private long readyFrame = -1;
 
     void enable() {
         IrisFixture.installPack();
@@ -23,23 +26,26 @@ final class IrisSmoke {
         setShaders(true);
     }
 
-    boolean captureAndDisable(Minecraft client, long presentations) {
+    boolean captureAndDisable(Minecraft client, long presentations, long renderedFrames) {
         var capture = screenshot;
         if (capture == null) {
             if (!usingShaderPack() || PackagedSmoke.format(client) != GpuFormat.RGBA8_UNORM) {
-                readyTicks = 0;
+                readyFrame = -1;
                 return false;
             }
             if (Boolean.TRUE.equals(IrisFixture.iris("isFallback"))) {
                 throw new IllegalStateException("Iris fell back instead of running the fixture shader");
             }
-            if (readyTicks++ == 0) {
+            if (readyFrame < 0) {
                 suspendedPresentations = presentations;
+                readyFrame = renderedFrames;
             }
             assertSuspended(presentations);
-            if (readyTicks < 5) {
+            // Several client ticks can run back-to-back before the shader draws a frame.
+            if (renderedFrames == readyFrame) {
                 return false;
             }
+            LOGGER.info("CBBG_SMOKE_IRIS_DRAW_READY frames={}", renderedFrames - readyFrame);
             screenshot = captureShader(client);
             return false;
         }

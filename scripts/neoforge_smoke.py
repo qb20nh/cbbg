@@ -115,14 +115,8 @@ def observe(game, backend, shader):
     verify_capture_dimensions(game, READBACKS, minimum_bytes=24)
     screenshot = observe_world_screenshot(game, log, log.index(readback), reload.start())
     if shader:
-        markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
-                   'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
-        if any(log.count(marker) != 1 for marker in markers):
-            raise ValueError('Missing NeoForge shader activation or recovery evidence')
         world_screenshot = log.index('CBBG_SMOKE_WORLD_SCREENSHOT_OK', log.index(readback))
-        if not world.start() < log.index(markers[0]) < log.index(markers[1]) < world_screenshot:
-            raise ValueError('NeoForge shader activation and recovery must precede the world screenshot')
-        verify_capture_dimensions(game, {IMAGE: VIEWPORT})
+        verify_shader(game, log[world_screenshot:reload.start()])
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'world_screenshot': screenshot,
@@ -140,6 +134,19 @@ def observe_world_screenshot(game, log, start, end):
     verify_capture_dimensions(game, WORLD_SCREENSHOTS)
     return {'noise_frame': frame, 'different_from_plain': plain, 'different_from_double': double,
             'boundary_adjustments': adjusted}
+
+
+def verify_shader(game, log):
+    ready = list(re.finditer(r'CBBG_SMOKE_IRIS_DRAW_READY frames=(\d+)', log))
+    markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
+               'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
+    if len(ready) != 1 or int(ready[0][1]) < 1:
+        raise ValueError('NeoForge Iris screenshot needs a rendered shader frame')
+    if any(log.count(marker) != 1 for marker in markers):
+        raise ValueError('Missing NeoForge shader activation or recovery evidence')
+    if not ready[0].start() < log.index(markers[0]) < log.index(markers[1]):
+        raise ValueError('NeoForge Iris activation and recovery must follow a rendered frame')
+    verify_capture_dimensions(game, {IMAGE: VIEWPORT})
 
 
 def observe_restart(game, backend, driver):

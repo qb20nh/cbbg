@@ -17,6 +17,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jspecify.annotations.NullMarked;
@@ -36,6 +37,7 @@ public final class PackagedSmoke {
 
     private int stage;
     private int ticks;
+    private long renderedFrames;
     private long initialPresentations;
     private @Nullable Screen menu;
     private @Nullable IrisSmoke iris;
@@ -44,6 +46,7 @@ public final class PackagedSmoke {
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
+        NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post event) -> renderedFrames++);
     }
 
     private void tick(ClientTickEvent.Post event) {
@@ -140,12 +143,6 @@ public final class PackagedSmoke {
             return;
         }
         LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
-        if (ModList.get().isLoaded("iris")) {
-            iris = new IrisSmoke();
-            iris.enable();
-            stage = 4;
-            return;
-        }
         startWorldScreenshot(client);
     }
 
@@ -156,14 +153,21 @@ public final class PackagedSmoke {
 
     private void waitForWorldScreenshot(Minecraft client) {
         var pending = Objects.requireNonNull(readback);
-        if (pending.isDone()) {
-            pending.join();
-            startReload(client);
+        if (!pending.isDone()) {
+            return;
         }
+        pending.join();
+        if (ModList.get().isLoaded("iris")) {
+            iris = new IrisSmoke();
+            iris.enable();
+            stage = 4;
+            return;
+        }
+        startReload(client);
     }
 
     private void checkIrisActive(Minecraft client) {
-        if (inWorld(client) && Objects.requireNonNull(iris).captureAndDisable(client, presentations())) {
+        if (inWorld(client) && Objects.requireNonNull(iris).captureAndDisable(client, presentations(), renderedFrames)) {
             LOGGER.info("CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM");
             stage = 5;
         }
@@ -172,7 +176,7 @@ public final class PackagedSmoke {
     private void checkIrisRecovery(Minecraft client) {
         if (inWorld(client) && Objects.requireNonNull(iris).recovered(client, presentations())) {
             LOGGER.info("CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT");
-            startWorldScreenshot(client);
+            startReload(client);
         }
     }
 

@@ -8,7 +8,7 @@ from neoforge_smoke import (
     CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
     READBACKS, RESTART_LOG, SAVED_CONFIG, WORLD_SCREENSHOTS, WORLD_SOURCE,
     case_dependencies, case_identity, evidence_files,
-    observe, observe_cache, observe_restart, verify_case,
+    observe, observe_cache, observe_restart, verify_case, verify_shader,
 )
 from parity_evidence import digest
 
@@ -50,6 +50,16 @@ def write_cache(game):
 
 
 class NeoForgeSmokeTests(unittest.TestCase):
+    def test_iris_receipt_requires_at_least_one_rendered_frame(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            game = Path(temporary)
+            markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM\n'
+                       'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT\n')
+            with self.assertRaisesRegex(ValueError, 'needs a rendered shader frame'):
+                verify_shader(game, 'CBBG_SMOKE_IRIS_DRAW_READY frames=0\n' + markers)
+            with self.assertRaisesRegex(ValueError, 'must follow a rendered frame'):
+                verify_shader(game, markers + 'CBBG_SMOKE_IRIS_DRAW_READY frames=1\n')
+
     def test_replays_installed_bytes_and_rejects_an_altered_driver(self):
         with tempfile.TemporaryDirectory() as temporary:
             results = Path(temporary)
