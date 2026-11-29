@@ -390,6 +390,7 @@ class PackageChecks {
             verifyMetadataTemplate(zip, new File(resources, entry), entry,
                     [minecraft: target.minecraft, neoforge: target.dependencies.loader,
                      libraryVersion: libraryVersion, modVersion: version])
+            verifyNeoForgeSharedAssets(zip, sourceRoot)
             String transformer = 'META-INF/accesstransformer.cfg'
             if (!Arrays.equals(read(zip, transformer), new File(resources, transformer).bytes)) {
                 throw new GradleException('Packaged NeoForge access transformer differs from source')
@@ -417,6 +418,20 @@ class PackageChecks {
                 }
             }
             [declared_classes: mixins, mixin_configs: 1]
+        }
+    }
+
+    private static void verifyNeoForgeSharedAssets(ZipFile zip, File sourceRoot) {
+        File resources = new File(sourceRoot, 'src/main/resources')
+        String lang = 'assets/cbbg/lang'
+        List<String> names = ['assets/cbbg/icon.png', "${lang}/en_us.json".toString()]
+        names.addAll(new File(resources, lang).listFiles()?.findAll {
+            it.isFile() && it.name.endsWith('.json') && it.name != 'en_us.json'
+        }?.collect { "${lang}/${it.name}".toString() } ?: [])
+        names.each { String name ->
+            if (!Arrays.equals(read(zip, name), new File(resources, name).bytes)) {
+                throw new GradleException("Packaged NeoForge resource differs from source: ${name}")
+            }
         }
     }
 

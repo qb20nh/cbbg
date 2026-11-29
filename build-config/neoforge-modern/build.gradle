@@ -117,6 +117,7 @@ def metadata = [minecraft: target.minecraft, neoforge: target.dependencies.loade
                 libraryVersion: libraryModVersion, modVersion: project.version]
 tasks.named('processResources') {
     inputs.properties(metadata)
+    cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
 }
 tasks.named('processLibraryResources') {
