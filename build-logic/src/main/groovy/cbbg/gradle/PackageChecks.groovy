@@ -362,7 +362,7 @@ class PackageChecks {
         }
     }
 
-    private static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
+    static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/neoforge.mods.toml'
         File template = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/library/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
