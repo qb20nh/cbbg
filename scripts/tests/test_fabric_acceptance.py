@@ -241,8 +241,8 @@ class FabricAcceptanceTests(unittest.TestCase):
             required_runs(self.target, self.contract)
 
     def test_empty_shader_selection_rejected(self):
-        next(run for run in self.contract['additionalRuns']
-             if 'requiresMod' in run)['requiresMod'] = 'missing'
+        row, = (run for run in self.contract['additionalRuns'] if run['suite'] == 'iris-restart')
+        row['requiresMod'] = 'missing'
         with self.assertRaisesRegex(ValueError, 'Invalid suite selection'):
             required_runs(self.target, self.contract)
 
@@ -300,8 +300,8 @@ class FabricResultMatrixTests(unittest.TestCase):
         self.assertFalse(result['releaseAcceptance'])
 
     def test_external_library_installation_required(self):
-        number = next(number for number, run in enumerate(self.runs)
-                      if run.get('externalLibrary'))
+        number, = (number for number, run in enumerate(self.runs)
+                   if run.get('externalLibrary') and run['backend'] == 'opengl')
         self.results[self.root / (str(number) + '.json')]['externalLibrary'] = False
         with self.assertRaisesRegex(ValueError, 'library'):
             self.verify()
@@ -324,20 +324,23 @@ class FabricResultMatrixTests(unittest.TestCase):
             self.verify()
 
     def test_restart_requires_explicit_control_receipt(self):
-        row = next(row for row in self.rows if row['suite'] == 'iris-restart')
+        row, = (row for row in self.rows
+                if row['suite'] == 'iris-restart' and row['profile'] == 'iris')
         row.pop('control_receipt')
         with self.assertRaisesRegex(ValueError, 'requires an explicit control receipt'):
             self.verify()
 
     def test_control_receipt_hash_is_checked(self):
-        row = next(row for row in self.rows if row['suite'] == 'iris-restart')
+        row, = (row for row in self.rows
+                if row['suite'] == 'iris-restart' and row['profile'] == 'iris')
         control = self.root / row['control_receipt']['path']
         control.write_text('{"tampered":true}')
         with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
             self.verify()
 
     def test_ordinary_row_rejects_control_receipt(self):
-        row = next(row for row in self.rows if row['suite'] == 'ordinary')
+        row, = (row for row in self.rows
+                if (row['suite'], row['profile'], row['backend']) == ('ordinary', 'none', 'opengl'))
         row['control_receipt'] = {'path': row['receipt']['path'],
                                   'sha256': row['receipt']['sha256']}
         with self.assertRaisesRegex(ValueError, 'Ordinary result cannot include'):

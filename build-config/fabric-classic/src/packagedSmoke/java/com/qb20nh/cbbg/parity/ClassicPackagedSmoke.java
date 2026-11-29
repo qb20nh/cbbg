@@ -124,9 +124,13 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     phase = Phase.OPENING_WORLD;
   }
 
+  private static boolean scenarioReady(Minecraft client) throws Exception {
+    if (client.player == null || client.screen != null) return false;
+    return !Boolean.getBoolean("cbbg.test.embeddium") || reportEmbeddiumRenderer();
+  }
+
   private void startScenarioWhenReady(Minecraft client) throws Exception {
-    if (client.player == null || client.screen != null) return;
-    if (Boolean.getBoolean("cbbg.test.embeddium") && !reportEmbeddiumRenderer()) return;
+    if (!scenarioReady(client)) return;
     enabledStart = presentations;
     disabledSince = ticks;
     if (reference) {
