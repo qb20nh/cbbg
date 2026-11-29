@@ -483,7 +483,8 @@ public final class ForgePackagedSmoke {
             + capabilities.OpenGL32);
   }
 
-  private static Phase beginScaleOrFinish(Minecraft client) throws Exception {
+  private static Phase beginScaleOrFinish(Minecraft client)
+      throws IOException, ReflectiveOperationException {
     if (!RENDER_SCALE) return finish(client, "smoke");
     setScale(0.5f);
     return Phase.SCALE_HALF;

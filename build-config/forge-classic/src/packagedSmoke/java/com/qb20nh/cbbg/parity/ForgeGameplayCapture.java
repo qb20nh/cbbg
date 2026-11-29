@@ -123,7 +123,10 @@ public final class ForgeGameplayCapture {
   }
 
   public static void beforeBlit() {
-    if (phase != Phase.SAMPLING) return;
+    if (phase == Phase.SAMPLING) sampleFrame();
+  }
+
+  private static void sampleFrame() {
     long now = System.nanoTime();
     if (previousFrame != 0) {
       if (count == INTERVALS.length) throw new AssertionError("Frame sample capacity exceeded");

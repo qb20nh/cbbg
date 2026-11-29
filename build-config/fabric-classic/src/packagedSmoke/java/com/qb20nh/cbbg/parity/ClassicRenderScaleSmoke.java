@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.parity;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import net.minecraft.client.Minecraft;
@@ -103,7 +104,8 @@ final class ClassicRenderScaleSmoke {
     return world;
   }
 
-  private void configure(Minecraft client, int ticks) throws Exception {
+  private void configure(Minecraft client, int ticks)
+      throws CommandSyntaxException, ReflectiveOperationException {
     Profile profile = PROFILES[currentCase % PROFILES.length];
     ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
     ClassicPackagedSmoke.command(

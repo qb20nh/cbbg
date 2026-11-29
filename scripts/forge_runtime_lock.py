@@ -35,6 +35,18 @@ def installed_library_paths(libraries, relative):
     return files
 
 
+def profile_digests(runtime, metadata, profile_json):
+    digests = {}
+    for name, data in metadata.items():
+        if name == profile_json:
+            fields = {key: value for key, value in data.items() if key not in ('time', 'releaseTime')}
+            content = json.dumps(fields, sort_keys=True, separators=(',', ':')).encode('utf-8')
+            digests[name] = hashlib.sha256(content).hexdigest()
+        else:
+            digests[name] = digest(runtime / name)
+    return digests
+
+
 def capture_runtime(runtime, profile, command, installer):
     runtime = Path(os.path.abspath(runtime))
     profiles, metadata = installed_profiles(runtime, profile)
@@ -69,13 +81,7 @@ def capture_runtime(runtime, profile, command, installer):
 
     files.update(installed_library_paths(libraries, relative))
     digests = {name: digest(runtime / name) for name in sorted(files)}
-    for name, data in metadata.items():
-        if name == profile_json:
-            fields = {key: value for key, value in data.items() if key not in ('time', 'releaseTime')}
-            content = json.dumps(fields, sort_keys=True, separators=(',', ':')).encode('utf-8')
-            digests[name] = hashlib.sha256(content).hexdigest()
-        else:
-            digests[name] = digest(runtime / name)
+    digests.update(profile_digests(runtime, metadata, profile_json))
     return {'schemaVersion': 1, 'scope': 'forge-installed-libraries',
             'platform': f'{sys.platform}-{platform.machine()}',
             'installerSha256': digest(installer), 'profile': profile, 'profiles': profiles,
