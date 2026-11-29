@@ -328,6 +328,35 @@ class ReleaseChecksTest {
     }
 
     @Test
+    void requiresTheExactNeoForgeRuntimeMatrixAndItsCandidateIdentities() {
+        File root = new File(directory, 'neoforge-source')
+        File contract = new File(root, 'runtime-locks/26.3-neoforge-scenarios.json')
+        contract.parentFile.mkdirs()
+        contract.text = JsonOutput.toJson([profiles: [none: [backends: ['opengl', 'vulkan']]]])
+        File runner = new File(root, 'scripts/neoforge_smoke.py')
+        runner.parentFile.mkdirs()
+        runner.text = '# synthetic runner identity\n'
+        String contractHash = CandidateFiles.sha256(contract)
+        Map record = [id: '26.3-neoforge', artifact: [sha256: 'a' * 64], client_tests: [
+                contract: [sha256: contractHash], drivers: [ordinary: [sha256: 'b' * 64]],
+                dependency_lock: [sha256: 'c' * 64], runtime_lock: [sha256: 'd' * 64]]]
+        Map report = [smokeComplete: true, releaseAcceptance: false, candidate_sha256: 'a' * 64,
+                      driver_sha256: 'b' * 64, dependency_lock_sha256: 'c' * 64, runtime_lock_sha256: 'd' * 64,
+                      contract_sha256: contractHash, runner_sha256: CandidateFiles.sha256(runner),
+                      runs: [[backend: 'opengl', profile: 'none'], [backend: 'vulkan', profile: 'none']]]
+        ReleaseChecks.verifyNeoForgeRuntime(report, record, root)
+        List mutations = [[smokeComplete: false], [runs: report.runs.take(1)], [runs: [report.runs[0], report.runs[0]]],
+                          [releaseAcceptance: true], [candidate_sha256: 'f' * 64], [runner_sha256: 'f' * 64]]
+        mutations.each { mutation ->
+            assertThrows(IllegalArgumentException) {
+                ReleaseChecks.verifyNeoForgeRuntime(report + mutation, record, root)
+            }
+        }
+        contract.append('\n')
+        assertThrows(IllegalArgumentException) { ReleaseChecks.verifyNeoForgeRuntime(report, record, root) }
+    }
+
+    @Test
     void finalizeChecksDraftAndWritesOnlyLocalUnpublishedReport() {
         Map fixture = CandidateFixture.create(directory)
         File notes = new File(directory, 'notes.md')

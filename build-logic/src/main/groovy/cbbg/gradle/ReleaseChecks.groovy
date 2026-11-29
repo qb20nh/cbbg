@@ -99,7 +99,7 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Result indexes must cover exactly the selected targets. Required: ' +
                     selected.join(', ') + '; supplied: ' + results?.keySet()?.join(', ') +
                     '. Pass -Presults.<target-id>=<index.json> for each Fabric runtime, including aliases, ' +
-                    'and -Presults.1.20.1-forge=<directory> for Forge.')
+                    'and -Presults.<target-id>=<directory> for Forge and NeoForge.')
         }
         List<File> indexes = selected.collect { id -> new File(results[id].toString()).canonicalFile }
         if (indexes.toSet().size() != indexes.size()) {
@@ -115,14 +115,7 @@ class ReleaseChecks {
             identity(packageReport, expected, id)
             File resultsPath = indexes[selected.indexOf(id)]
             String loader = candidate.specifications[id].loader
-            if (loader == 'neoforge') {
-                throw new IllegalArgumentException('NeoForge release acceptance requires the complete packaged runtime suite and its verifier: ' + id)
-            }
-            List<String> command = loader == 'forge' ?
-                    ['python3', new File(sourceRoot, 'scripts/forge_smoke_matrix.py').absolutePath,
-                     '--candidate', candidate.file.absolutePath, '--bundle', resultsPath.absolutePath] :
-                    ['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
-                     '--candidate', candidate.file.absolutePath, '--target', id, '--results', resultsPath.absolutePath]
+            List<String> command = runtimeCommand(loader, candidate.file, id, resultsPath, sourceRoot)
             String result = run(command, sourceRoot) as String
             Object parsed = CandidateFiles.parse(new StringReader(result))
             if (!(parsed instanceof Map)) {
@@ -132,6 +125,9 @@ class ReleaseChecks {
             identity(runtime, expected, id)
             if (loader == 'forge' && runtime.candidateMatrixComplete != true) {
                 throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
+            }
+            if (loader == 'neoforge') {
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot)
             }
             targets[id] = [package: packageReport, runtime: runtime]
         }
@@ -144,6 +140,44 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Candidate manifest changed during validation')
         }
         expected + [targets: targets, provenance: attestation, releaseAcceptance: false]
+    }
+
+    private static List<String> runtimeCommand(String loader, File manifest, String target, File results, File root) {
+        switch (loader) {
+            case 'forge':
+                return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
+            case 'neoforge':
+                return ['python3', new File(root, 'scripts/neoforge_smoke.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--results', results.absolutePath, 'verify']
+            default:
+                return ['python3', new File(root, 'scripts/fabric_acceptance.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath]
+        }
+    }
+
+    static void verifyNeoForgeRuntime(Map runtime, Map record, File root) {
+        Map tests = record.client_tests as Map
+        File contract = new File(root, "runtime-locks/${record.id}-scenarios.json")
+        String contractHash = CandidateFiles.sha256(contract)
+        if (tests.contract.sha256 != contractHash) {
+            throw new IllegalArgumentException('NeoForge candidate runtime contract differs from source')
+        }
+        identity(runtime, [candidate_sha256: record.artifact.sha256,
+                           driver_sha256: tests.drivers.ordinary.sha256,
+                           runner_sha256: CandidateFiles.sha256(new File(root, 'scripts/neoforge_smoke.py')),
+                           contract_sha256: contractHash,
+                           runtime_lock_sha256: tests.runtime_lock.sha256,
+                           dependency_lock_sha256: tests.dependency_lock.sha256])
+        Map scenarios = contract.withReader(UTF8) { CandidateFiles.parse(it) } as Map
+        List expected = scenarios.profiles.collectMany { profile, settings ->
+            settings.backends.collect { backend -> [backend, profile] }
+        }
+        if (runtime.smokeComplete != true || runtime.releaseAcceptance != false || !expected ||
+                !(runtime.runs instanceof List) || runtime.runs.size() != expected.size() ||
+                runtime.runs.collect { [it.backend, it.profile] }.toSet() != expected.toSet()) {
+            throw new IllegalArgumentException('NeoForge candidate runtime matrix is incomplete')
+        }
     }
 
     static Map finalizeCandidate(File manifest, Map results, File sourceRoot, String repo, String tag,
