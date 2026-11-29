@@ -2,8 +2,10 @@ package com.qb20nh.cbbg.parity.neoforge;
 
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.qb20nh.cbbg.gametest.PackagedTargetAllocation;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
@@ -109,6 +111,8 @@ public final class PackagedSmoke {
             throw new IllegalStateException("Expected an RGBA16_FLOAT main render target");
         }
         LOGGER.info("CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations={}", presentations);
+        PackagedTargetAllocation.verify(List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM));
+        LOGGER.info("CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM");
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();

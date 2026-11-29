@@ -20,6 +20,7 @@ SETTINGS = 'CBBG_SMOKE_SETTINGS_OK\n'
 GENERATED = 'STBN Images generated from math fields.\n'
 WARM = 'STBN Frames loaded from cache.\n'
 RECOVERED = 'CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations=27\n'
+ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM\n'
 
 
 def write_restart(game):
@@ -58,7 +59,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log = game / 'client.log'
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
                            + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
-                           'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
+                           + ALLOCATION + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
                            + DISABLED + WARM + REENABLED)
             write_restart(game)
             write_cache(game)
@@ -77,6 +78,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual(24, observations['presentations'])
             self.assertEqual(25, observations['reload_presentations'])
             self.assertEqual(26, observations['reenabled_presentations'])
+            self.assertEqual('RGBA8_UNORM', observations['allocation_fallback'])
             with self.assertRaisesRegex(ValueError, 'Unsupported'):
                 case_dependencies(inputs, 'vulkan', 'none')
             driver.write_bytes(b'changed driver')
@@ -103,6 +105,9 @@ class NeoForgeSmokeTests(unittest.TestCase):
                 observe(game, 'vulkan', False)
             log.write_text(header + world + reload + REENABLED + DISABLED)
             with self.assertRaisesRegex(ValueError, 'out-of-order'):
+                observe(game, 'vulkan', False)
+            log.write_text(header + world + reload + DISABLED + REENABLED)
+            with self.assertRaisesRegex(ValueError, 'framebuffer allocation evidence'):
                 observe(game, 'vulkan', False)
 
     def test_restart_rejects_changed_settings_or_graphics_driver(self):

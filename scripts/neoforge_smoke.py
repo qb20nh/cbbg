@@ -103,6 +103,9 @@ def observe(game, backend, shader):
     reenabled = presentation_marker(log, 'REENABLED')
     if log.count(disabled) != 1 or not reload.start() < log.index(disabled) < reenabled.start():
         raise ValueError('Missing or out-of-order NeoForge disable and re-enable evidence')
+    allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM'
+    if log.count(allocation) != 1 or not world.start() < log.index(allocation) < reload.start():
+        raise ValueError('Missing or out-of-order NeoForge framebuffer allocation evidence')
     if shader:
         markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
                    'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
@@ -111,7 +114,7 @@ def observe(game, backend, shader):
         if not world.start() < log.index(markers[0]) < log.index(markers[1]) < reload.start():
             raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
-    return {'graphics_driver': driver, 'presentations': int(world[1]),
+    return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
 
 
