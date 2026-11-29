@@ -26,7 +26,9 @@ public final class PackagedShaderFailure {
     var borrowed =
         (ShaderSource)
             Objects.requireNonNull(
-                read(field(PipelineCache.class, "shaderSource"), current == null ? fallback : current));
+                read(
+                    field(PipelineCache.class, "shaderSource"),
+                    current == null ? fallback : current));
     AtomicInteger attempts = new AtomicInteger();
     try (var broken = new PipelineCache(RenderSystem.getDevice(), invalid(borrowed, attempts))) {
       var previous = RenderSystem.setCurrentPipelineCache(broken);

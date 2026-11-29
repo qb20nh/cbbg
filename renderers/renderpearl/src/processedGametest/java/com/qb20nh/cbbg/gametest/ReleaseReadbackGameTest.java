@@ -84,7 +84,8 @@ public final class ReleaseReadbackGameTest implements FabricClientGameTest {
                     + downscaleFactor
                     + ".png");
     var result =
-        context.computeOnClient(client -> PackagedReadback.capture(format, downscaleFactor, evidence));
+        context.computeOnClient(
+            client -> PackagedReadback.capture(format, downscaleFactor, evidence));
     context.waitFor(client -> result.isDone(), 200);
     result.join();
   }
