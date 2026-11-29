@@ -94,8 +94,9 @@ irisSmokeSources.include 'com/qb20nh/cbbg/gametest/IrisFixture.java', 'com/qb20n
 sourceSets.packagedSmoke.java.source(irisSmokeSources)
 def renderFixtureSources = objects.sourceDirectorySet('renderFixtureSources', 'Shared RenderPearl fixtures')
 renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
+renderFixtureSources.srcDir new File(repositoryRoot, 'core/src/testSupport/java')
 renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
-        'com/qb20nh/cbbg/gametest/PackagedReadback.java'
+        'com/qb20nh/cbbg/gametest/PackagedReadback.java', 'com/qb20nh/cbbg/reference/DitherReference.java'
 sourceSets.packagedSmoke.java.source(renderFixtureSources)
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'

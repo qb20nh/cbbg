@@ -30,7 +30,8 @@ public final class PackagedSmoke {
     private static final String DITHER_CONTROLLER = "com.qb20nh.cbbg.render.DitherController";
     private static final String CONFIG_SCREEN = "com.qb20nh.cbbg.config.gui.CbbgConfigScreen";
     private final Class<?> configScreen = releaseClass(CONFIG_SCREEN);
-    private final Field presentationCounter = presentationCounter();
+    private final Field presentationCounter = controllerField("long presentations");
+    private final Field shownFrame = controllerField("int shownFrame");
     private final boolean restarting = Boolean.getBoolean("cbbg.neoforge.smoke.restart");
 
     private int stage;
@@ -58,7 +59,7 @@ public final class PackagedSmoke {
             case 7 -> checkReloadedPresentations(client);
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
-            case 11, 12 -> checkReadback(client);
+            case 11, 12, 13 -> checkReadback(client);
             default -> {}
         }
     }
@@ -137,7 +138,12 @@ public final class PackagedSmoke {
             stage = 12;
             return;
         }
-        LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
+        if (stage == 12) {
+            LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
+            readback = WorldScreenshot.capture(client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)));
+            stage = 13;
+            return;
+        }
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();
@@ -230,7 +236,7 @@ public final class PackagedSmoke {
     }
 
     private void finish(Minecraft client) {
-        stage = 13;
+        stage = 14;
         client.stop();
     }
 
@@ -251,24 +257,28 @@ public final class PackagedSmoke {
         }
     }
 
-    private static Field presentationCounter() {
+    private static Field controllerField(String declaration) {
         try {
             var field = releaseClass(DITHER_CONTROLLER)
-                    .getDeclaredField(ReleaseMapping.memberName(DITHER_CONTROLLER, "long presentations"));
+                    .getDeclaredField(ReleaseMapping.memberName(DITHER_CONTROLLER, declaration));
             if (!field.trySetAccessible()) {
-                throw new IllegalStateException("Cannot access the optimized CBBG presentation counter");
+                throw new IllegalStateException("Cannot access the optimized CBBG field " + declaration);
             }
             return field;
         } catch (NoSuchFieldException failure) {
-            throw new IllegalStateException("Cannot resolve the optimized CBBG presentation counter", failure);
+            throw new IllegalStateException("Cannot resolve the optimized CBBG field " + declaration, failure);
         }
     }
 
     private long presentations() {
+        return counter(presentationCounter);
+    }
+
+    private static long counter(Field field) {
         try {
-            return presentationCounter.getLong(null);
+            return field.getLong(null);
         } catch (IllegalAccessException failure) {
-            throw new IllegalStateException("Cannot read the optimized CBBG presentation counter", failure);
+            throw new IllegalStateException("Cannot read the optimized CBBG field " + field.getName(), failure);
         }
     }
 }

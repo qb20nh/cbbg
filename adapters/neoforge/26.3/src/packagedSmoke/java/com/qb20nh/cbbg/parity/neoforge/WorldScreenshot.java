@@ -1,0 +1,140 @@
+package com.qb20nh.cbbg.parity.neoforge;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.logging.LogUtils;
+import com.qb20nh.cbbg.reference.DitherReference;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.zip.GZIPOutputStream;
+import net.minecraft.client.Screenshot;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+
+/** Compares the installed game's main-target screenshot to an independent CPU reference. */
+@NullMarked
+final class WorldScreenshot {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int NOISE_SIZE = 128;
+    private static final double STRENGTH = 2;
+
+    private WorldScreenshot() {}
+
+    static CompletableFuture<@Nullable Void> capture(RenderTarget target, int noiseFrame) {
+        int width = target.width;
+        int height = target.height;
+        var source = copySource(target, width, height);
+        CompletableFuture<int[]> screenshot = new CompletableFuture<>();
+        Screenshot.takeScreenshot(target, image -> {
+            try (image) {
+                if (image.getWidth() != width || image.getHeight() != height) {
+                    throw new AssertionError("World screenshot dimensions changed");
+                }
+                image.writeToFile(Path.of("cbbg-world-screenshot.png"));
+                screenshot.complete(image.getPixels());
+            } catch (IOException | RuntimeException | AssertionError failure) {
+                screenshot.completeExceptionally(failure);
+            }
+        });
+        return source.<int[], @Nullable Void>thenCombine(screenshot, (bytes, pixels) -> {
+            verify(width, height, noiseFrame, bytes, pixels);
+            return null;
+        });
+    }
+
+    private static CompletableFuture<byte[]> copySource(RenderTarget target, int width, int height) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        var device = RenderSystem.getDevice();
+        int size = width * height * 8;
+        var buffer = device.createBuffer(() -> "CBBG screenshot source", 9, size);
+        try {
+            device.createCommandEncoder().copyTextureToBuffer(
+                    Objects.requireNonNull(target.getColorTexture()), buffer, 0, () -> {
+                        try (buffer; var mapped = buffer.map(true, false)) {
+                            byte[] raw = new byte[size];
+                            mapped.data().get(raw);
+                            result.complete(raw);
+                        } catch (RuntimeException failure) {
+                            result.completeExceptionally(failure);
+                        }
+                    }, 0);
+        } catch (RuntimeException failure) {
+            buffer.close();
+            result.completeExceptionally(failure);
+        }
+        return result;
+    }
+
+    private static void verify(int width, int height, int noiseFrame, byte[] bytes, int[] screenshot) {
+        Path tile = Path.of(".cbbg", "stbn_128x128x64_" + noiseFrame + ".png");
+        ShortBuffer source = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        int distinguishPlain = 0;
+        int distinguishDouble = 0;
+        int adjustedBoundaries = 0;
+        try (var stream = Files.newInputStream(tile);
+             var noise = NativeImage.read(stream);
+             var reference = new NativeImage(width, height, false)) {
+            if (noise.getWidth() != NOISE_SIZE || noise.getHeight() != NOISE_SIZE) {
+                throw new AssertionError("Wrong noise tile dimensions");
+            }
+            for (int y = 0; y < height; y++) {
+                int gpuY = height - 1 - y;
+                for (int x = 0; x < width; x++) {
+                    int observed = screenshot[y * width + x];
+                    if (observed >>> 24 != 255) {
+                        throw new AssertionError("World screenshot alpha was not opaque");
+                    }
+                    int tilePixel = noise.getPixel(x % NOISE_SIZE, gpuY % NOISE_SIZE);
+                    int expected = 0xff000000;
+                    for (int channel = 0; channel < 3; channel++) {
+                        int shift = 16 - 8 * channel;
+                        int noiseByte = tilePixel >>> shift & 255;
+                        float sample = Float.float16ToFloat(source.get((gpuY * width + x) * 4 + channel));
+                        int once = DitherReference.channel(sample, noiseByte, STRENGTH, x, width, false);
+                        int actual = observed >>> shift & 255;
+                        boolean boundary = nearRoundingBoundary(sample, noiseByte);
+                        if (!Float.isFinite(sample) || Math.abs(actual - once) > (boundary ? 1 : 0)) {
+                            throw new AssertionError("World screenshot differs at " + x + "," + y
+                                    + " channel " + channel + ": expected " + once + ", got " + actual);
+                        }
+                        expected |= once << shift;
+                        if (boundary) {
+                            if (actual != once) adjustedBoundaries++;
+                            continue;
+                        }
+                        int plain = DitherReference.channel(sample, noiseByte, 0, x, width, false);
+                        int twice = DitherReference.channel(once / 255.0, noiseByte, STRENGTH, x, width, false);
+                        if (once != plain) distinguishPlain++;
+                        if (once != twice) distinguishDouble++;
+                    }
+                    reference.setPixel(x, y, expected);
+                }
+            }
+            if (distinguishPlain == 0 || distinguishDouble == 0) {
+                throw new AssertionError("World fixture cannot distinguish one dither pass");
+            }
+            reference.writeToFile(Path.of("cbbg-world-reference.png"));
+            try (var output = new GZIPOutputStream(Files.newOutputStream(Path.of("cbbg-world-source.rgba16.gz")))) {
+                output.write(bytes);
+            }
+            LOGGER.info("CBBG_SMOKE_WORLD_SCREENSHOT_OK frame={} plain={} double={} boundaryAdjustments={}",
+                    noiseFrame, distinguishPlain, distinguishDouble, adjustedBoundaries);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private static boolean nearRoundingBoundary(float sample, int noiseByte) {
+        double shifted = Math.clamp(sample, 0, 1) * 255.0 + (noiseByte / 255.0 - 0.5) * STRENGTH + 0.5;
+        return Math.abs(shifted - Math.rint(shifted)) <= 0.0001;
+    }
+}

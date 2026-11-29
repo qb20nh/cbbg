@@ -6,7 +6,8 @@ import unittest
 
 from neoforge_smoke import (
     CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
-    READBACKS, RESTART_LOG, SAVED_CONFIG, case_dependencies, case_identity, evidence_files,
+    READBACKS, RESTART_LOG, SAVED_CONFIG, WORLD_SCREENSHOTS, WORLD_SOURCE,
+    case_dependencies, case_identity, evidence_files,
     observe, observe_cache, observe_restart, verify_case,
 )
 from parity_evidence import digest
@@ -22,6 +23,7 @@ WARM = 'STBN Frames loaded from cache.\n'
 RECOVERED = 'CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations=27\n'
 ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM\n'
 READBACK = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1\n'
+WORLD_SCREENSHOT = 'CBBG_SMOKE_WORLD_SCREENSHOT_OK frame=9 plain=100 double=200 boundaryAdjustments=0\n'
 
 
 def write_restart(game):
@@ -60,13 +62,17 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log = game / 'client.log'
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
                            + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
-                           + ALLOCATION + READBACK + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
+                           + ALLOCATION + READBACK + WORLD_SCREENSHOT
+                           + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
                            + DISABLED + WARM + REENABLED)
             write_restart(game)
             write_cache(game)
+            header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
             for name, (width, height) in READBACKS.items():
-                header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
                 (game / name).write_bytes(header + width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + b'fixture')
+            for name, (width, height) in WORLD_SCREENSHOTS.items():
+                (game / name).write_bytes(header + width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + bytes(1000))
+            (game / WORLD_SOURCE).write_bytes(b'source')
             inputs = SimpleNamespace(profiles={'none': {'backends': ['opengl'], 'dependencies': []}},
                                      identity={'candidate_sha256': digest(candidate), 'driver_sha256': digest(driver)})
             receipt = {'identity': case_identity(inputs, 'opengl', 'none', {}), 'exit_codes': [0, 0],
@@ -84,6 +90,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual(26, observations['reenabled_presentations'])
             self.assertEqual('RGBA8_UNORM', observations['allocation_fallback'])
             self.assertEqual([1, 1], observations['readback_dimensions']['cbbg-readback-2.png'])
+            self.assertEqual(200, observations['world_screenshot']['different_from_double'])
             with self.assertRaisesRegex(ValueError, 'Unsupported'):
                 case_dependencies(inputs, 'vulkan', 'none')
             driver.write_bytes(b'changed driver')
