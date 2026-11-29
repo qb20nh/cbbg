@@ -26,11 +26,12 @@ public final class OptimizedLegacySmoke {
   private static final int BLUE = 192;
   private static final int DIVIDER_DITHER_TOLERANCE = 4;
   private static final ByteBuffer PIXELS = BufferUtils.createByteBuffer(SAMPLE * SAMPLE * 4);
-  private static final Map<String, Object> RESULTS = new LinkedHashMap<>();
-  private static boolean startedWorld;
-  private static Phase phase;
-  private static long phaseStarted;
-  private static PresentedFrame presented;
+  private static final OptimizedLegacySmoke SMOKE = new OptimizedLegacySmoke();
+  private final Map<String, Object> results = new LinkedHashMap<>();
+  private boolean startedWorld;
+  private Phase phase;
+  private long phaseStarted;
+  private PresentedFrame presented;
 
   private OptimizedLegacySmoke() {}
 
@@ -43,6 +44,10 @@ public final class OptimizedLegacySmoke {
   }
 
   public static void tick() throws IOException {
+    SMOKE.advance();
+  }
+
+  private void advance() throws IOException {
     MinecraftClient client = MinecraftClient.getInstance();
     if (!startedWorld && client.currentScreen instanceof TitleScreen) {
       startedWorld = true;
@@ -63,7 +68,11 @@ public final class OptimizedLegacySmoke {
       }
       return;
     }
-    RESULTS.put(phase.name(), presented);
+    results.put(phase.name(), presented);
+    finishPhase(client);
+  }
+
+  private void finishPhase(MinecraftClient client) throws IOException {
     switch (phase) {
       case DISABLED:
         CommandRoutingParity.send("/cbbg format set rgba16f");
@@ -91,25 +100,25 @@ public final class OptimizedLegacySmoke {
     }
   }
 
-  private static void begin(Phase next) {
+  private void begin(Phase next) {
     phase = next;
     phaseStarted = System.nanoTime();
     presented = null;
   }
 
-  private static void persistReport() throws IOException {
+  private void persistReport() throws IOException {
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("passed", true);
     result.put("renderer", GL11.glGetString(GL11.GL_RENDERER));
     result.put("javaVersion", System.getProperty("java.version"));
-    result.put("phases", RESULTS);
+    result.put("phases", results);
     Files.write(
         Paths.get(System.getProperty("cbbg.test.optimizedReport")),
         (new Gson().toJson(result) + "\n").getBytes(StandardCharsets.UTF_8));
   }
 
   public static boolean observes(Framebuffer target) {
-    return phase != null && target == MinecraftClient.getInstance().getFramebuffer();
+    return SMOKE.phase != null && target == MinecraftClient.getInstance().getFramebuffer();
   }
 
   public static void paint(Framebuffer target) {
@@ -144,7 +153,7 @@ public final class OptimizedLegacySmoke {
     // The shader inverts the already-dithered RGB at the divider.
     boolean divider =
         inverted(channel(0), RED) && inverted(channel(1), GREEN) && inverted(channel(2), BLUE);
-    presented = new PresentedFrame(format, left, right, divider);
+    SMOKE.presented = new PresentedFrame(format, left, right, divider);
   }
 
   private static int changedPixels(int x, int y) {

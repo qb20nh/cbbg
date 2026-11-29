@@ -32,7 +32,11 @@ def legacy_result(evidence, log, exit_code, java):
             or not isinstance(java_version, str) or not java_version.startswith('1.8.0_')
             or f'version "{java_version}"' not in java['versionOutput']):
         raise EvidenceError('Invalid Legacy Fabric renderer or Java 8 report')
-    phases = report.get('phases')
+    _verify_presentation(report.get('phases'))
+    return [LEGACY_SCENARIO], {'backend': 'opengl', 'renderer': renderer, 'javaVersion': java_version}
+
+
+def _verify_presentation(phases):
     expected = {
         'DISABLED': (RGBA8, False, False, False),
         'ENABLED': (RGBA16F, True, True, False),
@@ -42,14 +46,17 @@ def legacy_result(evidence, log, exit_code, java):
     }
     if not isinstance(phases, dict) or phases.keys() != expected.keys():
         raise EvidenceError('Legacy Fabric presentation phases differ')
-    for name, (format_id, left_changed, right_changed, divider) in expected.items():
-        phase = phases[name]
-        if not isinstance(phase, dict):
-            raise EvidenceError('Invalid Legacy Fabric presentation phase: ' + name)
-        counts = phase.get('leftChangedPixels'), phase.get('rightChangedPixels')
-        if (type(phase.get('format')) is not int or phase['format'] != format_id
-                or any(type(count) is not int or not 0 <= count <= 256 for count in counts)
-                or tuple(bool(count) for count in counts) != (left_changed, right_changed)
-                or phase.get('invertedDivider') is not divider):
-            raise EvidenceError('Legacy Fabric presentation differs: ' + name)
-    return [LEGACY_SCENARIO], {'backend': 'opengl', 'renderer': renderer, 'javaVersion': java_version}
+    for name, presentation in expected.items():
+        _verify_phase(name, phases[name], presentation)
+
+
+def _verify_phase(name, phase, expected):
+    format_id, left_changed, right_changed, divider = expected
+    if not isinstance(phase, dict):
+        raise EvidenceError('Invalid Legacy Fabric presentation phase: ' + name)
+    counts = phase.get('leftChangedPixels'), phase.get('rightChangedPixels')
+    if (type(phase.get('format')) is not int or phase['format'] != format_id
+            or any(type(count) is not int or not 0 <= count <= 256 for count in counts)
+            or tuple(bool(count) for count in counts) != (left_changed, right_changed)
+            or phase.get('invertedDivider') is not divider):
+        raise EvidenceError('Legacy Fabric presentation differs: ' + name)

@@ -67,11 +67,17 @@ def prepare_startup_cache(game, evidence, mode, source):
     (evidence / 'startup-input.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
+def _git_output(root, *arguments):
+    git = shutil.which('git')
+    if git is None:
+        raise FileNotFoundError('Git is required to record the acceptance source')
+    return subprocess.check_output([os.path.abspath(git), *arguments], cwd=root, text=True)
+
+
 def source_dirty(root):
     # Local plans and test records are deliberately excluded from version control.
-    return bool(subprocess.check_output(
-        ['git', 'status', '--porcelain', '--untracked-files=all', '--', '.',
-         ':(top,exclude)docs/**'], cwd=root))
+    return bool(_git_output(root, 'status', '--porcelain', '--untracked-files=all', '--', '.',
+                            ':(top,exclude)docs/**'))
 
 
 def java_identity(executable, *, legacy=False):
@@ -546,6 +552,17 @@ def _write_launch_receipt(game, evidence, log_path, receipt_path, receipt):
     pending_receipt.replace(receipt_path)
 
 
+def _stage_runtime_fixtures(args, game, evidence, receipt, initial_config, classic, legacy):
+    _stage_initial_config(args, game, evidence, receipt, initial_config, classic)
+    if legacy:
+        (game / 'options.txt').write_text(LEGACY_OPTIONS)
+        shutil.copyfile(game / 'options.txt', evidence / LEGACY_EVIDENCE[1])
+    if classic and args.restart_phase != 'verify':
+        _stage_classic_fixtures(args, game, evidence)
+    if args.startup_mode:
+        prepare_startup_cache(game, evidence, args.startup_mode, args.startup_cache)
+
+
 def main():
     parser, args = _parse_launch_options()
     initial_config = _read_initial_config(args, parser)
@@ -581,7 +598,7 @@ def main():
 
     mods, sources = _stage_game_directory(args, game, dependencies, packaged)
     receipt = {'target': args.target, 'backendRequested': args.backend, 'profile': args.compat,
-               'gametestApiVersion': gametest_version,
+               'gametestApiVersion': None if packaged else gametest_version,
                'timeoutSeconds': args.timeout, 'releaseAcceptance': False,
                'java': java, 'host': {'system': platform.system(), 'machine': platform.machine()},
                'catalogSha256': digest(ROOT / 'targets.json'),
@@ -590,28 +607,18 @@ def main():
                'requestedDsaMode': args.dsa_mode,
                'runtimeLockSha256': hashlib.sha256(runtime_bytes).hexdigest(),
                'dependencyLockSha256': hashlib.sha256(dependency_bytes).hexdigest(),
-               'sourceHead': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
-                                                     text=True).strip(),
+               'sourceHead': _git_output(ROOT, 'rev-parse', 'HEAD').strip(),
                'sourceDirty': source_dirty(ROOT),
                'artifacts': {}, 'restartPhase': args.restart_phase,
-               'startupMode': args.startup_mode}
-    receipt['dependencyMinimumTest'] = args.test_dependency_minimums
-    if packaged:
-        receipt['gametestApiVersion'] = None
+               'startupMode': args.startup_mode,
+               'dependencyMinimumTest': args.test_dependency_minimums}
     if classic:
         receipt['classicScenario'] = args.classic_scenario
     if args.restart_phase == 'verify':
         _verify_prepared_restart(
             args, game, mods, evidence, log_path, receipt_path, receipt, sources, classic)
     try:
-        _stage_initial_config(args, game, evidence, receipt, initial_config, classic)
-        if legacy:
-            (game / 'options.txt').write_text(LEGACY_OPTIONS)
-            shutil.copyfile(game / 'options.txt', evidence / LEGACY_EVIDENCE[1])
-        if classic and args.restart_phase != 'verify':
-            _stage_classic_fixtures(args, game, evidence)
-        if args.startup_mode:
-            prepare_startup_cache(game, evidence, args.startup_mode, args.startup_cache)
+        _stage_runtime_fixtures(args, game, evidence, receipt, initial_config, classic, legacy)
         _stage_dependency_overrides(args, game, receipt)
         _stage_installed_jars(
             args, evidence, receipt, mods, sources, dependencies, dependency_lock,
