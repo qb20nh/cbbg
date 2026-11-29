@@ -29,6 +29,7 @@ DEMO_SCREENSHOTS = {'cbbg-demo-screenshot.png': VIEWPORT, 'cbbg-demo-reference.p
 DEMO_SOURCE = 'cbbg-demo-source.rgba16.gz'
 FIXTURE_SCREENSHOTS = {'cbbg-fixture-screenshot.png': VIEWPORT, 'cbbg-fixture-reference.png': VIEWPORT}
 FIXTURE_SOURCE = 'cbbg-fixture-source.rgba16.gz'
+SHADER_FALLBACK_IMAGE = 'cbbg-shader-fallback.png'
 CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
 RESTART_LOG = 'restart.log'
@@ -124,17 +125,30 @@ def observe(game, backend, shader):
     demo = observe_screenshot(game, log, log.index(readback), world_screenshot, 'demo', DEMO_SCREENSHOTS)
     fixture = observe_screenshot(game, log, world_screenshot, reload.start(), 'fixture', FIXTURE_SCREENSHOTS)
     fixture_end = log.index('CBBG_SMOKE_FIXTURE_SCREENSHOT_OK', world_screenshot)
+    shader_failure, recovered = observe_shader_failure(game, log, fixture_end, reload.start())
     if shader:
-        verify_shader(game, log[fixture_end:reload.start()])
-    window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', fixture_end) if shader else fixture_end
+        verify_shader(game, log[recovered:reload.start()])
+    window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', recovered) if shader else recovered
     window = observe_window(log, window_start, reload.start())
     reentry = observe_reentry(log, log.index('CBBG_SMOKE_WINDOW_RESTORED_OK', window_start), reload.start())
     generation = observe_generation(log, reenabled.end())
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
-            'world_reentry': reentry, 'gradient_fixture': fixture,
+            'world_reentry': reentry, 'gradient_fixture': fixture, 'shader_failure': shader_failure,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_shader_failure(game, log, start, end):
+    fallback = list(re.finditer(r'CBBG_SMOKE_SHADER_FALLBACK_OK attempts=(\d+) presentations=0 closed=true', log))
+    recovery = presentation_marker(log, 'SHADER_RECOVERY')
+    if len(fallback) != 1 or int(fallback[0][1]) < 1 or not start < fallback[0].start() < recovery.start() < end:
+        raise ValueError('Missing or out-of-order NeoForge shader fallback evidence')
+    if log[start:fallback[0].start()].count('CBBG rendering disabled after a noise or GPU failure') != 1:
+        raise ValueError('Missing NeoForge shader failure diagnostic')
+    verify_capture_dimensions(game, {SHADER_FALLBACK_IMAGE: VIEWPORT})
+    return ({'compiler_attempts': int(fallback[0][1]), 'previous_textures_closed': True,
+             'fallback_presentations': 0, 'recovered_presentations': int(recovery[1])}, recovery.end())
 
 
 def observe_reentry(log, start, end):
@@ -246,7 +260,7 @@ def observe_cache(game):
 def evidence_files(shader):
     files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG, COLD_MANIFEST, DAMAGED_FRAME,
              CACHE_MANIFEST, *CACHE_FRAMES, *READBACKS, *WORLD_SCREENSHOTS, WORLD_SOURCE,
-             *DEMO_SCREENSHOTS, DEMO_SOURCE, *FIXTURE_SCREENSHOTS, FIXTURE_SOURCE]
+             *DEMO_SCREENSHOTS, DEMO_SOURCE, *FIXTURE_SCREENSHOTS, FIXTURE_SOURCE, SHADER_FALLBACK_IMAGE]
     if shader:
         files.append(IMAGE)
     return files

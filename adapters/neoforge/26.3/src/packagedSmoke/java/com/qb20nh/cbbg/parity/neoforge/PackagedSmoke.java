@@ -5,6 +5,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.gametest.PackagedReadback;
 import com.qb20nh.cbbg.gametest.PackagedTargetAllocation;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.List;
@@ -48,6 +50,7 @@ public final class PackagedSmoke {
     private @Nullable GenerationSmoke generation;
     private @Nullable WindowSmoke windowSmoke;
     private @Nullable ClientLevel previousLevel;
+    private @Nullable ShaderFailureSmoke shaderFailure;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -68,7 +71,7 @@ public final class PackagedSmoke {
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
-            case 13, 15, 16, 17, 19, 20, 21, 22 -> checkFrame(client);
+            case 13, 15, 16, 17, 19, 20, 21, 22, 23 -> checkFrame(client);
             case 18 -> checkNotifications(client);
             default -> {}
         }
@@ -161,6 +164,7 @@ public final class PackagedSmoke {
             case 19 -> checkWindow(client);
             case 20 -> waitForWorldExit(client);
             case 21 -> checkWorldReentry(client);
+            case 23 -> checkShaderFailure(client);
             default -> throw new IllegalStateException("Unexpected frame check stage " + stage);
         }
     }
@@ -204,6 +208,19 @@ public final class PackagedSmoke {
             stage = 22;
             return;
         }
+        try {
+            shaderFailure = new ShaderFailureSmoke(client, presentations());
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        stage = 23;
+    }
+
+    private void checkShaderFailure(Minecraft client) {
+        if (!inWorld(client) || !Objects.requireNonNull(shaderFailure).advance(client, presentations())) {
+            return;
+        }
+        shaderFailure = null;
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();

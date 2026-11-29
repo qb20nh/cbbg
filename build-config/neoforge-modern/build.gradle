@@ -96,7 +96,8 @@ def renderFixtureSources = objects.sourceDirectorySet('renderFixtureSources', 'S
 renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
 renderFixtureSources.srcDir new File(repositoryRoot, 'core/src/testSupport/java')
 renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
-        'com/qb20nh/cbbg/gametest/PackagedReadback.java', 'com/qb20nh/cbbg/reference/DitherReference.java'
+        'com/qb20nh/cbbg/gametest/PackagedReadback.java',
+        'com/qb20nh/cbbg/gametest/PackagedShaderFailure.java', 'com/qb20nh/cbbg/reference/DitherReference.java'
 sourceSets.packagedSmoke.java.source(renderFixtureSources)
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'
