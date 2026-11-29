@@ -6,7 +6,8 @@ import unittest
 
 from neoforge_smoke import (
     CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
-    DEMO_SCREENSHOTS, DEMO_SOURCE, READBACKS, RESTART_LOG, SAVED_CONFIG, WINDOW_STAGES, WORLD_SCREENSHOTS, WORLD_SOURCE,
+    DEMO_SCREENSHOTS, DEMO_SOURCE, FIXTURE_SCREENSHOTS, FIXTURE_SOURCE, READBACKS, RESTART_LOG,
+    SAVED_CONFIG, WINDOW_STAGES, WORLD_SCREENSHOTS, WORLD_SOURCE,
     case_dependencies, case_identity, evidence_files,
     observe, observe_cache, observe_restart, verify_case, verify_shader,
 )
@@ -25,6 +26,7 @@ ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNO
 READBACK = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1\n'
 WORLD_SCREENSHOT = 'CBBG_SMOKE_WORLD_SCREENSHOT_OK frame=9 plain=100 double=200 boundaryAdjustments=0\n'
 DEMO_SCREENSHOT = 'CBBG_SMOKE_DEMO_SCREENSHOT_OK frame=8 plain=50 double=100 boundaryAdjustments=0\n'
+FIXTURE_SCREENSHOT = 'CBBG_SMOKE_FIXTURE_SCREENSHOT_OK frame=10 plain=30 double=60 boundaryAdjustments=0\n'
 NOTIFIED = 'CBBG_SMOKE_GENERATION_NOTIFIED_OK format=RGBA8_UNORM presentations=0\n'
 MUTED = 'CBBG_SMOKE_GENERATION_MUTED_OK format=RGBA8_UNORM presentations=0\n'
 WINDOW = ''.join(f'CBBG_SMOKE_WINDOW_{stage}_OK size={w}x{h} fullscreen={str(stage == "FULLSCREEN").lower()}'
@@ -79,7 +81,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log = game / 'client.log'
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
                            + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
-                           + ALLOCATION + READBACK + DEMO_SCREENSHOT + WORLD_SCREENSHOT + WINDOW
+                           + ALLOCATION + READBACK + DEMO_SCREENSHOT + WORLD_SCREENSHOT + FIXTURE_SCREENSHOT + WINDOW
                            + WORLD_EXIT + WORLD_REENTRY
                            + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
                            + DISABLED + WARM + REENABLED + GENERATED + NOTIFIED + GENERATED + MUTED)
@@ -88,10 +90,11 @@ class NeoForgeSmokeTests(unittest.TestCase):
             header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
             for name, (width, height) in READBACKS.items():
                 (game / name).write_bytes(header + width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + b'fixture')
-            for name, (width, height) in (WORLD_SCREENSHOTS | DEMO_SCREENSHOTS).items():
+            for name, (width, height) in (WORLD_SCREENSHOTS | DEMO_SCREENSHOTS | FIXTURE_SCREENSHOTS).items():
                 (game / name).write_bytes(header + width.to_bytes(4, 'big') + height.to_bytes(4, 'big') + bytes(1000))
             (game / WORLD_SOURCE).write_bytes(b'source')
             (game / DEMO_SOURCE).write_bytes(b'demo source')
+            (game / FIXTURE_SOURCE).write_bytes(b'fixture source')
             inputs = SimpleNamespace(profiles={'none': {'backends': ['opengl'], 'dependencies': []}},
                                      identity={'candidate_sha256': digest(candidate), 'driver_sha256': digest(driver)})
             receipt = {'identity': case_identity(inputs, 'opengl', 'none', {}), 'exit_codes': [0, 0],
@@ -111,6 +114,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual([1, 1], observations['readback_dimensions']['cbbg-readback-2.png'])
             self.assertEqual(200, observations['world_screenshot']['different_from_double'])
             self.assertEqual(100, observations['demo_screenshot']['different_from_double'])
+            self.assertEqual(60, observations['gradient_fixture']['different_from_double'])
             self.assertEqual({'viewport': [1024, 576], 'fullscreen': True, 'presentations': 24,
                               'previous_textures_closed': True}, observations['window']['fullscreen'])
             self.assertEqual({'disconnected': True, 'format': 'RGBA16_FLOAT', 'presentations': 28},
@@ -121,6 +125,9 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log.write_text(original_log.replace(DEMO_SCREENSHOT + WORLD_SCREENSHOT,
                                                 WORLD_SCREENSHOT + DEMO_SCREENSHOT))
             with self.assertRaisesRegex(ValueError, 'Missing same-frame NeoForge demo screenshot'):
+                observe(game, 'opengl', False)
+            log.write_text(original_log.replace(FIXTURE_SCREENSHOT, ''))
+            with self.assertRaisesRegex(ValueError, 'Missing same-frame NeoForge fixture screenshot'):
                 observe(game, 'opengl', False)
             log.write_text(original_log.replace(NOTIFIED + GENERATED + MUTED, NOTIFIED + MUTED))
             with self.assertRaisesRegex(ValueError, 'missing NeoForge regeneration before muted'):

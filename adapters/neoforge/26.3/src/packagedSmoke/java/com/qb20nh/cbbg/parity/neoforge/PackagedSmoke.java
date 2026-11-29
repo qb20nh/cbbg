@@ -68,7 +68,7 @@ public final class PackagedSmoke {
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
-            case 13, 15, 16, 17, 19, 20, 21 -> checkFrame(client);
+            case 13, 15, 16, 17, 19, 20, 21, 22 -> checkFrame(client);
             case 18 -> checkNotifications(client);
             default -> {}
         }
@@ -154,7 +154,7 @@ public final class PackagedSmoke {
 
     private void checkFrame(Minecraft client) {
         switch (stage) {
-            case 13 -> waitForWorldScreenshot(client);
+            case 13, 22 -> waitForWorldScreenshot(client);
             case 15 -> captureAfterPresentation(client, true);
             case 16 -> waitForDemoScreenshot(client);
             case 17 -> captureAfterPresentation(client, false);
@@ -198,6 +198,12 @@ public final class PackagedSmoke {
             return;
         }
         pending.join();
+        if (stage == 13) {
+            readback = WorldScreenshot.captureFixture(
+                    client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)));
+            stage = 22;
+            return;
+        }
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();

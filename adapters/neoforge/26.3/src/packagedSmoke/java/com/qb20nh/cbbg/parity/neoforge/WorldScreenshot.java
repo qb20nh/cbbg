@@ -12,6 +12,7 @@ import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.zip.GZIPOutputStream;
@@ -30,9 +31,18 @@ final class WorldScreenshot {
     private WorldScreenshot() {}
 
     static CompletableFuture<@Nullable Void> capture(RenderTarget target, int noiseFrame, boolean demo) {
+        return capture(target, noiseFrame, demo ? Scene.DEMO : Scene.WORLD);
+    }
+
+    static CompletableFuture<@Nullable Void> captureFixture(RenderTarget target, int noiseFrame) {
+        GradientFixture.upload(target);
+        return capture(target, noiseFrame, Scene.FIXTURE);
+    }
+
+    private static CompletableFuture<@Nullable Void> capture(RenderTarget target, int noiseFrame, Scene scene) {
         int width = target.width;
         int height = target.height;
-        String stem = demo ? "cbbg-demo" : "cbbg-world";
+        String stem = "cbbg-" + scene.name().toLowerCase(Locale.ROOT);
         var source = copySource(target, width, height);
         CompletableFuture<int[]> screenshot = new CompletableFuture<>();
         Screenshot.takeScreenshot(target, image -> {
@@ -47,7 +57,10 @@ final class WorldScreenshot {
             }
         });
         return source.<int[], @Nullable Void>thenCombine(screenshot, (bytes, pixels) -> {
-            verify(width, height, noiseFrame, bytes, pixels, stem, demo);
+            if (scene == Scene.FIXTURE) {
+                GradientFixture.verifySource(width, height, bytes);
+            }
+            verify(width, height, noiseFrame, bytes, pixels, stem, scene);
             return null;
         });
     }
@@ -76,10 +89,10 @@ final class WorldScreenshot {
     }
 
     private static void verify(
-            int width, int height, int noiseFrame, byte[] bytes, int[] screenshot, String stem, boolean demo) {
+            int width, int height, int noiseFrame, byte[] bytes, int[] screenshot, String stem, Scene scene) {
         Path tile = Path.of(".cbbg", "stbn_128x128x64_" + noiseFrame + ".png");
         ShortBuffer source = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-        var comparison = new Comparison(width, demo);
+        var comparison = new Comparison(width, scene == Scene.DEMO);
         try (var stream = Files.newInputStream(tile);
              var noise = NativeImage.read(stream);
              var reference = new NativeImage(width, height, false)) {
@@ -113,10 +126,14 @@ final class WorldScreenshot {
                 output.write(bytes);
             }
             LOGGER.info("CBBG_SMOKE_{}_SCREENSHOT_OK frame={} plain={} double={} boundaryAdjustments={}",
-                    demo ? "DEMO" : "WORLD", noiseFrame, comparison.plain, comparison.twice, comparison.adjusted);
+                    scene, noiseFrame, comparison.plain, comparison.twice, comparison.adjusted);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    private enum Scene {
+        DEMO, WORLD, FIXTURE
     }
 
     private static boolean nearRoundingBoundary(float sample, int noiseByte, double strength) {

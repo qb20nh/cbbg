@@ -27,6 +27,8 @@ WORLD_SCREENSHOTS = {'cbbg-world-screenshot.png': VIEWPORT, 'cbbg-world-referenc
 WORLD_SOURCE = 'cbbg-world-source.rgba16.gz'
 DEMO_SCREENSHOTS = {'cbbg-demo-screenshot.png': VIEWPORT, 'cbbg-demo-reference.png': VIEWPORT}
 DEMO_SOURCE = 'cbbg-demo-source.rgba16.gz'
+FIXTURE_SCREENSHOTS = {'cbbg-fixture-screenshot.png': VIEWPORT, 'cbbg-fixture-reference.png': VIEWPORT}
+FIXTURE_SOURCE = 'cbbg-fixture-source.rgba16.gz'
 CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
 RESTART_LOG = 'restart.log'
@@ -117,19 +119,21 @@ def observe(game, backend, shader):
     if log.count(readback) != 1 or not log.index(allocation) < log.index(readback) < reload.start():
         raise ValueError('Missing or out-of-order NeoForge screenshot pixel evidence')
     verify_capture_dimensions(game, READBACKS, minimum_bytes=24)
-    screenshot = observe_world_screenshot(game, log, log.index(readback), reload.start())
+    screenshot = observe_screenshot(game, log, log.index(readback), reload.start(), 'world', WORLD_SCREENSHOTS)
     world_screenshot = log.index('CBBG_SMOKE_WORLD_SCREENSHOT_OK', log.index(readback))
-    demo = observe_world_screenshot(game, log, log.index(readback), world_screenshot, demo=True)
+    demo = observe_screenshot(game, log, log.index(readback), world_screenshot, 'demo', DEMO_SCREENSHOTS)
+    fixture = observe_screenshot(game, log, world_screenshot, reload.start(), 'fixture', FIXTURE_SCREENSHOTS)
+    fixture_end = log.index('CBBG_SMOKE_FIXTURE_SCREENSHOT_OK', world_screenshot)
     if shader:
-        verify_shader(game, log[world_screenshot:reload.start()])
-    window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', world_screenshot) if shader else world_screenshot
+        verify_shader(game, log[fixture_end:reload.start()])
+    window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', fixture_end) if shader else fixture_end
     window = observe_window(log, window_start, reload.start())
     reentry = observe_reentry(log, log.index('CBBG_SMOKE_WINDOW_RESTORED_OK', window_start), reload.start())
     generation = observe_generation(log, reenabled.end())
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
-            'world_reentry': reentry,
+            'world_reentry': reentry, 'gradient_fixture': fixture,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
 
 
@@ -168,8 +172,7 @@ def observe_generation(log, start):
     return {'format': 'RGBA8_UNORM', 'presentations': 0, 'notified': True, 'muted': True}
 
 
-def observe_world_screenshot(game, log, start, end, *, demo=False):
-    kind = 'demo' if demo else 'world'
+def observe_screenshot(game, log, start, end, kind, images):
     markers = re.findall(rf'CBBG_SMOKE_{kind.upper()}_SCREENSHOT_OK frame=(\d+) plain=(\d+) double=(\d+)'
                          r' boundaryAdjustments=(\d+)', log[start:end])
     if len(markers) != 1:
@@ -177,7 +180,7 @@ def observe_world_screenshot(game, log, start, end, *, demo=False):
     frame, plain, double, adjusted = map(int, markers[0])
     if frame >= len(CACHE_FRAMES) or min(plain, double) <= 0:
         raise ValueError(f'NeoForge {kind} screenshot cannot distinguish one dither pass')
-    verify_capture_dimensions(game, DEMO_SCREENSHOTS if demo else WORLD_SCREENSHOTS)
+    verify_capture_dimensions(game, images)
     return {'noise_frame': frame, 'different_from_plain': plain, 'different_from_double': double,
             'boundary_adjustments': adjusted}
 
@@ -243,7 +246,7 @@ def observe_cache(game):
 def evidence_files(shader):
     files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG, COLD_MANIFEST, DAMAGED_FRAME,
              CACHE_MANIFEST, *CACHE_FRAMES, *READBACKS, *WORLD_SCREENSHOTS, WORLD_SOURCE,
-             *DEMO_SCREENSHOTS, DEMO_SOURCE]
+             *DEMO_SCREENSHOTS, DEMO_SOURCE, *FIXTURE_SCREENSHOTS, FIXTURE_SOURCE]
     if shader:
         files.append(IMAGE)
     return files
