@@ -139,7 +139,8 @@ def _verify_saved_evidence(report, game, installed, target, profile, backend, ex
     if legacy:
         if report.get('initialConfigSha256') != evidence[directory + '/' + LEGACY_EVIDENCE[0]]:
             raise EvidenceError('Legacy Fabric initial config differs from saved evidence')
-        results, graphics = legacy_result(game / directory, log, report['exitCode'], report['java'])
+        results, graphics = legacy_result(
+            game / directory, log, report['exitCode'], report['java'], profile=profile)
     elif classic:
         scenario = expected[0]
         _verify_classic_fixtures(report, directory, paths, installed, scenario)

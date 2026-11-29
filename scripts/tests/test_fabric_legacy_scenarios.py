@@ -29,7 +29,7 @@ class LegacyFabricAcceptanceTests(unittest.TestCase):
 
     def result(self, log='', exit_code=0):
         self.report_name.write_text(json.dumps(self.report))
-        return legacy_result(self.directory, log, exit_code, self.java)
+        return legacy_result(self.directory, log, exit_code, self.java, profile='none')
 
     def test_real_legacy_contracts_select_the_ordinary_opengl_driver(self):
         for minecraft in ('1.12.2', '1.7.10'):
@@ -38,13 +38,23 @@ class LegacyFabricAcceptanceTests(unittest.TestCase):
                 target = select_targets(load_catalog(), target_id)[0]
                 contract = read_json(ROOT / 'runtime-locks' / (target_id + '-scenarios.json'))
                 self.assertEqual(required_runs(target, contract), [
-                    dict(suite='ordinary', profile='none', backend='opengl', restart=False,
-                         entrypoints=['legacy-presentation'], startupMode=None)])
+                    dict(suite='ordinary', profile=profile, backend='opengl', restart=False,
+                         entrypoints=['legacy-presentation'], startupMode=None)
+                    for profile in ('none', 'fpsplus')])
 
     def test_accepts_complete_raw_phases(self):
         scenarios, graphics = self.result()
         self.assertEqual(scenarios, ['legacy-presentation'])
         self.assertEqual(graphics, dict(backend='opengl', renderer='Test GPU', javaVersion='1.8.0_514'))
+
+    def test_fpsplus_profile_requires_the_active_math_hook(self):
+        self.report_name.write_text(json.dumps(self.report))
+        loader_log = '\n\t- fpsplus Ver-D-LF\n'
+        with self.assertRaisesRegex(EvidenceError, 'FPSPlusLF was not active'):
+            legacy_result(self.directory, loader_log, 0, self.java, profile='fpsplus')
+        log = loader_log + '[FPSPlus Ver-D] Rewriting cos & sin with LIBGDX in MathHelper'
+        scenarios, _ = legacy_result(self.directory, log, 0, self.java, profile='fpsplus')
+        self.assertEqual(scenarios, ['legacy-presentation'])
 
     def test_rejects_incomplete_or_wrong_pixel_results(self):
         phase = self.report['phases'].pop('RESTORED')

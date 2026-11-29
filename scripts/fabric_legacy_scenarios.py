@@ -6,7 +6,7 @@ LEGACY_CONFIG = {
     'mode': 'DISABLED', 'pixelFormat': 'RGBA16F', 'stbnSize': 16, 'stbnDepth': 8,
     'stbnSeed': 0, 'strength': 4, 'notifyChat': False, 'notifyToast': False,
 }
-LEGACY_OPTIONS = 'enableVsync:false\nmaxFps:120\nrenderDistance:4\n'
+LEGACY_OPTIONS = 'enableVsync:false\nmaxFps:120\nrenderDistance:4\npauseOnLostFocus:false\n'
 LEGACY_EVIDENCE = ('initial-cbbg.json', 'initial-options.txt', 'optimized-presentation.json')
 LEGACY_SCENARIO = 'legacy-presentation'
 RGBA8 = 0x8058
@@ -19,9 +19,11 @@ def legacy_scenarios(metadata):
     return [LEGACY_SCENARIO]
 
 
-def legacy_result(evidence, log, exit_code, java):
+def legacy_result(evidence, log, exit_code, java, *, profile):
     if exit_code != 0 or '########## GL ERROR' in log:
         raise EvidenceError('Legacy Fabric client or OpenGL draw failed')
+    if profile == 'fpsplus' and '[FPSPlus Ver-D] Rewriting cos & sin' not in log:
+        raise EvidenceError('FPSPlusLF was not active in the Legacy Fabric run')
     if (read_json(evidence / LEGACY_EVIDENCE[0]) != LEGACY_CONFIG
             or (evidence / LEGACY_EVIDENCE[1]).read_text() != LEGACY_OPTIONS):
         raise EvidenceError('Legacy Fabric initial workload differs')
