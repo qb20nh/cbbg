@@ -68,17 +68,7 @@ final class ClassicLocalesSmoke {
     }
     String locale = current.getKey();
     if (settings == null) {
-      if (!locale.equals(client.getLanguageManager().getSelected())) {
-        throw new AssertionError("Minecraft did not select " + locale);
-      }
-      for (var entry : current.getValue().entrySet()) {
-        if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
-          throw new AssertionError(
-              "Incorrect active translation: " + locale + "/" + entry.getKey());
-        }
-      }
-      settings = ClassicVulkanSettings.open(client);
-      openedAt = ClassicPackagedSmoke.presentationCount();
+      openLocalizedSettings(client, locale);
       return false;
     }
     if (ClassicPackagedSmoke.presentationCount() <= openedAt) return false;
@@ -92,6 +82,19 @@ final class ClassicLocalesSmoke {
     settings = null;
     next(client);
     return false;
+  }
+
+  private void openLocalizedSettings(Minecraft client, String locale) throws Exception {
+    if (!locale.equals(client.getLanguageManager().getSelected())) {
+      throw new AssertionError("Minecraft did not select " + locale);
+    }
+    for (var entry : current.getValue().entrySet()) {
+      if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
+        throw new AssertionError("Incorrect active translation: " + locale + "/" + entry.getKey());
+      }
+    }
+    settings = ClassicVulkanSettings.open(client);
+    openedAt = ClassicPackagedSmoke.presentationCount();
   }
 
   private void next(Minecraft client) {

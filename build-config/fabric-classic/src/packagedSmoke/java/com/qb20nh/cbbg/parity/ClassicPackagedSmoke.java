@@ -150,7 +150,13 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     } else if (renderScale) {
       renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
       phase = Phase.RENDER_SCALE;
-    } else if (pixels) {
+    } else {
+      startPresentationScenario(client);
+    }
+  }
+
+  private void startPresentationScenario(Minecraft client) throws Exception {
+    if (pixels) {
       phase = Phase.PIXELS;
     } else if (lifecycle) {
       lifecycleSmoke = new ClassicOpenGlLifecycle(client);
