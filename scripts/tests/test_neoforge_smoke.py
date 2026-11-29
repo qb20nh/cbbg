@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from zipfile import ZipFile
 
 from neoforge_smoke import (
     CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
@@ -36,6 +37,14 @@ WINDOW = ''.join(f'CBBG_SMOKE_WINDOW_{stage}_OK size={w}x{h} fullscreen={str(sta
                  ' format=RGBA16_FLOAT presentations=24 closed=true\n' for stage, (w, h) in WINDOW_STAGES.items())
 WORLD_EXIT = 'CBBG_SMOKE_WORLD_EXIT_OK connected=false\n'
 WORLD_REENTRY = 'CBBG_SMOKE_WORLD_REENTRY_OK format=RGBA16_FLOAT presentations=28\n'
+LOCALES = ('CBBG_SMOKE_LOCALE_OK locale=en_us keys=1\n'
+           'CBBG_SMOKE_LOCALE_OK locale=ko_kr keys=1\n'
+           'CBBG_SMOKE_LOCALES_RESTORED_OK locale=en_us\n')
+
+
+def debug(stage):
+    mode = 'ENABLED' if stage == 'SHADER_FAILED' else stage
+    return f'CBBG_SMOKE_DEBUG_{stage}_OK cbbg: mode={mode} backend=OpenGL\n'
 
 
 def write_restart(game):
@@ -79,16 +88,18 @@ class NeoForgeSmokeTests(unittest.TestCase):
             (game / 'mods').mkdir(parents=True)
             candidate = game / 'mods/cbbg.jar'
             driver = game / 'mods/parity-driver.jar'
-            candidate.write_bytes(b'mod')
+            with ZipFile(candidate, 'w') as archive:
+                archive.writestr('assets/cbbg/lang/en_us.json', '{"cbbg.config.title":"CBBG settings"}')
+                archive.writestr('assets/cbbg/lang/ko_kr.json', '{"cbbg.config.title":"CBBG 설정"}')
             driver.write_bytes(b'driver')
             log = game / 'client.log'
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
-                           + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
-                           + ALLOCATION + READBACK + DEMO_SCREENSHOT + WORLD_SCREENSHOT + FIXTURE_SCREENSHOT
-                           + SHADER_FALLBACK + WINDOW
+                           + SETTINGS + LOCALES + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
+                           + debug('ENABLED') + ALLOCATION + READBACK + debug('DEMO') + DEMO_SCREENSHOT
+                           + WORLD_SCREENSHOT + FIXTURE_SCREENSHOT + debug('SHADER_FAILED') + SHADER_FALLBACK + WINDOW
                            + WORLD_EXIT + WORLD_REENTRY
                            + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
-                           + DISABLED + WARM + REENABLED + GENERATED + NOTIFIED + GENERATED + MUTED)
+                           + DISABLED + debug('DISABLED') + WARM + REENABLED + GENERATED + NOTIFIED + GENERATED + MUTED)
             write_restart(game)
             write_cache(game)
             header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
@@ -121,6 +132,8 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual(100, observations['demo_screenshot']['different_from_double'])
             self.assertEqual(60, observations['gradient_fixture']['different_from_double'])
             self.assertEqual(1, observations['shader_failure']['compiler_attempts'])
+            self.assertEqual({'en_us': 1, 'ko_kr': 1}, observations['locales']['translated_keys'])
+            self.assertIn('mode=ENABLED', observations['debug']['SHADER_FAILED'])
             self.assertEqual({'viewport': [1024, 576], 'fullscreen': True, 'presentations': 24,
                               'previous_textures_closed': True}, observations['window']['fullscreen'])
             self.assertEqual({'disconnected': True, 'format': 'RGBA16_FLOAT', 'presentations': 28},
@@ -128,6 +141,12 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual({'format': 'RGBA8_UNORM', 'presentations': 0, 'notified': True, 'muted': True},
                              observations['generation'])
             original_log = log.read_text()
+            log.write_text(original_log.replace('locale=ko_kr keys=1', 'locale=fr_fr keys=1'))
+            with self.assertRaisesRegex(ValueError, 'locale evidence does not cover the packaged languages'):
+                observe(game, 'opengl', False)
+            log.write_text(original_log.replace(debug('SHADER_FAILED'), ''))
+            with self.assertRaisesRegex(ValueError, 'Missing or out-of-order NeoForge debug evidence'):
+                observe(game, 'opengl', False)
             log.write_text(original_log.replace(DEMO_SCREENSHOT + WORLD_SCREENSHOT,
                                                 WORLD_SCREENSHOT + DEMO_SCREENSHOT))
             with self.assertRaisesRegex(ValueError, 'Missing same-frame NeoForge demo screenshot'):

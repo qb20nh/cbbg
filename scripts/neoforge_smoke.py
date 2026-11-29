@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 from candidate_manifest import client_candidate
 from fabric_parity_runtime import java_identity, source_dirty
@@ -132,11 +133,36 @@ def observe(game, backend, shader):
     window = observe_window(log, window_start, reload.start())
     reentry = observe_reentry(log, log.index('CBBG_SMOKE_WINDOW_RESTORED_OK', window_start), reload.start())
     generation = observe_generation(log, reenabled.end())
+    locales = observe_locales(game, log[:world.start()])
+    debug = observe_debug(log, backend)
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
             'world_reentry': reentry, 'gradient_fixture': fixture, 'shader_failure': shader_failure,
+            'locales': locales, 'debug': debug,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_locales(game, log):
+    with ZipFile(game / 'mods/cbbg.jar') as artifact:
+        expected = {Path(name).stem: len(json.loads(artifact.read(name))) for name in artifact.namelist()
+                    if re.fullmatch(r'assets/cbbg/lang/[a-z0-9_]+\.json', name)}
+    observed = re.findall(r'CBBG_SMOKE_LOCALE_OK locale=([a-z0-9_]+) keys=(\d+)', log)
+    restored = 'CBBG_SMOKE_LOCALES_RESTORED_OK locale=en_us'
+    if len(expected) < 2 or [(code, int(keys)) for code, keys in observed] != sorted(expected.items()):
+        raise ValueError('NeoForge locale evidence does not cover the packaged languages')
+    if log.count(restored) != 1 or log.index(restored) < log.rindex('CBBG_SMOKE_LOCALE_OK'):
+        raise ValueError('Missing NeoForge locale restoration evidence')
+    return {'translated_keys': expected, 'restored': 'en_us'}
+
+
+def observe_debug(log, backend):
+    rows = re.findall(r'CBBG_SMOKE_DEBUG_([A-Z_]+)_OK (cbbg: mode=[^\r\n]+)', log)
+    if [stage for stage, _ in rows] != ['ENABLED', 'DEMO', 'SHADER_FAILED', 'DISABLED']:
+        raise ValueError('Missing or out-of-order NeoForge debug evidence')
+    if any(f' backend={BACKENDS[backend].lower()}' not in line.lower() for _, line in rows):
+        raise ValueError('NeoForge debug renderer does not match the installed backend')
+    return dict(rows)
 
 
 def observe_shader_failure(game, log, start, end):
@@ -367,7 +393,8 @@ def run_case(args, inputs):
     config.parent.mkdir()
     config.write_text('{"strength":2.0}\n', encoding='utf-8')
     (game / 'options.txt').write_text(
-        'renderDistance:6\nsimulationDistance:5\nenableVsync:false\nmaxFps:90\nfullscreen:false\n', encoding='utf-8')
+        'renderDistance:6\nsimulationDistance:5\nenableVsync:false\nmaxFps:90\nfullscreen:false\nlang:en_us\n',
+        encoding='utf-8')
     env = {key: value for key, value in os.environ.items()
            if key not in ('DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'LD_PRELOAD')}
     env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir), WAYLAND_DISPLAY=args.wayland_display,

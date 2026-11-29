@@ -51,6 +51,7 @@ public final class PackagedSmoke {
     private @Nullable WindowSmoke windowSmoke;
     private @Nullable ClientLevel previousLevel;
     private @Nullable ShaderFailureSmoke shaderFailure;
+    private @Nullable LocaleSmoke locales;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -61,7 +62,7 @@ public final class PackagedSmoke {
         var client = Minecraft.getInstance();
         switch (stage) {
             case 0 -> openSettings(client);
-            case 1 -> openWorld(client);
+            case 1, 24 -> openWorld(client);
             case 2 -> startMeasuring(client);
             case 3 -> checkPresentations(client);
             case 4 -> checkIrisActive(client);
@@ -81,22 +82,33 @@ public final class PackagedSmoke {
         if (!(client.gui.screen() instanceof TitleScreen title) || client.gui.overlay() != null) {
             return;
         }
+        menu = title;
+        client.gui.setScreen(settingsScreen(title));
+        stage = 1;
+    }
+
+    private Screen settingsScreen(Screen parent) {
         var mods = ModList.get();
         var mod = mods.getModContainerById("cbbg").orElseThrow();
         if (mods.getModContainerById("cbbg_lib").isEmpty()) {
             throw new IllegalStateException("CBBG library is missing from the NeoForge mod list");
         }
         var factory = IConfigScreenFactory.getForMod(mod.getModInfo()).orElseThrow();
-        var settings = factory.createScreen(mod, title);
+        var settings = factory.createScreen(mod, parent);
         if (!configScreen.isInstance(settings)) {
             throw new IllegalStateException("NeoForge factory did not create CBBG settings");
         }
-        menu = title;
-        client.gui.setScreen(settings);
-        stage = 1;
+        return settings;
     }
 
     private void openWorld(Minecraft client) {
+        if (stage == 24) {
+            if (Objects.requireNonNull(locales).advance(client)) {
+                locales = null;
+                enterWorld(client);
+            }
+            return;
+        }
         if (++ticks < 12) {
             return;
         }
@@ -104,6 +116,16 @@ public final class PackagedSmoke {
             throw new IllegalStateException("CBBG settings did not stay open");
         }
         LOGGER.info("CBBG_SMOKE_SETTINGS_OK");
+        if (restarting) {
+            enterWorld(client);
+            return;
+        }
+        DebugSmoke.checkProfiles();
+        locales = new LocaleSmoke(client, () -> settingsScreen(Objects.requireNonNull(menu)));
+        stage = 24;
+    }
+
+    private void enterWorld(Minecraft client) {
         client.gui.setScreen(menu);
         client.createWorldOpenFlows().openWorld(WORLD_SAVE, () -> {});
         stage = 2;
@@ -129,6 +151,7 @@ public final class PackagedSmoke {
             throw new IllegalStateException("Expected an RGBA16_FLOAT main render target");
         }
         LOGGER.info("CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations={}", presentations);
+        DebugSmoke.check(client, "ENABLED", false);
         PackagedTargetAllocation.verify(List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM));
         LOGGER.info("CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM");
         startReadback(1);
@@ -182,6 +205,9 @@ public final class PackagedSmoke {
         }
         if (format(client) != GpuFormat.RGBA16_FLOAT) {
             throw new IllegalStateException("Expected RGBA16_FLOAT after switching screenshot mode");
+        }
+        if (demo) {
+            DebugSmoke.check(client, "DEMO", false);
         }
         readback = WorldScreenshot.capture(
                 client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)), demo);
@@ -336,6 +362,7 @@ public final class PackagedSmoke {
             LOGGER.info("CBBG_SMOKE_RESTART_OK format=RGBA8_UNORM presentations=0");
         } else {
             LOGGER.info("CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0");
+            DebugSmoke.check(client, "DISABLED", false);
         }
         Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set enabled");
         stage = 9;

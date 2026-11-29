@@ -69,6 +69,7 @@ final class ShaderFailureSmoke {
                 || input.isClosed() || main.getColorTexture() != input || !Files.readString(CONFIG).equals(settings)) {
             throw new AssertionError("Shader failure did not preserve input and settings or release dither textures");
         }
+        DebugSmoke.check(client, "ENABLED", true);
     }
 
     boolean advance(Minecraft client, long presentations) {
