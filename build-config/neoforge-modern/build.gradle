@@ -88,9 +88,16 @@ def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'O
 releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
 releaseMappingReader.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java'
 sourceSets.packagedSmoke.java.source(releaseMappingReader)
+def irisSmokeSources = objects.sourceDirectorySet('irisSmokeSources', 'Shared Iris fixture')
+irisSmokeSources.srcDir new File(repositoryRoot, 'renderers/modern/src/gametest/java')
+irisSmokeSources.include 'com/qb20nh/cbbg/gametest/IrisFixture.java', 'com/qb20nh/cbbg/gametest/IrisImagePixels.java'
+sourceSets.packagedSmoke.java.source(irisSmokeSources)
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'
     from(releaseOptimization.mappingFile) { rename { 'cbbg-test.map' } }
+    from(new File(repositoryRoot, 'renderers/modern/src/gametest/resources')) {
+        include 'cbbg-iris-fixture/**'
+    }
 }
 tasks.register('parityDriverJar', Jar) {
     archiveClassifier = 'parity-driver'
