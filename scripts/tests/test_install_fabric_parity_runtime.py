@@ -84,9 +84,10 @@ class FabricProfileTests(unittest.TestCase):
         requests = types.ModuleType('requests')
         requests.get = unittest.mock.Mock(return_value=types.SimpleNamespace(
             json=lambda: {'versions': [{'id': '1.12.2'}]}, raise_for_status=lambda: None))
-        with patch.dict(sys.modules, {'requests': requests}):
-            with self.assertRaisesRegex(ValueError, 'Minecraft 1.7.10 is missing from the Mojang manifest'):
-                installer._mojang_version('1.7.10')
+        profile = {'id': 'fabric-loader-0.18.3-1.7.10', 'inheritsFrom': '1.7.10'}
+        with (patch.dict(sys.modules, {'requests': requests}),
+              self.assertRaisesRegex(ValueError, 'Minecraft 1.7.10 is missing from the Mojang manifest')):
+            installer.install_legacy(Path('unused'), profile, {}, {})
 
     def test_legacy_install_resumes_only_the_same_locked_profile(self):
         target = {'id': '1.7.10-legacy-fabric', 'loader': 'legacy-fabric', 'minecraft': '1.7.10',

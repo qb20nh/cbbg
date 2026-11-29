@@ -44,13 +44,13 @@ def _mojang_version(minecraft):
 
 
 def install_legacy(runtime, profile, lock, callback):
+    identity = profile['id']
+    parent = profile['inheritsFrom']
+    entry = _mojang_version(parent)
     from minecraft_launcher_lib.command import inherit_json
     from minecraft_launcher_lib.install import download_file, install_assets, install_libraries
     from minecraft_launcher_lib.natives import get_natives
 
-    identity = profile['id']
-    parent = profile['inheritsFrom']
-    entry = _mojang_version(parent)
     base_name = f'versions/{parent}/{parent}.json'
     base = runtime / base_name
     download_file(entry['url'], str(base), callback, sha1=entry['sha1'])
