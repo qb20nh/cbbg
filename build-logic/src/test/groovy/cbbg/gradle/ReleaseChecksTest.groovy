@@ -354,6 +354,24 @@ class ReleaseChecksTest {
         }
         contract.append('\n')
         assertThrows(IllegalArgumentException) { ReleaseChecks.verifyNeoForgeRuntime(report, record, root) }
+
+        File libraryContract = new File(root, 'runtime-locks/lib/26.3-neoforge-scenarios.json')
+        libraryContract.parentFile.mkdirs()
+        libraryContract.text = contract.text
+        File libraryRunner = new File(root, 'scripts/neoforge_library_smoke.py')
+        libraryRunner.text = '# standalone library runner identity\n'
+        String libraryContractHash = CandidateFiles.sha256(libraryContract)
+        Map libraryRecord = record + [client_tests: record.client_tests + [contract: [sha256: libraryContractHash]]]
+        Map libraryReport = report + [contract_sha256: libraryContractHash,
+                                      runner_sha256: CandidateFiles.sha256(libraryRunner),
+                                      launcher_sha256: CandidateFiles.sha256(runner)]
+        ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root, 'lib')
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport + [launcher_sha256: 'e' * 64], libraryRecord, root, 'lib')
+        }
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root)
+        }
     }
 
     @Test
