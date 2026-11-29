@@ -64,6 +64,9 @@ public final class PackagedSmoke {
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
             case 13 -> waitForWorldScreenshot(client);
+            case 15 -> captureAfterPresentation(client, true);
+            case 16 -> waitForDemoScreenshot(client);
+            case 17 -> captureAfterPresentation(client, false);
             default -> {}
         }
     }
@@ -143,12 +146,34 @@ public final class PackagedSmoke {
             return;
         }
         LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
-        startWorldScreenshot(client);
+        setScreenshotMode(client, true);
     }
 
-    private void startWorldScreenshot(Minecraft client) {
-        readback = WorldScreenshot.capture(client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)));
-        stage = 13;
+    private void setScreenshotMode(Minecraft client, boolean demo) {
+        String mode = demo ? "demo" : "enabled";
+        Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set " + mode);
+        initialPresentations = presentations();
+        stage = demo ? 15 : 17;
+    }
+
+    private void captureAfterPresentation(Minecraft client, boolean demo) {
+        if (!inWorld(client) || presentations() == initialPresentations) {
+            return;
+        }
+        if (format(client) != GpuFormat.RGBA16_FLOAT) {
+            throw new IllegalStateException("Expected RGBA16_FLOAT after switching screenshot mode");
+        }
+        readback = WorldScreenshot.capture(
+                client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)), demo);
+        stage = demo ? 16 : 13;
+    }
+
+    private void waitForDemoScreenshot(Minecraft client) {
+        var pending = Objects.requireNonNull(readback);
+        if (pending.isDone()) {
+            pending.join();
+            setScreenshotMode(client, false);
+        }
     }
 
     private void waitForWorldScreenshot(Minecraft client) {

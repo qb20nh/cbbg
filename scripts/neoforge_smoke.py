@@ -24,6 +24,8 @@ READBACKS = {'cbbg-readback-1.png': (2, 2), 'cbbg-readback-2.png': (1, 1)}
 VIEWPORT = (1024, 576)
 WORLD_SCREENSHOTS = {'cbbg-world-screenshot.png': VIEWPORT, 'cbbg-world-reference.png': VIEWPORT}
 WORLD_SOURCE = 'cbbg-world-source.rgba16.gz'
+DEMO_SCREENSHOTS = {'cbbg-demo-screenshot.png': VIEWPORT, 'cbbg-demo-reference.png': VIEWPORT}
+DEMO_SOURCE = 'cbbg-demo-source.rgba16.gz'
 CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
 RESTART_LOG = 'restart.log'
@@ -114,24 +116,26 @@ def observe(game, backend, shader):
         raise ValueError('Missing or out-of-order NeoForge screenshot pixel evidence')
     verify_capture_dimensions(game, READBACKS, minimum_bytes=24)
     screenshot = observe_world_screenshot(game, log, log.index(readback), reload.start())
+    world_screenshot = log.index('CBBG_SMOKE_WORLD_SCREENSHOT_OK', log.index(readback))
+    demo = observe_world_screenshot(game, log, log.index(readback), world_screenshot, demo=True)
     if shader:
-        world_screenshot = log.index('CBBG_SMOKE_WORLD_SCREENSHOT_OK', log.index(readback))
         verify_shader(game, log[world_screenshot:reload.start()])
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
-            'world_screenshot': screenshot,
+            'demo_screenshot': demo, 'world_screenshot': screenshot,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
 
 
-def observe_world_screenshot(game, log, start, end):
-    markers = re.findall(r'CBBG_SMOKE_WORLD_SCREENSHOT_OK frame=(\d+) plain=(\d+) double=(\d+)'
+def observe_world_screenshot(game, log, start, end, *, demo=False):
+    kind = 'demo' if demo else 'world'
+    markers = re.findall(rf'CBBG_SMOKE_{kind.upper()}_SCREENSHOT_OK frame=(\d+) plain=(\d+) double=(\d+)'
                          r' boundaryAdjustments=(\d+)', log[start:end])
     if len(markers) != 1:
-        raise ValueError('Missing same-frame NeoForge world screenshot comparison')
+        raise ValueError(f'Missing same-frame NeoForge {kind} screenshot comparison')
     frame, plain, double, adjusted = map(int, markers[0])
     if frame >= len(CACHE_FRAMES) or min(plain, double) <= 0:
-        raise ValueError('NeoForge world screenshot cannot distinguish one dither pass')
-    verify_capture_dimensions(game, WORLD_SCREENSHOTS)
+        raise ValueError(f'NeoForge {kind} screenshot cannot distinguish one dither pass')
+    verify_capture_dimensions(game, DEMO_SCREENSHOTS if demo else WORLD_SCREENSHOTS)
     return {'noise_frame': frame, 'different_from_plain': plain, 'different_from_double': double,
             'boundary_adjustments': adjusted}
 
@@ -197,7 +201,8 @@ def observe_cache(game):
 
 def evidence_files(shader):
     files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG, COLD_MANIFEST, DAMAGED_FRAME,
-             CACHE_MANIFEST, *CACHE_FRAMES, *READBACKS, *WORLD_SCREENSHOTS, WORLD_SOURCE]
+             CACHE_MANIFEST, *CACHE_FRAMES, *READBACKS, *WORLD_SCREENSHOTS, WORLD_SOURCE,
+             *DEMO_SCREENSHOTS, DEMO_SOURCE]
     if shader:
         files.append(IMAGE)
     return files

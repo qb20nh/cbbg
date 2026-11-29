@@ -29,9 +29,10 @@ final class WorldScreenshot {
 
     private WorldScreenshot() {}
 
-    static CompletableFuture<@Nullable Void> capture(RenderTarget target, int noiseFrame) {
+    static CompletableFuture<@Nullable Void> capture(RenderTarget target, int noiseFrame, boolean demo) {
         int width = target.width;
         int height = target.height;
+        String stem = demo ? "cbbg-demo" : "cbbg-world";
         var source = copySource(target, width, height);
         CompletableFuture<int[]> screenshot = new CompletableFuture<>();
         Screenshot.takeScreenshot(target, image -> {
@@ -39,14 +40,14 @@ final class WorldScreenshot {
                 if (image.getWidth() != width || image.getHeight() != height) {
                     throw new AssertionError("World screenshot dimensions changed");
                 }
-                image.writeToFile(Path.of("cbbg-world-screenshot.png"));
+                image.writeToFile(Path.of(stem + "-screenshot.png"));
                 screenshot.complete(image.getPixels());
             } catch (IOException | RuntimeException | AssertionError failure) {
                 screenshot.completeExceptionally(failure);
             }
         });
         return source.<int[], @Nullable Void>thenCombine(screenshot, (bytes, pixels) -> {
-            verify(width, height, noiseFrame, bytes, pixels);
+            verify(width, height, noiseFrame, bytes, pixels, stem, demo);
             return null;
         });
     }
@@ -74,10 +75,11 @@ final class WorldScreenshot {
         return result;
     }
 
-    private static void verify(int width, int height, int noiseFrame, byte[] bytes, int[] screenshot) {
+    private static void verify(
+            int width, int height, int noiseFrame, byte[] bytes, int[] screenshot, String stem, boolean demo) {
         Path tile = Path.of(".cbbg", "stbn_128x128x64_" + noiseFrame + ".png");
         ShortBuffer source = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-        var comparison = new Comparison(width);
+        var comparison = new Comparison(width, demo);
         try (var stream = Files.newInputStream(tile);
              var noise = NativeImage.read(stream);
              var reference = new NativeImage(width, height, false)) {
@@ -106,42 +108,44 @@ final class WorldScreenshot {
             if (comparison.plain == 0 || comparison.twice == 0) {
                 throw new AssertionError("World fixture cannot distinguish one dither pass");
             }
-            reference.writeToFile(Path.of("cbbg-world-reference.png"));
-            try (var output = new GZIPOutputStream(Files.newOutputStream(Path.of("cbbg-world-source.rgba16.gz")))) {
+            reference.writeToFile(Path.of(stem + "-reference.png"));
+            try (var output = new GZIPOutputStream(Files.newOutputStream(Path.of(stem + "-source.rgba16.gz")))) {
                 output.write(bytes);
             }
-            LOGGER.info("CBBG_SMOKE_WORLD_SCREENSHOT_OK frame={} plain={} double={} boundaryAdjustments={}",
-                    noiseFrame, comparison.plain, comparison.twice, comparison.adjusted);
+            LOGGER.info("CBBG_SMOKE_{}_SCREENSHOT_OK frame={} plain={} double={} boundaryAdjustments={}",
+                    demo ? "DEMO" : "WORLD", noiseFrame, comparison.plain, comparison.twice, comparison.adjusted);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
     }
 
-    private static boolean nearRoundingBoundary(float sample, int noiseByte) {
-        double shifted = Math.clamp(sample, 0, 1) * 255.0 + (noiseByte / 255.0 - 0.5) * STRENGTH + 0.5;
+    private static boolean nearRoundingBoundary(float sample, int noiseByte, double strength) {
+        double shifted = Math.clamp(sample, 0, 1) * 255.0 + (noiseByte / 255.0 - 0.5) * strength + 0.5;
         return Math.abs(shifted - Math.rint(shifted)) <= 0.0001;
     }
 
     private static final class Comparison {
         private final int width;
+        private final boolean demo;
         private int plain;
         private int twice;
         private int adjusted;
 
-        Comparison(int width) {
+        Comparison(int width, boolean demo) {
             this.width = width;
+            this.demo = demo;
         }
 
         int channel(float sample, int noiseByte, int actual, int x, int y, int channel) {
-            int once = DitherReference.channel(sample, noiseByte, STRENGTH, x, width, false);
-            boolean boundary = nearRoundingBoundary(sample, noiseByte);
+            int once = DitherReference.channel(sample, noiseByte, STRENGTH, x, width, demo);
+            boolean boundary = nearRoundingBoundary(sample, noiseByte, demo && x < width / 2 ? 0 : STRENGTH);
             if (!Float.isFinite(sample) || Math.abs(actual - once) > (boundary ? 1 : 0)) {
                 throw new AssertionError("World screenshot differs at " + x + "," + y
                         + " channel " + channel + ": expected " + once + ", got " + actual);
             }
             if (boundary) {
                 if (actual != once) adjusted++;
-            } else {
+            } else if (!demo || x > width / 2) {
                 if (once != DitherReference.channel(sample, noiseByte, 0, x, width, false)) plain++;
                 if (once != DitherReference.channel(once / 255.0, noiseByte, STRENGTH, x, width, false)) twice++;
             }
