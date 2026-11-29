@@ -75,8 +75,28 @@ sourceSets {
     }
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
+    packagedSmoke {
+        java.srcDir new File(repositoryRoot, adapter + '/packagedSmoke/java')
+        resources.srcDir new File(repositoryRoot, adapter + '/packagedSmoke/resources')
+    }
 }
-dependencies { libraryCompileOnly 'org.jspecify:jspecify:1.0.1' }
+dependencies {
+    libraryCompileOnly 'org.jspecify:jspecify:1.0.1'
+    packagedSmokeCompileOnly 'org.jspecify:jspecify:1.0.1'
+}
+def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'Optimized test driver mappings')
+releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
+releaseMappingReader.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java'
+sourceSets.packagedSmoke.java.source(releaseMappingReader)
+tasks.named('processPackagedSmokeResources') {
+    dependsOn 'optimizeReleaseJar'
+    from(releaseOptimization.mappingFile) { rename { 'cbbg-test.map' } }
+}
+tasks.register('parityDriverJar', Jar) {
+    archiveClassifier = 'parity-driver'
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+    from(sourceSets.packagedSmoke.output)
+}
 
 def metadata = [minecraft: target.minecraft, neoforge: target.dependencies.loader,
                 libraryVersion: libraryModVersion, modVersion: project.version]
@@ -220,6 +240,7 @@ neoForge {
     accessTransformers.from new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg')
     addModdingDependenciesTo sourceSets.library
     addModdingDependenciesTo sourceSets.packagedClient
+    addModdingDependenciesTo sourceSets.packagedSmoke
     runs {
         client {
             client()
@@ -233,7 +254,8 @@ neoForge {
 
 tasks.register('ciCheck') {
     group = 'verification'
-    dependsOn tasks.named('check'), tasks.named('checkPackages'), utilitiesBuild.task(':check')
+    dependsOn tasks.named('check'), tasks.named('checkPackages'), tasks.named('parityDriverJar'),
+            utilitiesBuild.task(':check')
 }
 ext.candidateTargetId = targetId
 apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')

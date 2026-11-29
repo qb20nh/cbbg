@@ -1,0 +1,13 @@
+license = "MIT"
+
+[[mods]]
+modId = "cbbg_neoforge_parity"
+version = "1.0.0"
+displayName = "CBBG NeoForge Runtime Test Driver"
+
+[[dependencies.cbbg_neoforge_parity]]
+modId = "cbbg"
+type = "required"
+versionRange = "[1.5.0,)"
+ordering = "AFTER"
+side = "CLIENT"
