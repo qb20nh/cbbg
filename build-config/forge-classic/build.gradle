@@ -55,6 +55,7 @@ dependencies {
         transitive = false
     }
     add(embeddedUtilities.name, "com.qb20nh:cbbg-utilities:${utilitiesVersion}")
+    implementation files(embeddedUtilities)
     compileOnly "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
     annotationProcessor "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
     // The processor classifier bundles Guava classes that shadow Error Prone's Guava.
@@ -236,3 +237,7 @@ tasks.register('ciCheck') {
     description = 'Check the Forge mod and build the separate installed-client smoke driver.'
     dependsOn tasks.named('check'), tasks.named('reobfPackagedSmokeJar')
 }
+
+ext.candidateTargetId = targetId
+ext.singleCandidateDriver = tasks.named('packagedSmokeJar', Jar)
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
