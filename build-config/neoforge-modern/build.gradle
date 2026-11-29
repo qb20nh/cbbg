@@ -185,7 +185,8 @@ tasks.named('checkPackages') {
         def inventory = new JsonSlurper().parse(
                 layout.buildDirectory.file('source-inventory.json').get().asFile)
         cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile, inventory, repositoryRoot)
-        String nestedPath = 'META-INF/jarjar/' + libraryArchive.name
+        cbbg.gradle.PackageChecks.verifyNeoForgeMetadata(artifact.get().asFile, libraryArchive,
+                target, project.version.toString(), libraryModVersion, repositoryRoot)
         new ZipFile(clientJar.get().asFile).withCloseable { raw ->
             new ZipFile(artifact.get().asFile).withCloseable { release ->
                 ['LICENSE', 'META-INF/neoforge.mods.toml', 'META-INF/accesstransformer.cfg',
@@ -194,24 +195,6 @@ tasks.named('checkPackages') {
                     if (entry == null || !Arrays.equals(raw.getInputStream(raw.getEntry(name)).bytes,
                                                        release.getInputStream(entry).bytes)) {
                         throw new GradleException("NeoForge release metadata changed: ${name}")
-                    }
-                }
-                def descriptor = new JsonSlurper().parse(
-                        release.getInputStream(release.getEntry('META-INF/jarjar/metadata.json')))
-                def nested = release.getEntry(nestedPath)
-                if (descriptor.jars*.path != [nestedPath] || nested == null ||
-                        !Arrays.equals(release.getInputStream(nested).bytes, libraryArchive.bytes)) {
-                    throw new GradleException('NeoForge release library does not match the built library')
-                }
-                def packages = { ZipFile jar ->
-                    jar.entries().collect { it.name }.findAll {
-                        it.endsWith('.class') && it.contains('/')
-                    }.collect { it.substring(0, it.lastIndexOf('/')) }.toSet()
-                }
-                new ZipFile(libraryArchive).withCloseable { library ->
-                    Set overlap = packages(release).intersect(packages(library))
-                    if (!overlap.isEmpty()) {
-                        throw new GradleException("NeoForge mod and library have split packages: ${overlap.sort()}")
                     }
                 }
             }
