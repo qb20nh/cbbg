@@ -75,6 +75,10 @@ sourceSets {
     }
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
+    libraryConsumer {
+        java.srcDir new File(repositoryRoot, adapter + '/libraryConsumer/java')
+        resources.srcDir new File(repositoryRoot, adapter + '/libraryConsumer/resources')
+    }
     packagedSmoke {
         java.srcDir new File(repositoryRoot, adapter + '/packagedSmoke/java')
         resources.srcDir new File(repositoryRoot, adapter + '/packagedSmoke/resources')
@@ -82,6 +86,7 @@ sourceSets {
 }
 dependencies {
     libraryCompileOnly 'org.jspecify:jspecify:1.0.1'
+    libraryConsumerCompileOnly 'org.jspecify:jspecify:1.0.1'
     packagedSmokeCompileOnly 'org.jspecify:jspecify:1.0.1'
 }
 def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'Optimized test driver mappings')
@@ -144,6 +149,16 @@ def libraryJar = tasks.register('libraryJar', Jar) {
     from({ zipTree(utilitiesArchive) }) { exclude 'META-INF/MANIFEST.MF' }
 }
 dependencies { jarJar files(libraryJar) }
+dependencies { libraryConsumerCompileOnly files(libraryJar) }
+tasks.named('processLibraryConsumerResources') {
+    inputs.property('libraryVersion', libraryModVersion)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(libraryVersion: libraryModVersion) }
+}
+tasks.register('libraryConsumerJar', Jar) {
+    archiveClassifier = 'library-consumer'
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+    from sourceSets.libraryConsumer.output
+}
 
 ext.libraryPackageVersion = libraryModVersion
 def libraryIdentity = cbbg.gradle.ReleaseIdentity.parse(
@@ -255,6 +270,7 @@ neoForge {
     }
     accessTransformers.from new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg')
     addModdingDependenciesTo sourceSets.library
+    addModdingDependenciesTo sourceSets.libraryConsumer
     addModdingDependenciesTo sourceSets.packagedClient
     addModdingDependenciesTo sourceSets.packagedSmoke
     runs {
@@ -271,7 +287,7 @@ neoForge {
 tasks.register('ciCheck') {
     group = 'verification'
     dependsOn tasks.named('check'), tasks.named('checkPackages'), tasks.named('parityDriverJar'),
-            utilitiesBuild.task(':check')
+            tasks.named('libraryConsumerJar'), utilitiesBuild.task(':check')
 }
 ext.candidateTargetId = targetId
 apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
