@@ -63,10 +63,7 @@ public final class PackagedSmoke {
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
-            case 13 -> waitForWorldScreenshot(client);
-            case 15 -> captureAfterPresentation(client, true);
-            case 16 -> waitForDemoScreenshot(client);
-            case 17 -> captureAfterPresentation(client, false);
+            case 13, 15, 16, 17 -> checkScreenshot(client);
             default -> {}
         }
     }
@@ -147,6 +144,16 @@ public final class PackagedSmoke {
         }
         LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
         setScreenshotMode(client, true);
+    }
+
+    private void checkScreenshot(Minecraft client) {
+        switch (stage) {
+            case 13 -> waitForWorldScreenshot(client);
+            case 15 -> captureAfterPresentation(client, true);
+            case 16 -> waitForDemoScreenshot(client);
+            case 17 -> captureAfterPresentation(client, false);
+            default -> throw new IllegalStateException("Unexpected screenshot stage " + stage);
+        }
     }
 
     private void setScreenshotMode(Minecraft client, boolean demo) {
