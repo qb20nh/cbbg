@@ -24,6 +24,12 @@ VIEWPORT = (1024, 576)
 CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
 RESTART_LOG = 'restart.log'
+CACHE_PREFIX = '.cbbg/stbn_128x128x64'
+CACHE_MANIFEST = CACHE_PREFIX + '.sha256'
+CACHE_FRAMES = tuple(f'{CACHE_PREFIX}_{index}.png' for index in range(64))
+COLD_MANIFEST = 'before-corruption.sha256'
+DAMAGED_FRAME = 'corrupted-frame.bin'
+CACHE_DAMAGE = b'CBBG smoke fixture: invalid PNG\n'
 
 
 def candidate_inputs(path):
@@ -120,8 +126,44 @@ def observe_restart(game, backend, driver):
     return {'mode': 'DISABLED', 'format': 'RGBA8_UNORM', 'presentations': 0}
 
 
+def validate_noise_cache(game):
+    manifest = (game / CACHE_MANIFEST).read_text(encoding='utf-8')
+    lines = manifest.splitlines()
+    if (len(lines) != 2 + len(CACHE_FRAMES) or lines[0] != '# seed 0'
+            or not lines[1].startswith('# algorithm ')):
+        raise ValueError('Invalid NeoForge noise cache manifest')
+    for name, entry in zip(CACHE_FRAMES, lines[2:]):
+        checksum, separator, frame_name = entry.partition('  ')
+        if not separator or frame_name != Path(name).name:
+            raise ValueError('Unexpected NeoForge noise cache frame')
+        checked_file(game, {'path': name, 'sha256': checksum})
+
+
+def observe_cache(game):
+    initial = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+    restarted = (game / RESTART_LOG).read_text(encoding='utf-8', errors='replace')
+    generated = 'STBN Images generated from math fields.'
+    warm = 'STBN Frames loaded from cache.'
+    if generated not in initial[:initial.index('CBBG_SMOKE_WORLD_OK')]:
+        raise ValueError('No NeoForge cold cache generation before entering the world')
+    disabled = initial.index('CBBG_SMOKE_DISABLED_OK')
+    reenabled = initial.index('CBBG_SMOKE_REENABLED_OK')
+    if warm not in initial[disabled:reenabled] or generated in initial[disabled:reenabled]:
+        raise ValueError('No NeoForge warm cache hit after re-enabling')
+    recovered = presentation_marker(restarted, 'CACHE_RECOVERY')
+    if generated not in restarted[restarted.index('CBBG_SMOKE_RESTART_OK'):recovered.start()]:
+        raise ValueError('No NeoForge cache regeneration after the corrupted-frame restart')
+    validate_noise_cache(game)
+    if (digest(game / COLD_MANIFEST) != digest(game / CACHE_MANIFEST)
+            or (game / DAMAGED_FRAME).read_bytes() != CACHE_DAMAGE):
+        raise ValueError('NeoForge regenerated cache differs from the original noise frames')
+    return {'frames': len(CACHE_FRAMES), 'recovered_presentations': int(recovered[1]),
+            'manifest_sha256': digest(game / CACHE_MANIFEST)}
+
+
 def evidence_files(shader):
-    files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG]
+    files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG, COLD_MANIFEST, DAMAGED_FRAME,
+             CACHE_MANIFEST, *CACHE_FRAMES]
     if shader:
         files.append(IMAGE)
     return files
@@ -152,10 +194,11 @@ def verify_case(inputs, results, backend, profile):
         checked_file(game, {'path': name, 'sha256': row['files'][name]})
     observations = observe(game, backend, shader)
     restart = observe_restart(game, backend, observations['graphics_driver'])
-    if row['observations'] != observations or row['restart'] != restart:
+    cache = observe_cache(game)
+    if row['observations'] != observations or row['restart'] != restart or row['cache'] != cache:
         raise ValueError('NeoForge runtime evidence changed')
     return {'backend': backend, 'profile': profile, 'receipt_sha256': digest(game / 'result.json'),
-            'observations': observations, 'restart': restart}
+            'observations': observations, 'restart': restart, 'cache': cache}
 
 
 def launch_command(args, inputs, game):
@@ -236,11 +279,16 @@ def run_case(args, inputs):
     if read_json(game / CONFIG).get('mode') != 'DISABLED':
         raise ValueError('NeoForge did not save the disabled mode before restart')
     shutil.copyfile(game / CONFIG, game / SAVED_CONFIG)
+    validate_noise_cache(game)
+    shutil.copyfile(game / CACHE_MANIFEST, game / COLD_MANIFEST)
+    (game / DAMAGED_FRAME).write_bytes(CACHE_DAMAGE)
+    shutil.copyfile(game / DAMAGED_FRAME, game / CACHE_FRAMES[-1])
     launch_capacity(game)
     restarted = [command[0], '-Dcbbg.neoforge.smoke.restart=true', *command[1:]]
     second = run_client(game, restarted, env, RESTART_LOG)
     row = {'identity': identity, 'exit_codes': [first, second], 'java': java, 'observations': observations,
            'restart': observe_restart(game, args.backend, observations['graphics_driver']),
+           'cache': observe_cache(game),
            'files': snapshot(game, evidence_files(shader))}
     temporary = game / 'result.tmp'
     temporary.write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8')

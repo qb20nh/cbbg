@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import unittest
 
 from neoforge_smoke import (
-    CONFIG, RESTART_LOG, SAVED_CONFIG, case_dependencies, case_identity, evidence_files,
-    observe, observe_restart, verify_case,
+    CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
+    RESTART_LOG, SAVED_CONFIG, case_dependencies, case_identity, evidence_files,
+    observe, observe_cache, observe_restart, verify_case,
 )
 from parity_evidence import digest
 
@@ -16,6 +17,9 @@ REENABLED = 'CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations=26\n'
 RESTARTED = 'CBBG_SMOKE_RESTART_OK format=RGBA8_UNORM presentations=0\n'
 BUNDLED_LIBRARY = 'cbbg_lib (jar(mods/cbbg.jar > cbbg-lib.jar))\n'
 SETTINGS = 'CBBG_SMOKE_SETTINGS_OK\n'
+GENERATED = 'STBN Images generated from math fields.\n'
+WARM = 'STBN Frames loaded from cache.\n'
+RECOVERED = 'CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations=27\n'
 
 
 def write_restart(game):
@@ -24,7 +28,21 @@ def write_restart(game):
     (game / CONFIG).write_text(config)
     (game / SAVED_CONFIG).write_text(config)
     (game / RESTART_LOG).write_text(
-        BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n' + SETTINGS + RESTARTED)
+        BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
+        + SETTINGS + RESTARTED + GENERATED + RECOVERED)
+
+
+def write_cache(game):
+    (game / '.cbbg').mkdir()
+    rows = ['# seed 0', '# algorithm test']
+    for name in CACHE_FRAMES:
+        frame = game / name
+        frame.write_bytes(name.encode())
+        rows.append(f'{digest(frame)}  {frame.name}')
+    manifest = '\n'.join(rows) + '\n'
+    (game / CACHE_MANIFEST).write_text(manifest)
+    (game / COLD_MANIFEST).write_text(manifest)
+    (game / DAMAGED_FRAME).write_bytes(CACHE_DAMAGE)
 
 
 class NeoForgeSmokeTests(unittest.TestCase):
@@ -39,19 +57,23 @@ class NeoForgeSmokeTests(unittest.TestCase):
             driver.write_bytes(b'driver')
             log = game / 'client.log'
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
-                           + SETTINGS + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
+                           + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
                            'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
-                           + DISABLED + REENABLED)
+                           + DISABLED + WARM + REENABLED)
             write_restart(game)
+            write_cache(game)
             inputs = SimpleNamespace(profiles={'none': {'backends': ['opengl'], 'dependencies': []}},
                                      identity={'candidate_sha256': digest(candidate), 'driver_sha256': digest(driver)})
             receipt = {'identity': case_identity(inputs, 'opengl', 'none', {}), 'exit_codes': [0, 0],
                        'observations': observe(game, 'opengl', False), 'restart': observe_restart(game, 'opengl', 'GPU'),
+                       'cache': observe_cache(game),
                        'files': {name: digest(game / name) for name in evidence_files(False)}}
             (game / 'result.json').write_text(json.dumps(receipt))
             report = verify_case(inputs, results, 'opengl', 'none')
             observations = report['observations']
             self.assertEqual('DISABLED', report['restart']['mode'])
+            self.assertEqual(64, report['cache']['frames'])
+            self.assertEqual(27, report['cache']['recovered_presentations'])
             self.assertEqual(24, observations['presentations'])
             self.assertEqual(25, observations['reload_presentations'])
             self.assertEqual(26, observations['reenabled_presentations'])
@@ -60,6 +82,9 @@ class NeoForgeSmokeTests(unittest.TestCase):
             driver.write_bytes(b'changed driver')
             with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
                 verify_case(inputs, results, 'opengl', 'none')
+            (game / CACHE_FRAMES[-1]).write_bytes(CACHE_DAMAGE)
+            with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
+                observe_cache(game)
 
     def test_rejects_out_of_order_stages_and_insufficient_presentations(self):
         with tempfile.TemporaryDirectory() as temporary:

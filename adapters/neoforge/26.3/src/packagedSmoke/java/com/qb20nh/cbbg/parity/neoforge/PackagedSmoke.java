@@ -173,10 +173,9 @@ public final class PackagedSmoke {
         }
         if (restarting) {
             LOGGER.info("CBBG_SMOKE_RESTART_OK format=RGBA8_UNORM presentations=0");
-            finish(client);
-            return;
+        } else {
+            LOGGER.info("CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0");
         }
-        LOGGER.info("CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0");
         Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set enabled");
         stage = 9;
     }
@@ -192,7 +191,11 @@ public final class PackagedSmoke {
         if (format(client) != GpuFormat.RGBA16_FLOAT) {
             throw new IllegalStateException("Enabling CBBG did not restore RGBA16_FLOAT");
         }
-        LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
+        if (restarting) {
+            LOGGER.info("CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations={}", presentations);
+        } else {
+            LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
+        }
         Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set disabled");
         finish(client);
     }
