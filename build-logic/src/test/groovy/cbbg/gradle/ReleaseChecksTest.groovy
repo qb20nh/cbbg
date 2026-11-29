@@ -134,8 +134,22 @@ class ReleaseChecksTest {
         candidate.records.remove('26.1.1-fabric')
         draftLibrary = true
         assertThrows(Exception) { ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run) }
+        Map first = candidate.records[fixture.target.id]
+        candidate.records['26.1-fabric'] = first + [id: '26.1-fabric',
+                library_sources: first.library_sources + [sha256: '0' * 64]]
+        assertTrue(assertThrows(GradleException) {
+            ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
+        }.message.contains('Changed or invalid candidate file'))
+        assertFalse(new File(fixture.bundle, 'cbbg-lib-1.0.0-provenance.jsonl').exists())
+        assertFalse(first.containsKey('library_provenance'))
+
+        // A corrected draft may carry a different attestation on the next attempt.
+        new File(fixture.bundle, 'provenance.jsonl').text = '{"corrected":true}\n'
+        candidate.records['26.1-fabric'].library_sources = first.library_sources
         Map draftReport = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
         Map bound = candidate.records[fixture.target.id]
+        assertEquals(bound.library_provenance, candidate.records['26.1-fabric'].library_provenance)
+        candidate.records.remove('26.1-fabric')
         assertEquals(CandidateFiles.sha256(new File(fixture.bundle, bound.library_provenance.path)),
                 draftReport[fixture.target.id].provenance_sha256)
         assertEquals(dependency.commit, bound.library_source_commit)

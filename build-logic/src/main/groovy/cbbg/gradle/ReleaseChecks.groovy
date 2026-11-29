@@ -288,6 +288,7 @@ class ReleaseChecks {
             return [:]
         }
         Map reports = [:]
+        Map<File, Map> pendingEvidence = [:]
         candidate.records.each { id, record ->
             if (!record.containsKey(LIBRARY)) {
                 return
@@ -362,14 +363,16 @@ class ReleaseChecks {
                 }
                 if (saveEvidence) {
                     File saved = new File(candidate.file.parentFile, 'cbbg-lib-' + library.version + '-provenance.jsonl')
-                    if (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash) {
+                    Map pending = pendingEvidence[saved]
+                    if ((pending != null && pending.sha256 != provenanceHash) ||
+                            (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash)) {
                         throw new GradleException('Conflicting library provenance file: ' + saved.name)
                     }
-                    if (!saved.exists()) {
-                        Files.copy(bundle.toPath(), saved.toPath())
+                    if (pending == null) {
+                        pending = [bytes: bundle.bytes, sha256: provenanceHash, targets: []]
+                        pendingEvidence[saved] = pending
                     }
-                    record.library_provenance = CandidateFiles.reference(candidate.file.parentFile, saved.name)
-                    record.library_source_commit = commit
+                    pending.targets.add(id)
                 }
                 reports[id] = [release: library.tag, source_commit: commit,
                                artifact: record.library, sources: record.library_sources,
@@ -377,6 +380,33 @@ class ReleaseChecks {
                                provenance_sha256: provenanceHash]
             } finally {
                 removeTree(download)
+            }
+        }
+        // Keep the candidate retryable if any target rejects the library release.
+        Map<File, Map> references = pendingEvidence.collectEntries { File saved, Map pending ->
+            if (!saved.exists()) {
+                def staged = Files.createTempFile(saved.parentFile.toPath(), '.library-provenance-', '.jsonl')
+                try {
+                    Files.write(staged, pending.bytes as byte[])
+                    if (CandidateFiles.sha256(staged.toFile()) != pending.sha256) {
+                        throw new GradleException('Library provenance changed during verification: ' + saved.name)
+                    }
+                    Files.move(staged, saved.toPath())
+                } finally {
+                    Files.deleteIfExists(staged)
+                }
+            }
+            Map reference = CandidateFiles.reference(candidate.file.parentFile, saved.name)
+            if (reference.sha256 != pending.sha256) {
+                throw new GradleException('Conflicting library provenance file: ' + saved.name)
+            }
+            [(saved): reference]
+        }
+        pendingEvidence.each { saved, pending ->
+            pending.targets.each { id ->
+                Map record = candidate.records[id] as Map
+                record.library_provenance = new LinkedHashMap(references[saved])
+                record.library_source_commit = reports[id].source_commit
             }
         }
         reports
