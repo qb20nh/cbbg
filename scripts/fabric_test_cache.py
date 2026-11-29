@@ -33,6 +33,7 @@ def execution_inputs(inputs, target):
         'sharedRuntime': inputs['sharedRuntime'],
         'gametestApi': inputs['gametestApis'].get(target['id']),
         'seedCache': inputs['seedCaches'].get(target['id']),
+        'legacyDisplay': inputs.get('legacyDisplay') if target.get('loader') == 'legacy-fabric' else None,
     }
 
 
@@ -67,7 +68,8 @@ def reuse_arguments(row, receipt, target, *, current_driver, dependencies, curre
             or not reuse.get('execution_sources')):
         raise EvidenceError('Cached Gradle client runner changed')
     report = read_json(receipt)
-    if (target.get('buildProfile') != 'fabric-classic' and report.get('restartPhase') is None
+    if (target.get('buildProfile') != 'fabric-classic' and target.get('loader') != 'legacy-fabric'
+            and report.get('restartPhase') is None
             and current['initialConfig'] is not None):
         config = checked_file(base, reuse['config'])
         if (read_json(config) != current.get('initialConfig')

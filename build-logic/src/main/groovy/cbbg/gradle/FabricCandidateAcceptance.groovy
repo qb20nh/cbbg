@@ -44,8 +44,21 @@ print(json.dumps({'runs':runs,'dependencies':{p:locked_dependencies(spec,p,lock)
         requireSource(root, candidate, command)
         List<String> targets = options.targets ?: candidate.records.keySet().toList()
         if (!targets || targets.unique(false).size() != targets.size() ||
-                targets.any { !candidate.records.containsKey(it) || candidate.specifications[it].loader != 'fabric' }) {
-            throw new GradleException('Acceptance requires distinct Fabric targets present in the candidate')
+                targets.any { !candidate.records.containsKey(it) ||
+                    !(candidate.specifications[it].loader in ['fabric', 'legacy-fabric']) }) {
+            throw new GradleException('Acceptance requires distinct Fabric or Legacy Fabric targets present in the candidate')
+        }
+        List<String> legacyTargets = targets.findAll { candidate.specifications[it].loader == 'legacy-fabric' }
+        if (options.xDisplay != null && !legacyTargets.isEmpty() && !(options.displayDirectory as File)?.isDirectory()) {
+            throw new GradleException('An existing X display requires a valid XDG_RUNTIME_DIR')
+        }
+        if (options.weston == null && (options.xDisplay == null || legacyTargets.size() != targets.size())) {
+            throw new GradleException('Fresh candidate acceptance displays require Weston')
+        }
+        legacyTargets.each { id ->
+            if (!(options.runtimes?.get(id) as File)?.isDirectory()) {
+                throw new GradleException("Provide -PacceptanceRuntime.${id}=<installed Legacy Fabric runtime>")
+            }
         }
         targets.collect { candidate.specifications[it].java }.toSet().each { version ->
             if (!(options['java' + version] as File)?.isFile()) {
@@ -60,7 +73,10 @@ print(json.dumps({'runs':runs,'dependencies':{p:locked_dependencies(spec,p,lock)
                       executables: [:], seedCaches: [:], gametestApis: [:],
                       runtimes: (options.runtimes ?: [:]).collectEntries { id, path -> [(id): (path as File).canonicalPath] },
                       sharedRuntime: options.sharedRuntime == null ? null : (options.sharedRuntime as File).canonicalPath]
-        ['python', 'java17', 'java21', 'java25', 'weston', 'eglVendor'].each { name ->
+        if (options.xDisplay != null && !legacyTargets.isEmpty()) {
+            inputs.legacyDisplay = [x11: options.xDisplay, directory: (options.displayDirectory as File).canonicalPath]
+        }
+        ['python', 'java8', 'java17', 'java21', 'java25', 'weston', 'eglVendor'].each { name ->
             File file = options[name] as File
             if (file != null) { inputs.executables[name] = [path: file.absolutePath,
                     resolvedPath: file.canonicalPath, sha256: CandidateFiles.sha256(file)] }
@@ -78,7 +94,7 @@ print(json.dumps({'runs':runs,'dependencies':{p:locked_dependencies(spec,p,lock)
         inputs.scripts = inventory(new File(root, 'scripts'))
         inputs.executionSources = executionSources(root)
         inputs.initialConfig = candidate.identity.product != 'lib' &&
-                targets.any { candidate.specifications[it].buildProfile != 'fabric-classic' } ? INITIAL_CONFIG : null
+                targets.any { usesGameTest(candidate.specifications[it] as Map) } ? INITIAL_CONFIG : null
         inputs.executionEnvironment = ['VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'VK_ADD_DRIVER_FILES',
                 'VK_LOADER_DRIVERS_SELECT', 'VK_LOADER_DRIVERS_DISABLE',
                 'VK_LAYER_PATH', 'VK_ADD_LAYER_PATH', 'VK_INSTANCE_LAYERS', 'VK_LOADER_LAYERS_ENABLE',
@@ -145,23 +161,25 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
             }
             File runtime = options.runtimes?.get(id) as File ?: new File(output, 'runtimes/' + id)
             String profile = 'fabric-loader-' + target.dependencies.loader + '-' + target.minecraft
-            FabricRuntimeInstallation.ensure(runtime, id, profile) { boolean resume ->
-                List install = [options.python, new File(root, 'scripts/install_fabric_parity_runtime.py'),
-                                TARGET_OPTION, id, '--runtime', runtime]
-                if (resume) {
-                    install.add('--resume')
+            if (target.loader != 'legacy-fabric') {
+                FabricRuntimeInstallation.ensure(runtime, id, profile) { boolean resume ->
+                    List install = [options.python, new File(root, 'scripts/install_fabric_parity_runtime.py'),
+                                    TARGET_OPTION, id, '--runtime', runtime]
+                    if (resume) {
+                        install.add('--resume')
+                    }
+                    if (options.sharedRuntime != null) {
+                        install.addAll(['--shared-runtime', options.sharedRuntime])
+                    }
+                    command.call(install.collect { it.toString() }, root)
+                    0
                 }
-                if (options.sharedRuntime != null) {
-                    install.addAll(['--shared-runtime', options.sharedRuntime])
-                }
-                command.call(install.collect { it.toString() }, root)
-                0
             }
             command.call([options.python, new File(root, 'scripts/fabric_runtime_lock.py'), '--runtime', runtime,
                           '--profile', profile, '--lock', files.runtime_lock, '--verify'].collect { it.toString() }, root)
-            boolean classic = target.buildProfile == 'fabric-classic'
+            boolean gameTest = usesGameTest(target)
             File gametest = null
-            if (!classic) {
+            if (gameTest) {
                 Map lock = CandidateFiles.read(files.dependency_lock as File) as Map
                 gametest = options.gametestApis?.get(id) as File
                 if (gametest == null) {
@@ -183,7 +201,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
                 }
             }
             File config = null
-            if (!classic && candidate.identity.product != 'lib') {
+            if (gameTest && candidate.identity.product != 'lib') {
                 config = new File(targetOutput, 'initial-cbbg.json')
                 if (!config.exists()) {
                     CandidateFiles.writeNew(config, INITIAL_CONFIG)
@@ -194,7 +212,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
             }
             contexts.add([id: id, record: record, target: target, tests: tests, base: base,
                           files: files, plan: plan, runs: runs, rows: rows, output: targetOutput,
-                          index: index, runtime: runtime, gametest: gametest, config: config, classic: classic,
+                          index: index, runtime: runtime, gametest: gametest, config: config,
                           coldCaches: coldCaches])
         }
         List<Map> pending = contexts.collectMany { Map context ->
@@ -214,12 +232,14 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
             File startupCache = requirement.startupMode in ['warm', 'damaged'] ? context.coldCaches[requirement.backend] :
                     requirement.startupMode == 'seed-mismatch' ? options.seedCaches[context.id] as File : null
             Map target = context.target
+            String xDisplay = target.loader == 'legacy-fabric' ? options.xDisplay as String : null
             if (requirement.externalLibrary == true && !(context.record.library instanceof Map)) {
                 throw new GradleException('External library suite requires a packaged library reference for ' + context.id)
             }
             [root: root, output: context.output, target: target, python: options.python,
              java: options['java' + target.java], weston: options.weston,
-             eglVendor: options.eglVendor, manageDisplay: true, strict: true,
+             eglVendor: options.eglVendor, manageDisplay: xDisplay == null, strict: true,
+             xDisplay: xDisplay, displayDirectory: options.displayDirectory,
              candidate: CandidateFiles.checked(context.base as File, context.record.artifact as Map),
              externalLibrary: requirement.externalLibrary == true ?
                      CandidateFiles.checked(context.base as File, context.record.library as Map) : null,
@@ -228,7 +248,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
              apiVersion: target.dependencies.fabricApi, loaderVersion: target.dependencies.loader,
              optionalMods: dependencies.findAll { name, entry -> name != 'fabricApi' },
              runtime: [directory: context.runtime, lock: context.files.runtime_lock], dependencyLock: context.files.dependency_lock,
-             classicScenario: context.classic ? requirement.entrypoints.first() : null,
+             classicScenario: target.buildProfile == 'fabric-classic' ? requirement.entrypoints.first() : null,
              profile: requirement.profile, backend: requirement.backend, restart: requirement.restart,
              config: context.config, startupMode: requirement.startupMode, startupCache: startupCache]
         }, probe, { Map job, Map result ->
@@ -353,8 +373,19 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
         }
     }
 
+    private static boolean usesGameTest(Map target) {
+        target.buildProfile != 'fabric-classic' && target.loader != 'legacy-fabric'
+    }
+
     private static Map hostInputs(Map options) {
         List<File> files = []
+        File java8 = options.java8 as File
+        if (java8 != null) {
+            File home = java8.canonicalFile.parentFile.parentFile
+            File releaseHome = home.name == 'jre' ? home.parentFile : home
+            files.add(new File(releaseHome, 'release'))
+            files.addAll(['lib/rt.jar', 'lib/amd64/server/libjvm.so'].collect { new File(home, it) })
+        }
         ['java17', 'java21', 'java25'].each { name ->
             File executable = options[name] as File
             if (executable != null) {
@@ -375,14 +406,17 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
                 }
             }
         } }
-        File displayPrefix = (options.weston as File).canonicalFile.parentFile.parentFile
-        File xwayland = new File(displayPrefix, 'bin/Xwayland')
-        if (xwayland.isFile()) {
-            files.add(xwayland)
+        List<File> libraries = options.hostLibraryDirectories == null ? ['/usr/lib', '/usr/lib64'].collect { new File(it) } :
+                new ArrayList<File>(options.hostLibraryDirectories as List<File>)
+        File weston = options.weston as File
+        if (weston != null) {
+            File displayPrefix = weston.canonicalFile.parentFile.parentFile
+            File xwayland = new File(displayPrefix, 'bin/Xwayland')
+            if (xwayland.isFile()) {
+                files.add(xwayland)
+            }
+            libraries.addAll(['lib', 'lib64'].collect { new File(displayPrefix, it) })
         }
-        List<File> libraries = (options.hostLibraryDirectories == null ? ['/usr/lib', '/usr/lib64'].collect { new File(it) } :
-                options.hostLibraryDirectories as List<File>) +
-                ['lib', 'lib64'].collect { new File(displayPrefix, it) }
         libraries.findAll { it.isDirectory() }.unique().each { directory ->
             List<File> directories = [directory] + directory.listFiles().findAll {
                 it.isDirectory() && it.name.endsWith('-linux-gnu')
@@ -503,7 +537,7 @@ print(json.dumps(reuse_arguments(json.loads(sys.argv[1]),Path(sys.argv[2]),json.
                 Map row = old + [receipt: old.receipt + [path: prefix + '/' + old.receipt.path],
                                  reuse: [inputs: CandidateFiles.reference(output, prefix + '/inputs.json'),
                                          execution_sources: sources]]
-                if (candidate.identity.product != 'lib' && target.buildProfile != 'fabric-classic') {
+                if (candidate.identity.product != 'lib' && usesGameTest(target)) {
                     row.reuse.config = CandidateFiles.reference(output, prefix + '/initial-cbbg.json')
                 }
                 if (old.reuse != null) {

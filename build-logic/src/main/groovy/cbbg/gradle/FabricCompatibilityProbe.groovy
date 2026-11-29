@@ -137,7 +137,8 @@ class FabricCompatibilityProbe {
                 initialConfig: spec.config == null ? null : CandidateFiles.sha256(spec.config as File),
                 externalLibrary: spec.externalLibrary == null ? null : CandidateFiles.sha256(spec.externalLibrary as File),
                 display: spec.manageDisplay ? [managed: true, protocol: usesX11(spec.target as Map) ? 'x11' : 'wayland'] :
-                        [directory: (spec.displayDirectory as File).canonicalPath, wayland: spec.display],
+                        [directory: (spec.displayDirectory as File).canonicalPath] +
+                                (spec.xDisplay == null ? [wayland: spec.display] : [x11: spec.xDisplay]),
                 minimumOverrides: !spec.strict,
                 loader: spec.loaderVersion, fabricApi: spec.apiVersion,
                 apiSha256: CandidateFiles.sha256(api), gametest: gametestSha,
@@ -170,6 +171,10 @@ class FabricCompatibilityProbe {
                 throw new GradleException('Classic acceptance requires its packaged scenario and a locked X11 launch')
             }
             command.addAll(['--classic-scenario', spec.classicScenario])
+        } else if (spec.target.loader == 'legacy-fabric') {
+            if (!x11 || !display || !spec.strict || spec.gametest != null) {
+                throw new GradleException('Legacy Fabric acceptance requires its packaged driver and a locked X11 launch')
+            }
         } else {
             command.addAll(['--gametest-api', spec.gametest,
                     '--loader-version', spec.loaderVersion, '--fabric-api-version', spec.apiVersion,
@@ -210,8 +215,8 @@ class FabricCompatibilityProbe {
                 Files.createTempDirectory(new File('/tmp').toPath(), 'cbbg-display-').toFile() :
                 spec.displayDirectory as File
         String display = spec.manageDisplay ? 'cbbg-test' : spec.display as String
-        boolean x11 = spec.manageDisplay && usesX11(spec.target as Map)
-        String xDisplay = null
+        String xDisplay = spec.manageDisplay ? null : spec.xDisplay as String
+        boolean x11 = spec.manageDisplay ? usesX11(spec.target as Map) : xDisplay != null
         Process compositor = null
         try {
             if (spec.manageDisplay) {
