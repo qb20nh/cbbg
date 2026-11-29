@@ -85,6 +85,10 @@ def observe(game, backend, shader):
     reload = presentation_marker(log, 'RELOAD')
     if reload.start() <= world.start():
         raise ValueError('NeoForge resource reload must follow the initial world check')
+    disabled = 'CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0'
+    reenabled = presentation_marker(log, 'REENABLED')
+    if log.count(disabled) != 1 or not reload.start() < log.index(disabled) < reenabled.start():
+        raise ValueError('Missing or out-of-order NeoForge disable and re-enable evidence')
     if shader:
         markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
                    'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
@@ -94,7 +98,7 @@ def observe(game, backend, shader):
             raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
     return {'graphics_driver': renderer[0][1], 'presentations': int(world[1]),
-            'reload_presentations': int(reload[1]), 'shader': shader}
+            'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
 
 
 def case_identity(inputs, backend, profile, deps):
@@ -110,7 +114,7 @@ def verify_case(inputs, results, backend, profile):
     expected = case_identity(inputs, backend, profile, deps)
     if row['identity'] != expected or row['exit_code'] != 0:
         raise ValueError('NeoForge result differs from the candidate inputs or did not exit cleanly')
-    if set(p.name for p in (game / 'mods').iterdir()) != expected['mods'].keys():
+    if {p.name for p in (game / 'mods').iterdir()} != expected['mods'].keys():
         raise ValueError('NeoForge installed mod set differs')
     for name, checksum in expected['mods'].items():
         checked_file(game, {'path': 'mods/' + name, 'sha256': checksum})

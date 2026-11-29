@@ -50,6 +50,8 @@ public final class PackagedSmoke {
             case 5 -> checkIrisRecovery(client);
             case 6 -> waitForReload();
             case 7 -> checkReloadedPresentations(client);
+            case 8 -> checkDisabled(client);
+            case 9 -> checkReenabled(client);
             default -> {}
         }
     }
@@ -154,7 +156,37 @@ public final class PackagedSmoke {
             throw new IllegalStateException("Expected an RGBA16_FLOAT main render target after resource reload");
         }
         LOGGER.info("CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations={}", presentations);
+        Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set disabled");
+        initialPresentations = presentations();
+        ticks = 0;
         stage = 8;
+    }
+
+    private void checkDisabled(Minecraft client) {
+        if (!inWorld(client) || ++ticks < 12) {
+            return;
+        }
+        if (format(client) != GpuFormat.RGBA8_UNORM || presentations() != initialPresentations) {
+            throw new IllegalStateException("Disabling CBBG did not restore RGBA8_UNORM and stop dithering");
+        }
+        LOGGER.info("CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0");
+        Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set enabled");
+        stage = 9;
+    }
+
+    private void checkReenabled(Minecraft client) {
+        if (!inWorld(client)) {
+            return;
+        }
+        long presentations = presentations() - initialPresentations;
+        if (presentations < 24) {
+            return;
+        }
+        if (format(client) != GpuFormat.RGBA16_FLOAT) {
+            throw new IllegalStateException("Enabling CBBG did not restore RGBA16_FLOAT");
+        }
+        LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
+        stage = 10;
         client.stop();
     }
 
