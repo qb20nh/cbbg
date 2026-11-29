@@ -43,6 +43,7 @@ public final class PackagedSmoke {
     private @Nullable IrisSmoke iris;
     private @Nullable CompletableFuture<Void> reload;
     private @Nullable CompletableFuture<@Nullable Void> readback;
+    private @Nullable GenerationSmoke generation;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -64,6 +65,7 @@ public final class PackagedSmoke {
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
             case 13, 15, 16, 17 -> checkScreenshot(client);
+            case 18 -> checkNotifications(client);
             default -> {}
         }
     }
@@ -273,11 +275,35 @@ public final class PackagedSmoke {
         }
         if (restarting) {
             LOGGER.info("CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations={}", presentations);
-        } else {
-            LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
+            Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set disabled");
+            finish(client);
+            return;
         }
+        LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
         Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set disabled");
-        finish(client);
+        initialPresentations = presentations();
+        stage = 18;
+    }
+
+    private void checkNotifications(Minecraft client) {
+        if (!inWorld(client)) {
+            return;
+        }
+        if (presentations() != initialPresentations) {
+            throw new IllegalStateException("Regeneration resumed dithering while disabled");
+        }
+        if (format(client) != GpuFormat.RGBA8_UNORM) {
+            if (generation != null) {
+                throw new IllegalStateException("Regeneration changed the disabled framebuffer format");
+            }
+            return;
+        }
+        if (generation == null) {
+            generation = new GenerationSmoke();
+        }
+        if (generation.advance(client)) {
+            finish(client);
+        }
     }
 
     private void finish(Minecraft client) {
@@ -303,9 +329,12 @@ public final class PackagedSmoke {
     }
 
     private static Field controllerField(String declaration) {
+        return releaseField(DITHER_CONTROLLER, declaration);
+    }
+
+    static Field releaseField(String owner, String declaration) {
         try {
-            var field = releaseClass(DITHER_CONTROLLER)
-                    .getDeclaredField(ReleaseMapping.memberName(DITHER_CONTROLLER, declaration));
+            var field = releaseClass(owner).getDeclaredField(ReleaseMapping.memberName(owner, declaration));
             if (!field.trySetAccessible()) {
                 throw new IllegalStateException("Cannot access the optimized CBBG field " + declaration);
             }

@@ -30,6 +30,7 @@ CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
 RESTART_LOG = 'restart.log'
 CACHE_PREFIX = '.cbbg/stbn_128x128x64'
+NOISE_GENERATED = 'STBN Images generated from math fields.'
 CACHE_MANIFEST = CACHE_PREFIX + '.sha256'
 CACHE_FRAMES = tuple(f'{CACHE_PREFIX}_{index}.png' for index in range(64))
 COLD_MANIFEST = 'before-corruption.sha256'
@@ -120,10 +121,23 @@ def observe(game, backend, shader):
     demo = observe_world_screenshot(game, log, log.index(readback), world_screenshot, demo=True)
     if shader:
         verify_shader(game, log[world_screenshot:reload.start()])
+    generation = observe_generation(log, reenabled.end())
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
-            'demo_screenshot': demo, 'world_screenshot': screenshot,
+            'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_generation(log, start):
+    for state in ('NOTIFIED', 'MUTED'):
+        marker = f'CBBG_SMOKE_GENERATION_{state}_OK format=RGBA8_UNORM presentations=0'
+        if log.count(marker) != 1:
+            raise ValueError(f'Missing NeoForge generation {state.lower()} evidence')
+        end = log.index(marker)
+        if end <= start or log[start:end].count(NOISE_GENERATED) != 1:
+            raise ValueError(f'Out-of-order or missing NeoForge regeneration before {state.lower()} evidence')
+        start = end + len(marker)
+    return {'format': 'RGBA8_UNORM', 'presentations': 0, 'notified': True, 'muted': True}
 
 
 def observe_world_screenshot(game, log, start, end, *, demo=False):
@@ -180,16 +194,15 @@ def validate_noise_cache(game):
 def observe_cache(game):
     initial = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
     restarted = (game / RESTART_LOG).read_text(encoding='utf-8', errors='replace')
-    generated = 'STBN Images generated from math fields.'
     warm = 'STBN Frames loaded from cache.'
-    if generated not in initial[:initial.index('CBBG_SMOKE_WORLD_OK')]:
+    if NOISE_GENERATED not in initial[:initial.index('CBBG_SMOKE_WORLD_OK')]:
         raise ValueError('No NeoForge cold cache generation before entering the world')
     disabled = initial.index('CBBG_SMOKE_DISABLED_OK')
     reenabled = initial.index('CBBG_SMOKE_REENABLED_OK')
-    if warm not in initial[disabled:reenabled] or generated in initial[disabled:reenabled]:
+    if warm not in initial[disabled:reenabled] or NOISE_GENERATED in initial[disabled:reenabled]:
         raise ValueError('No NeoForge warm cache hit after re-enabling')
     recovered = presentation_marker(restarted, 'CACHE_RECOVERY')
-    if generated not in restarted[restarted.index('CBBG_SMOKE_RESTART_OK'):recovered.start()]:
+    if NOISE_GENERATED not in restarted[restarted.index('CBBG_SMOKE_RESTART_OK'):recovered.start()]:
         raise ValueError('No NeoForge cache regeneration after the corrupted-frame restart')
     validate_noise_cache(game)
     if (digest(game / COLD_MANIFEST) != digest(game / CACHE_MANIFEST)

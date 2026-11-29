@@ -25,6 +25,8 @@ ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNO
 READBACK = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1\n'
 WORLD_SCREENSHOT = 'CBBG_SMOKE_WORLD_SCREENSHOT_OK frame=9 plain=100 double=200 boundaryAdjustments=0\n'
 DEMO_SCREENSHOT = 'CBBG_SMOKE_DEMO_SCREENSHOT_OK frame=8 plain=50 double=100 boundaryAdjustments=0\n'
+NOTIFIED = 'CBBG_SMOKE_GENERATION_NOTIFIED_OK format=RGBA8_UNORM presentations=0\n'
+MUTED = 'CBBG_SMOKE_GENERATION_MUTED_OK format=RGBA8_UNORM presentations=0\n'
 
 
 def write_restart(game):
@@ -75,7 +77,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
                            + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
                            + ALLOCATION + READBACK + DEMO_SCREENSHOT + WORLD_SCREENSHOT
                            + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
-                           + DISABLED + WARM + REENABLED)
+                           + DISABLED + WARM + REENABLED + GENERATED + NOTIFIED + GENERATED + MUTED)
             write_restart(game)
             write_cache(game)
             header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
@@ -104,10 +106,15 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual([1, 1], observations['readback_dimensions']['cbbg-readback-2.png'])
             self.assertEqual(200, observations['world_screenshot']['different_from_double'])
             self.assertEqual(100, observations['demo_screenshot']['different_from_double'])
+            self.assertEqual({'format': 'RGBA8_UNORM', 'presentations': 0, 'notified': True, 'muted': True},
+                             observations['generation'])
             original_log = log.read_text()
             log.write_text(original_log.replace(DEMO_SCREENSHOT + WORLD_SCREENSHOT,
                                                 WORLD_SCREENSHOT + DEMO_SCREENSHOT))
             with self.assertRaisesRegex(ValueError, 'Missing same-frame NeoForge demo screenshot'):
+                observe(game, 'opengl', False)
+            log.write_text(original_log.replace(NOTIFIED + GENERATED + MUTED, NOTIFIED + MUTED))
+            with self.assertRaisesRegex(ValueError, 'missing NeoForge regeneration before muted'):
                 observe(game, 'opengl', False)
             log.write_text(original_log)
             with self.assertRaisesRegex(ValueError, 'Unsupported'):
