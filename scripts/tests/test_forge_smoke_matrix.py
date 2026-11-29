@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from forge_smoke_matrix import SCENARIO_CONTRACT, audit, candidate_runs, required_runs
+from forge_smoke_matrix import CANDIDATE_SUITES, SCENARIO_CONTRACT, audit, candidate_runs, required_runs, verify_candidate_matrix
+from parity_evidence import digest
 from runtime_catalog import ROOT, load_catalog
 
 
@@ -116,3 +117,33 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
         with (patch('forge_smoke_matrix.SCENARIO_CONTRACT', modified),
               self.assertRaisesRegex(ValueError, 'Incomplete or invalid')):
             candidate_runs(load_catalog())
+
+    def test_candidate_matrix_binds_both_runtime_locks_and_driver(self):
+        candidate = self.bundle / 'candidate.json'
+        candidate.write_text('{}')
+        files = {}
+        for name in ('catalog', 'contract', 'forge', 'early-neoforge', 'driver'):
+            file = self.bundle / name
+            file.write_text(name)
+            files[name] = {'path': name, 'sha256': digest(file)}
+        tests = {
+            'catalog': files['catalog'],
+            'contract': files['contract'],
+            'runtime_locks': {name: files[name] for name in ('forge', 'early-neoforge')},
+            'drivers': {suite: files['driver'] for suite in {'ordinary', *CANDIDATE_SUITES}},
+        }
+        record = {'artifact': {'sha256': 'b' * 64}, 'client_tests': tests}
+        manifest = {'commit': 'a' * 40, 'release': 'v1.5.1'}
+        with (patch('forge_smoke_matrix.client_candidate', return_value=(manifest, record, {'loader': 'forge'})),
+              patch('forge_smoke_matrix.audit', return_value={'candidateMatrixComplete': False}) as replay):
+            report = verify_candidate_matrix(candidate, self.bundle)
+            args = replay.call_args.args[0]
+            self.assertTrue(args.candidate_matrix)
+            self.assertEqual(args.driver_sha256, files['driver']['sha256'])
+            self.assertEqual(args.runtime_locks, {name: self.bundle / name for name in ('forge', 'early-neoforge')})
+            self.assertEqual(report['manifest_sha256'], digest(candidate))
+            self.assertFalse(report['candidateMatrixComplete'])
+            (self.bundle / 'early-neoforge').write_text('different lock')
+            with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
+                verify_candidate_matrix(candidate, self.bundle)
+            self.assertEqual(replay.call_count, 1)

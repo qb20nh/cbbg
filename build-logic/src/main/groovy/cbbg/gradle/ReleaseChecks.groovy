@@ -98,11 +98,12 @@ class ReleaseChecks {
         if (!(results instanceof Map) || results.keySet() != selected.toSet()) {
             throw new IllegalArgumentException('Result indexes must cover exactly the selected targets. Required: ' +
                     selected.join(', ') + '; supplied: ' + results?.keySet()?.join(', ') +
-                    '. Pass one -Presults.<target-id>=<index.json> for each selected runtime, including aliases that share a JAR.')
+                    '. Pass -Presults.<target-id>=<index.json> for each Fabric runtime, including aliases, ' +
+                    'and -Presults.1.20.1-forge=<directory> for Forge.')
         }
         List<File> indexes = selected.collect { id -> new File(results[id].toString()).canonicalFile }
         if (indexes.toSet().size() != indexes.size()) {
-            throw new IllegalArgumentException('Each runtime target needs its own result index. Run packaged acceptance separately for each selected loader and Minecraft version, then pass its index with -Presults.<target-id>=<index.json>.')
+            throw new IllegalArgumentException('Each runtime target needs its own result path. Run packaged acceptance separately for each selected loader and Minecraft version.')
         }
         String hash = CandidateFiles.sha256(candidate.file)
         Map expected = [manifest_sha256: hash, source_commit: candidate.data.commit,
@@ -112,15 +113,22 @@ class ReleaseChecks {
         selected.each { id ->
             Map packageReport = packages[id] as Map
             identity(packageReport, expected, id)
-            String result = run(['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
-                    '--candidate', candidate.file.absolutePath, '--target', id,
-                    '--results', indexes[selected.indexOf(id)].absolutePath], sourceRoot) as String
+            File resultsPath = indexes[selected.indexOf(id)]
+            List<String> command = candidate.specifications[id].loader == 'forge' ?
+                    ['python3', new File(sourceRoot, 'scripts/forge_smoke_matrix.py').absolutePath,
+                     '--candidate', candidate.file.absolutePath, '--bundle', resultsPath.absolutePath] :
+                    ['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
+                     '--candidate', candidate.file.absolutePath, '--target', id, '--results', resultsPath.absolutePath]
+            String result = run(command, sourceRoot) as String
             Object parsed = CandidateFiles.parse(new StringReader(result))
             if (!(parsed instanceof Map)) {
                 throw new IllegalArgumentException('Invalid runtime validation result')
             }
             Map runtime = (Map) parsed
             identity(runtime, expected, id)
+            if (candidate.specifications[id].loader == 'forge' && runtime.candidateMatrixComplete != true) {
+                throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
+            }
             targets[id] = [package: packageReport, runtime: runtime]
         }
         Map attestation = provenance(candidate.file, bundle, repo, run)

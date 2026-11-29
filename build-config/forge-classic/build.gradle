@@ -15,7 +15,8 @@ if (target.id != '1.20.1-forge' || target.buildProfile != 'forge-classic') {
 }
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
-version = cbbg.gradle.CandidateManifest.packageVersion('v' + modProperties.mod_version, target)
+version = cbbg.gradle.CandidateManifest.packageVersion(
+        'v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
 group = modProperties.maven_group
 base.archivesName = modProperties.archives_base_name
 layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
