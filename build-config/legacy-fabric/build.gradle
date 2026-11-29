@@ -321,4 +321,9 @@ tasks.named('processResources') {
         expand(properties)
         if (!target.dependencies.modMenu) filter { line -> line.contains('"modmenu":') ? '' : line }
     }
+    if (target.minecraft == '1.7.10') {
+        filesMatching('cbbg.mixins.json') {
+            filter { line -> line.replace('"ScreenshotMixin"]', '"ScreenshotMixin", "GameMenuScreenMixin"]') }
+        }
+    }
 }
