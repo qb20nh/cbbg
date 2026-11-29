@@ -1,7 +1,7 @@
 package com.qb20nh.cbbg.render.stbn;
 
 import com.qb20nh.cbbg.api.NoiseVolume;
-import com.qb20nh.cbbg.math.NoisePreparation;
+import com.qb20nh.cbbg.noise.NoisePreparation;
 import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;

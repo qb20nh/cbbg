@@ -5,14 +5,12 @@ import static org.lwjgl.vulkan.VK10.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
-import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.*;
 import com.mojang.renderpearl.api.textures.*;
 import com.mojang.renderpearl.backend.vulkan.*;
 import com.mojang.renderpearl.frontend.FrontendCommandEncoder;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import com.mojang.renderpearl.util.TextureViewAndSampler;
-import com.qb20nh.cbbg.mixin.VulkanCommandEncoderAccessor;
 import it.unimi.dsi.fastutil.longs.LongList;
 import java.nio.ByteBuffer;
 import net.minecraft.resources.Identifier;
@@ -121,18 +119,7 @@ public final class VulkanWindowPresentation {
     try (var stack = MemoryStack.stackPush()) {
       var command = encoder.allocateAndBeginTransientCommandBuffer();
       target.begin(device.vkDevice(), command, images, index, format, width, height, stack);
-      var area = new RenderPass.RenderArea(0, 0, width, height);
-      var backend =
-          new VulkanRenderPass(
-              device,
-              encoder,
-              command,
-              ((VulkanCommandEncoderAccessor) encoder).cbbg$checkpoints(),
-              area,
-              width,
-              height,
-              false,
-              () -> "CBBG window dither");
+      var backend = WindowRenderPass.create(device, encoder, command, width, height);
       try {
         var frontend = (FrontendRenderPipeline) pipeline;
         var indices = frontend.uniformIndices();

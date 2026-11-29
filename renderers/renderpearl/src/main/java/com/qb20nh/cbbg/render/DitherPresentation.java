@@ -32,7 +32,8 @@ public final class DitherPresentation {
   }
 
   static boolean hasOverlay() {
-    return Minecraft.getInstance().gui.overlay() != null;
+    var client = Minecraft.getInstance();
+    return client == null || client.gui == null || client.gui.overlay() != null;
   }
 
   static void allocate(int size) {

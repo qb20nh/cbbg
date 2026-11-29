@@ -1,0 +1,7 @@
+license = "MIT"
+
+[[mods]]
+modId = "cbbg_lib"
+version = "${libraryVersion}"
+displayName = "CBBG Lib"
+description = "Noise generation and CPU/GPU dithering utilities."

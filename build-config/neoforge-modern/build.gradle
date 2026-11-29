@@ -1,0 +1,257 @@
+import groovy.json.JsonSlurper
+import java.util.zip.ZipFile
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+    id 'cbbg.packaging'
+    id 'cbbg.quality'
+}
+
+def repositoryRoot = file('../..')
+def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
+def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
+def target = catalog.select(targetId).first()
+if (target.buildProfile != 'neoforge-modern' || target.minecraft != '26.3') {
+    throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
+}
+
+def modProperties = new Properties()
+new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
+def libraryProperties = new Properties()
+new File(repositoryRoot, 'libraries/utilities/gradle.properties').withInputStream {
+    libraryProperties.load(it)
+}
+def libraryVersion = providers.gradleProperty('library_version').getOrElse(libraryProperties.library_version)
+def libraryModVersion = cbbg.gradle.CandidateManifest.packageVersion('lib/v' + libraryVersion, target)
+version = cbbg.gradle.CandidateManifest.packageVersion(
+        'v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
+group = modProperties.maven_group
+base.archivesName = 'cbbg'
+layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
+
+apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
+ext.sharedProjects = [project(':core'), project(':core:rendering')]
+apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
+
+repositories { mavenCentral() }
+configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
+dependencies {
+    compileOnly 'org.jspecify:jspecify:1.0.1'
+    utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
+tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
+
+// RenderPearl and the Minecraft client sources are the same in both loader profiles.
+def fabric = catalog.select("${target.minecraft}-fabric").first()
+def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabric)
+def excludedJava = [
+        'CbbgClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
+        'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
+        'render/HudPlatform', 'render/WindowRenderPass'
+].collect { "com/qb20nh/cbbg/${it}.java".toString() }
+layoutSources.main.java.each { it.excludes += excludedJava }
+layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
+def adapter = "adapters/neoforge/${target.minecraft}/src"
+layoutSources.main.java += [
+        [path: adapter + '/main/java'],
+        // Its public class shares the main mod's render package. Keep that package in one module.
+        [path: 'libraries/fabric/src/renderpearl/java'],
+        [path: 'libraries/fabric/src/renderpearl-single-pass/java']
+]
+layoutSources.main.resources << [path: adapter + '/main/resources']
+cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
+
+sourceSets {
+    library {
+        java.srcDir new File(repositoryRoot, adapter + '/library/java')
+        resources.srcDir new File(repositoryRoot, adapter + '/library/resources')
+    }
+    // A run sees CBBG only as the built JAR copied to its mods folder.
+    packagedClient
+}
+dependencies { libraryCompileOnly 'org.jspecify:jspecify:1.0.1' }
+
+def metadata = [minecraft: target.minecraft, neoforge: target.dependencies.loader,
+                libraryVersion: libraryModVersion, modVersion: project.version]
+tasks.named('processResources') {
+    inputs.properties(metadata)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+}
+tasks.named('processLibraryResources') {
+    inputs.properties(metadata)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+    from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
+    from(new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources'))
+    from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
+        into 'assets/cbbg/shaders/include'
+    }
+}
+
+def utilitiesBuild = gradle.includedBuild('cbbg-utilities')
+def utilitiesOutput = new File(repositoryRoot, 'libraries/utilities/build/libs')
+ext.utilitiesArchive = new File(utilitiesOutput, "cbbg-utilities-${libraryVersion}.jar")
+ext.utilitiesSourcesArchive = new File(utilitiesOutput, "cbbg-utilities-${libraryVersion}-sources.jar")
+def libraryJar = tasks.register('libraryJar', Jar) {
+    archiveBaseName = 'cbbg-lib'
+    archiveVersion = libraryModVersion
+    destinationDirectory = layout.buildDirectory.dir('intermediates/library')
+    manifest { attributes 'Automatic-Module-Name': 'com.qb20nh.cbbg.lib' }
+    from sourceSets.library.output
+    dependsOn utilitiesBuild.task(':optimizedReleaseJar')
+    from({ zipTree(utilitiesArchive) }) { exclude 'META-INF/MANIFEST.MF' }
+}
+dependencies { jarJar files(libraryJar) }
+
+ext.libraryPackageVersion = libraryModVersion
+def libraryIdentity = cbbg.gradle.ReleaseIdentity.parse(
+        providers.gradleProperty('library_release').getOrElse('lib/v' + libraryVersion))
+libraryIdentity.requireProduct('lib')
+libraryIdentity.requireTargets([target])
+if (libraryIdentity.version != libraryVersion) {
+    throw new GradleException("Library release tag must match library_version: ${libraryVersion}")
+}
+ext.libraryRelease = libraryIdentity.tag
+ext.libraryArchive = libraryJar.flatMap { it.archiveFile }.get().asFile
+def librarySourcesJar = tasks.register('librarySourcesJar', Jar) {
+    archiveBaseName = 'cbbg-lib'
+    archiveVersion = libraryModVersion
+    archiveClassifier = 'sources'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/library')
+    from sourceSets.library.allSource
+    dependsOn utilitiesBuild.task(':utilitiesSourcesJar')
+    from({ zipTree(utilitiesSourcesArchive) }) {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/cbbg/**'
+    }
+    dependsOn tasks.named('processLibraryResources')
+    // Keep the original metadata template in the sources archive.
+    from(sourceSets.library.output.resourcesDir) {
+        exclude 'META-INF/neoforge.mods.toml'
+    }
+}
+ext.librarySourcesArchive = librarySourcesJar.flatMap { it.archiveFile }.get().asFile
+tasks.register('prepareBundledLibrary') {
+    dependsOn libraryJar, librarySourcesJar
+}
+tasks.named('releaseSbom') { dependsOn libraryJar }
+
+def rawJar = tasks.named('jar', Jar) {
+    destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
+    from(new File(repositoryRoot, 'LICENSE'))
+}
+releaseOptimization {
+    targetJdk(javaToolchains, target.java as int)
+    inputJar.set(rawJar.flatMap { it.archiveFile })
+    outputJar.set(layout.buildDirectory.file("libs/${base.archivesName.get()}-${project.version}.jar"))
+    mappingFile.set(layout.buildDirectory.file("mapping/${base.archivesName.get()}-${project.version}.map"))
+    rulesFile.set(new File(repositoryRoot, 'build-config/proguard-neoforge.pro'))
+    libraryJars.from(providers.provider {
+        def embedded = sharedProjects.collect { it.layout.buildDirectory.get().asFile.canonicalPath + File.separator }
+        sourceSets.main.compileClasspath.files.findAll { file ->
+            !embedded.any { file.canonicalPath.startsWith(it) }
+        }
+    })
+}
+tasks.named('minifyReleaseJar') {
+    inputs.file(new File(repositoryRoot, 'build-config/proguard-release.pro'))
+}
+tasks.named('optimizeReleaseJar') { dependsOn rawJar }
+
+def backend = providers.gradleProperty('backend').getOrElse('opengl')
+if (!target.backends.contains(backend)) {
+    throw new GradleException("Unsupported backend ${backend} for ${targetId}")
+}
+def runDirectory = layout.buildDirectory.dir("run/${backend}")
+def clientJar = rawJar.flatMap { it.archiveFile }
+tasks.named('checkPackages') {
+    dependsOn tasks.named('optimizeReleaseJar')
+    dependsOn tasks.matching { it.name == 'releaseSourcesJar' }
+    dependsOn 'sourceInventory'
+    artifact.set(releaseOptimization.outputJar)
+    sources.set(layout.file(providers.provider {
+        tasks.named('releaseSourcesJar', Jar).get().archiveFile.get().asFile
+    }))
+    mapping.set(releaseOptimization.mappingFile)
+    sbom.set(releaseSbomFile)
+    coreSources.set(project(':core').layout.projectDirectory.dir('src/main/java'))
+    javaVersion.set(target.java as int)
+    doLast {
+        def inventory = new JsonSlurper().parse(
+                layout.buildDirectory.file('source-inventory.json').get().asFile)
+        cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile, inventory, repositoryRoot)
+        String nestedPath = 'META-INF/jarjar/' + libraryArchive.name
+        new ZipFile(clientJar.get().asFile).withCloseable { raw ->
+            new ZipFile(artifact.get().asFile).withCloseable { release ->
+                ['LICENSE', 'META-INF/neoforge.mods.toml', 'META-INF/accesstransformer.cfg',
+                 'cbbg.renderpearl.mixins.json', 'META-INF/jarjar/metadata.json'].each { name ->
+                    def entry = release.getEntry(name)
+                    if (entry == null || !Arrays.equals(raw.getInputStream(raw.getEntry(name)).bytes,
+                                                       release.getInputStream(entry).bytes)) {
+                        throw new GradleException("NeoForge release metadata changed: ${name}")
+                    }
+                }
+                def descriptor = new JsonSlurper().parse(
+                        release.getInputStream(release.getEntry('META-INF/jarjar/metadata.json')))
+                def nested = release.getEntry(nestedPath)
+                if (descriptor.jars*.path != [nestedPath] || nested == null ||
+                        !Arrays.equals(release.getInputStream(nested).bytes, libraryArchive.bytes)) {
+                    throw new GradleException('NeoForge release library does not match the built library')
+                }
+                def packages = { ZipFile jar ->
+                    jar.entries().collect { it.name }.findAll {
+                        it.endsWith('.class') && it.contains('/')
+                    }.collect { it.substring(0, it.lastIndexOf('/')) }.toSet()
+                }
+                new ZipFile(libraryArchive).withCloseable { library ->
+                    Set overlap = packages(release).intersect(packages(library))
+                    if (!overlap.isEmpty()) {
+                        throw new GradleException("NeoForge mod and library have split packages: ${overlap.sort()}")
+                    }
+                }
+            }
+        }
+    }
+}
+def stagedClientJar = runDirectory.map { it.file('mods/cbbg.jar') }
+def stageClientJar = tasks.register('stagePackagedMod') {
+    inputs.file(clientJar)
+    outputs.file(stagedClientJar)
+    doLast {
+        def destination = stagedClientJar.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(destination.parent)
+        java.nio.file.Files.copy(clientJar.get().asFile.toPath(), destination,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+neoForge {
+    enable {
+        version = target.dependencies.loader
+        disableRecompilation = true
+    }
+    accessTransformers.from new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg')
+    addModdingDependenciesTo sourceSets.library
+    addModdingDependenciesTo sourceSets.packagedClient
+    runs {
+        client {
+            client()
+            sourceSet = sourceSets.packagedClient
+            gameDirectory = runDirectory
+            programArguments.addAll('--graphicsBackend', backend)
+            taskBefore stageClientJar
+        }
+    }
+}
+
+tasks.register('ciCheck') {
+    group = 'verification'
+    dependsOn tasks.named('check'), tasks.named('checkPackages'), utilitiesBuild.task(':check')
+}
+ext.candidateTargetId = targetId
+apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
