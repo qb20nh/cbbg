@@ -155,16 +155,21 @@ tasks.named('minifyReleaseJar') {
 }
 def releaseJar = tasks.named('jarJar', Jar) {
     dependsOn tasks.named('minifyReleaseJar')
-    from({ zipTree(releaseOptimization.optimizedJar.get().asFile) }) { exclude 'META-INF/MANIFEST.MF' }
+    // MixinGradle adds the refmap and registers the shadow mappings for this JAR.
+    from({ zipTree(releaseOptimization.optimizedJar.get().asFile) }) {
+        exclude 'META-INF/MANIFEST.MF', 'cbbg.refmap.json'
+    }
     destinationDirectory = layout.buildDirectory.dir('libs')
     archiveClassifier = ''
     duplicatesStrategy = DuplicatesStrategy.FAIL
     manifest { attributes 'MixinConfigs': 'cbbg.mixins.json' }
 }
-// The optimized input already contains the refmap contributed to the raw JAR.
-tasks.matching { it.name == 'addMixinsToJarJar' }.configureEach { enabled = false }
 reobf { jarJar {} }
 tasks.matching { it.name == 'reobfJar' }.configureEach { enabled = false }
+tasks.matching { it.name == 'configureReobfTaskForReobfJarJar' }.configureEach {
+    // MixinGradle looks for the annotation processor's mapping file during this task.
+    dependsOn tasks.named('compileJava')
+}
 tasks.named('reobfJarJar') {
     doLast { cbbg.gradle.ReproducibleJar.normalize(input.get().asFile) }
 }
