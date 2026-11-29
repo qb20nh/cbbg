@@ -95,12 +95,20 @@ sourceSets {
     optimizedSmoke {
         java.srcDir(new File(repositoryRoot, 'adapters/legacy-fabric/common/src/optimizedSmoke/java'))
         resources.srcDir(new File(repositoryRoot, 'adapters/legacy-fabric/common/src/optimizedSmoke/resources'))
+        if (target.minecraft == '1.7.10') {
+            resources.exclude('fabric.mod.json')
+        }
         compileClasspath += sourceSets.main.compileClasspath
     }
     parity {
         java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/parity/java'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+if (target.minecraft == '1.7.10') {
+    tasks.named('processOptimizedSmokeResources', ProcessResources) {
+        from(new File(repositoryRoot, 'adapters/legacy-fabric/1.7.10/src/optimizedSmoke/resources'))
     }
 }
 tasks.named('compileSmokeJava', JavaCompile) {

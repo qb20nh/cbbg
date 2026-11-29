@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "target": "1.7.10-legacy-fabric",
-  "ordinaryMetadata": "adapters/legacy-fabric/common/src/optimizedSmoke/resources/fabric.mod.json",
+  "ordinaryMetadata": "adapters/legacy-fabric/1.7.10/src/optimizedSmoke/resources/fabric.mod.json",
   "additionalRuns": []
 }

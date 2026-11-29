@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "cbbg_optimized_smoke",
+  "version": "0.0.0",
+  "environment": "client",
+  "mixins": ["cbbg.optimized-smoke.mixins.json"],
+  "depends": {"cbbg": "*"},
+  "custom": {"cbbg:legacy-pause-menu": true}
+}

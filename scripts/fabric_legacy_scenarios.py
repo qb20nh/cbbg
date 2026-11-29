@@ -9,6 +9,8 @@ LEGACY_CONFIG = {
 LEGACY_OPTIONS = 'enableVsync:false\nmaxFps:120\nrenderDistance:4\npauseOnLostFocus:false\n'
 LEGACY_EVIDENCE = ('initial-cbbg.json', 'initial-options.txt', 'optimized-presentation.json')
 LEGACY_SCENARIO = 'legacy-presentation'
+PAUSE_MENU_SCENARIO = 'legacy-pause-menu'
+PAUSE_MENU_METADATA = 'cbbg:' + PAUSE_MENU_SCENARIO
 RGBA8 = 0x8058
 RGBA16F = 0x881A
 
@@ -16,10 +18,14 @@ RGBA16F = 0x881A
 def legacy_scenarios(metadata):
     if metadata.get('id') != 'cbbg_optimized_smoke':
         raise EvidenceError('Unexpected Legacy Fabric test driver')
-    return [LEGACY_SCENARIO]
+    custom = metadata.get('custom', {})
+    if not isinstance(custom, dict) or custom.get(PAUSE_MENU_METADATA, True) is not True:
+        raise EvidenceError('Invalid Legacy Fabric pause-menu scenario declaration')
+    return ([LEGACY_SCENARIO, PAUSE_MENU_SCENARIO] if PAUSE_MENU_METADATA in custom
+            else [LEGACY_SCENARIO])
 
 
-def legacy_result(evidence, log, exit_code, java, *, profile):
+def legacy_result(evidence, log, exit_code, java, *, profile, expected):
     if exit_code != 0 or '########## GL ERROR' in log:
         raise EvidenceError('Legacy Fabric client or OpenGL draw failed')
     if profile == 'fpsplus' and '[FPSPlus Ver-D] Rewriting cos & sin' not in log:
@@ -35,7 +41,9 @@ def legacy_result(evidence, log, exit_code, java, *, profile):
             or f'version "{java_version}"' not in java['versionOutput']):
         raise EvidenceError('Invalid Legacy Fabric renderer or Java 8 report')
     _verify_presentation(report.get('phases'))
-    return [LEGACY_SCENARIO], {'backend': 'opengl', 'renderer': renderer, 'javaVersion': java_version}
+    if PAUSE_MENU_SCENARIO in expected and report.get('pauseMenuOpened') is not True:
+        raise EvidenceError('Missing Legacy Fabric pause-menu settings result')
+    return list(expected), {'backend': 'opengl', 'renderer': renderer, 'javaVersion': java_version}
 
 
 def _verify_presentation(phases):
