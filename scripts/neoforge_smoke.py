@@ -124,11 +124,21 @@ def observe(game, backend, shader):
         verify_shader(game, log[world_screenshot:reload.start()])
     window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', world_screenshot) if shader else world_screenshot
     window = observe_window(log, window_start, reload.start())
+    reentry = observe_reentry(log, log.index('CBBG_SMOKE_WINDOW_RESTORED_OK', window_start), reload.start())
     generation = observe_generation(log, reenabled.end())
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
+            'world_reentry': reentry,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_reentry(log, start, end):
+    exited = 'CBBG_SMOKE_WORLD_EXIT_OK connected=false'
+    reentry = presentation_marker(log, 'WORLD_REENTRY')
+    if log.count(exited) != 1 or not start < log.index(exited) < reentry.start() < end:
+        raise ValueError('Missing or out-of-order NeoForge world re-entry evidence')
+    return {'disconnected': True, 'format': 'RGBA16_FLOAT', 'presentations': int(reentry[1])}
 
 
 def observe_window(log, start, end):

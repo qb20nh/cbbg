@@ -29,6 +29,8 @@ NOTIFIED = 'CBBG_SMOKE_GENERATION_NOTIFIED_OK format=RGBA8_UNORM presentations=0
 MUTED = 'CBBG_SMOKE_GENERATION_MUTED_OK format=RGBA8_UNORM presentations=0\n'
 WINDOW = ''.join(f'CBBG_SMOKE_WINDOW_{stage}_OK size={w}x{h} fullscreen={str(stage == "FULLSCREEN").lower()}'
                  ' format=RGBA16_FLOAT presentations=24 closed=true\n' for stage, (w, h) in WINDOW_STAGES.items())
+WORLD_EXIT = 'CBBG_SMOKE_WORLD_EXIT_OK connected=false\n'
+WORLD_REENTRY = 'CBBG_SMOKE_WORLD_REENTRY_OK format=RGBA16_FLOAT presentations=28\n'
 
 
 def write_restart(game):
@@ -78,6 +80,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log.write_text(BUNDLED_LIBRARY + 'Using graphics backend OpenGL, using drivers: GPU\n'
                            + SETTINGS + GENERATED + 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
                            + ALLOCATION + READBACK + DEMO_SCREENSHOT + WORLD_SCREENSHOT + WINDOW
+                           + WORLD_EXIT + WORLD_REENTRY
                            + 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n'
                            + DISABLED + WARM + REENABLED + GENERATED + NOTIFIED + GENERATED + MUTED)
             write_restart(game)
@@ -110,6 +113,8 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual(100, observations['demo_screenshot']['different_from_double'])
             self.assertEqual({'viewport': [1024, 576], 'fullscreen': True, 'presentations': 24,
                               'previous_textures_closed': True}, observations['window']['fullscreen'])
+            self.assertEqual({'disconnected': True, 'format': 'RGBA16_FLOAT', 'presentations': 28},
+                             observations['world_reentry'])
             self.assertEqual({'format': 'RGBA8_UNORM', 'presentations': 0, 'notified': True, 'muted': True},
                              observations['generation'])
             original_log = log.read_text()
@@ -122,6 +127,9 @@ class NeoForgeSmokeTests(unittest.TestCase):
                 observe(game, 'opengl', False)
             log.write_text(original_log.replace(WINDOW, WINDOW.replace('closed=true', 'closed=false', 1)))
             with self.assertRaisesRegex(ValueError, 'Missing or out-of-order NeoForge resized window evidence'):
+                observe(game, 'opengl', False)
+            log.write_text(original_log.replace(WORLD_EXIT + WORLD_REENTRY, WORLD_REENTRY + WORLD_EXIT))
+            with self.assertRaisesRegex(ValueError, 'Missing or out-of-order NeoForge world re-entry evidence'):
                 observe(game, 'opengl', False)
             log.write_text(original_log)
             with self.assertRaisesRegex(ValueError, 'Unsupported'):

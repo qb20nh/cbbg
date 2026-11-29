@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
@@ -30,6 +31,7 @@ public final class PackagedSmoke {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DITHER_CONTROLLER = "com.qb20nh.cbbg.render.DitherController";
     private static final String CONFIG_SCREEN = "com.qb20nh.cbbg.config.gui.CbbgConfigScreen";
+    private static final String WORLD_SAVE = "CbbgSmoke";
     private final Class<?> configScreen = releaseClass(CONFIG_SCREEN);
     private final Field presentationCounter = controllerField("long presentations");
     private final Field shownFrame = controllerField("int shownFrame");
@@ -45,6 +47,7 @@ public final class PackagedSmoke {
     private @Nullable CompletableFuture<@Nullable Void> readback;
     private @Nullable GenerationSmoke generation;
     private @Nullable WindowSmoke windowSmoke;
+    private @Nullable ClientLevel previousLevel;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -65,7 +68,7 @@ public final class PackagedSmoke {
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
-            case 13, 15, 16, 17, 19 -> checkFrame(client);
+            case 13, 15, 16, 17, 19, 20, 21 -> checkFrame(client);
             case 18 -> checkNotifications(client);
             default -> {}
         }
@@ -99,7 +102,7 @@ public final class PackagedSmoke {
         }
         LOGGER.info("CBBG_SMOKE_SETTINGS_OK");
         client.gui.setScreen(menu);
-        client.createWorldOpenFlows().openWorld("CbbgSmoke", () -> {});
+        client.createWorldOpenFlows().openWorld(WORLD_SAVE, () -> {});
         stage = 2;
     }
 
@@ -156,6 +159,8 @@ public final class PackagedSmoke {
             case 16 -> waitForDemoScreenshot(client);
             case 17 -> captureAfterPresentation(client, false);
             case 19 -> checkWindow(client);
+            case 20 -> waitForWorldExit(client);
+            case 21 -> checkWorldReentry(client);
             default -> throw new IllegalStateException("Unexpected frame check stage " + stage);
         }
     }
@@ -224,8 +229,45 @@ public final class PackagedSmoke {
     private void checkWindow(Minecraft client) {
         if (inWorld(client) && Objects.requireNonNull(windowSmoke).advance(client, presentations())) {
             windowSmoke = null;
-            startReload(client);
+            previousLevel = Objects.requireNonNull(client.level);
+            client.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
+            stage = 20;
         }
+    }
+
+    private void waitForWorldExit(Minecraft client) {
+        if (client.level != null || client.getConnection() != null
+                || !(client.gui.screen() instanceof TitleScreen) || client.gui.overlay() != null) {
+            return;
+        }
+        LOGGER.info("CBBG_SMOKE_WORLD_EXIT_OK connected=false");
+        initialPresentations = -1;
+        client.createWorldOpenFlows().openWorld(WORLD_SAVE, () -> {});
+        stage = 21;
+    }
+
+    @SuppressWarnings("ReferenceEquality") // Re-entry must create a distinct client level instance.
+    private void checkWorldReentry(Minecraft client) {
+        if (!inWorld(client) || client.getConnection() == null) {
+            return;
+        }
+        if (client.level == previousLevel) {
+            throw new AssertionError("Reopening the save reused the disconnected client level");
+        }
+        if (initialPresentations < 0) {
+            initialPresentations = presentations();
+            return;
+        }
+        long draws = presentations() - initialPresentations;
+        if (draws < 24) {
+            return;
+        }
+        if (format(client) != GpuFormat.RGBA16_FLOAT) {
+            throw new AssertionError("Expected an RGBA16_FLOAT target after rejoining the world");
+        }
+        LOGGER.info("CBBG_SMOKE_WORLD_REENTRY_OK format=RGBA16_FLOAT presentations={}", draws);
+        previousLevel = null;
+        startReload(client);
     }
 
     private void startReload(Minecraft client) {
