@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import net.minecraft.client.Minecraft;
@@ -33,7 +34,8 @@ final class ClassicRenderScaleSmoke {
   private int started;
   private long initialPresentations;
 
-  ClassicRenderScaleSmoke(Minecraft client, int ticks) throws Exception {
+  ClassicRenderScaleSmoke(Minecraft client, int ticks)
+      throws CommandSyntaxException, ReflectiveOperationException {
     Class<?> type = Class.forName("dev.zelo.renderscale.RenderScale");
     renderer = type.getMethod("getInstance").invoke(null);
     config = type.getMethod("getConfig").invoke(null);
@@ -47,7 +49,8 @@ final class ClassicRenderScaleSmoke {
     configure(client, ticks);
   }
 
-  boolean tick(Minecraft client, int ticks) throws Exception {
+  boolean tick(Minecraft client, int ticks)
+      throws CommandSyntaxException, IOException, ReflectiveOperationException {
     Profile profile = PROFILES[currentCase % PROFILES.length];
     float scale = SCALES[currentCase / PROFILES.length];
     if (ticks < started + 5) return false;
@@ -130,7 +133,7 @@ final class ClassicRenderScaleSmoke {
     }
   }
 
-  private void checkGrid(Minecraft client, RenderTarget main, int block) throws Exception {
+  private void checkGrid(Minecraft client, RenderTarget main, int block) throws IOException {
     main.bindWrite(true);
     GlStateManager._disableScissorTest();
     GlStateManager._colorMask(true, true, true, true);
