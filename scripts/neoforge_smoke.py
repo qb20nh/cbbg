@@ -22,6 +22,7 @@ BACKENDS = {'opengl': 'OpenGL', 'vulkan': 'Vulkan'}
 IMAGE = 'cbbg-iris-active.png'
 READBACKS = {'cbbg-readback-1.png': (2, 2), 'cbbg-readback-2.png': (1, 1)}
 VIEWPORT = (1024, 576)
+WINDOW_STAGES = {'RESIZED': (854, 480), 'FULLSCREEN': VIEWPORT, 'WINDOWED': (854, 480), 'RESTORED': VIEWPORT}
 WORLD_SCREENSHOTS = {'cbbg-world-screenshot.png': VIEWPORT, 'cbbg-world-reference.png': VIEWPORT}
 WORLD_SOURCE = 'cbbg-world-source.rgba16.gz'
 DEMO_SCREENSHOTS = {'cbbg-demo-screenshot.png': VIEWPORT, 'cbbg-demo-reference.png': VIEWPORT}
@@ -121,11 +122,28 @@ def observe(game, backend, shader):
     demo = observe_world_screenshot(game, log, log.index(readback), world_screenshot, demo=True)
     if shader:
         verify_shader(game, log[world_screenshot:reload.start()])
+    window_start = log.index('CBBG_SMOKE_IRIS_RECOVERY_OK', world_screenshot) if shader else world_screenshot
+    window = observe_window(log, window_start, reload.start())
     generation = observe_generation(log, reenabled.end())
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
-            'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation,
+            'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_window(log, start, end):
+    stages = {}
+    for stage, (width, height) in WINDOW_STAGES.items():
+        fullscreen = stage == 'FULLSCREEN'
+        marker = (f'CBBG_SMOKE_WINDOW_{stage}_OK size={width}x{height} fullscreen={str(fullscreen).lower()}'
+                  r' format=RGBA16_FLOAT presentations=(\d+) closed=true')
+        matches = list(re.finditer(marker, log))
+        if len(matches) != 1 or not start < matches[0].start() < end or int(matches[0][1]) < 24:
+            raise ValueError(f'Missing or out-of-order NeoForge {stage.lower()} window evidence')
+        start = matches[0].end()
+        stages[stage.lower()] = {'viewport': [width, height], 'fullscreen': fullscreen,
+                                  'presentations': int(matches[0][1]), 'previous_textures_closed': True}
+    return stages
 
 
 def observe_generation(log, start):

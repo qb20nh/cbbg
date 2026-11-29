@@ -44,6 +44,7 @@ public final class PackagedSmoke {
     private @Nullable CompletableFuture<Void> reload;
     private @Nullable CompletableFuture<@Nullable Void> readback;
     private @Nullable GenerationSmoke generation;
+    private @Nullable WindowSmoke windowSmoke;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -64,7 +65,7 @@ public final class PackagedSmoke {
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             case 11, 12 -> checkReadback(client);
-            case 13, 15, 16, 17 -> checkScreenshot(client);
+            case 13, 15, 16, 17, 19 -> checkFrame(client);
             case 18 -> checkNotifications(client);
             default -> {}
         }
@@ -148,13 +149,14 @@ public final class PackagedSmoke {
         setScreenshotMode(client, true);
     }
 
-    private void checkScreenshot(Minecraft client) {
+    private void checkFrame(Minecraft client) {
         switch (stage) {
             case 13 -> waitForWorldScreenshot(client);
             case 15 -> captureAfterPresentation(client, true);
             case 16 -> waitForDemoScreenshot(client);
             case 17 -> captureAfterPresentation(client, false);
-            default -> throw new IllegalStateException("Unexpected screenshot stage " + stage);
+            case 19 -> checkWindow(client);
+            default -> throw new IllegalStateException("Unexpected frame check stage " + stage);
         }
     }
 
@@ -197,7 +199,7 @@ public final class PackagedSmoke {
             stage = 4;
             return;
         }
-        startReload(client);
+        startWindowCheck(client);
     }
 
     private void checkIrisActive(Minecraft client) {
@@ -210,6 +212,18 @@ public final class PackagedSmoke {
     private void checkIrisRecovery(Minecraft client) {
         if (inWorld(client) && Objects.requireNonNull(iris).recovered(client, presentations())) {
             LOGGER.info("CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT");
+            startWindowCheck(client);
+        }
+    }
+
+    private void startWindowCheck(Minecraft client) {
+        windowSmoke = new WindowSmoke(client);
+        stage = 19;
+    }
+
+    private void checkWindow(Minecraft client) {
+        if (inWorld(client) && Objects.requireNonNull(windowSmoke).advance(client, presentations())) {
+            windowSmoke = null;
             startReload(client);
         }
     }
