@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -24,6 +25,8 @@ public final class ClassicVulkanSettings {
   private static final boolean CHECK_SETTINGS = Boolean.getBoolean("cbbg.test.vulkanSettings");
   private static boolean startToast = false;
   private static boolean completeToast = false;
+  private static CompletableFuture<Void> generatingToastRendered =
+      CompletableFuture.completedFuture(null);
 
   private enum Phase {
     OPEN,
@@ -87,6 +90,7 @@ public final class ClassicVulkanSettings {
     if (!startToast
         && text.equals(Component.translatable("cbbg.toast.stbn.generating").getString())) {
       startToast = true;
+      generatingToastRendered.complete(null);
       System.out.println("CBBG_CLASSIC_VULKAN_TOAST rendered=generating");
     }
     // ToastComponent reports zero visible time while the toast is sliding onto the screen.
@@ -126,6 +130,7 @@ public final class ClassicVulkanSettings {
         if (Files.exists(manifest)) {
           throw new AssertionError("Confirmed regeneration did not invalidate the warm cache");
         }
+        holdCompletionForGeneratingToast();
         phase = Phase.GENERATING;
       }
       case GENERATING -> {
@@ -145,6 +150,23 @@ public final class ClassicVulkanSettings {
     }
     nextPresent = presents + 12;
     return false;
+  }
+
+  private static void holdCompletionForGeneratingToast() throws ReflectiveOperationException {
+    String owner = "com.qb20nh.cbbg.render.GenerationNotifications";
+    var type = Class.forName(ReleaseMapping.className(owner));
+    var pending =
+        type.getDeclaredField(
+            ReleaseMapping.memberName(owner, "java.util.concurrent.CompletableFuture pending"));
+    if (!pending.trySetAccessible()) {
+      throw new IllegalAccessException("Could not observe the CBBG generation notification");
+    }
+    if (!(pending.get(null) instanceof CompletableFuture<?> notification)) {
+      throw new AssertionError("Confirmed regeneration did not start a CBBG notification");
+    }
+    // Keep the real generation result pending in the UI until the first toast has drawn.
+    generatingToastRendered = new CompletableFuture<>();
+    pending.set(null, CompletableFuture.allOf(notification, generatingToastRendered));
   }
 
   private void checkCancelledGeneration(Minecraft client) throws IOException {

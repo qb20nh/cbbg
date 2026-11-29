@@ -211,7 +211,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
           case PIXELS -> ClassicOpenGlPixels.tick(client, ticks);
           case LIFECYCLE -> lifecycleSmoke.tick(client);
           case LOCALES -> localesSmoke.tick(client);
-          case SHADER_RECOVERY -> shaderSmoke.tick(client, ticks);
+          case SHADER_RECOVERY -> shaderSmoke.tick(client);
           default -> throw new AssertionError("Unexpected scenario phase " + phase);
         };
     if (passed) finish(client);

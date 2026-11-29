@@ -15,6 +15,7 @@ public final class ClassicWindowCapture {
   private record Capture(Path path, int width, int height, boolean iris) {}
 
   private static Capture pending;
+  private static long swaps;
 
   private ClassicWindowCapture() {}
 
@@ -40,7 +41,12 @@ public final class ClassicWindowCapture {
     return pending != null;
   }
 
+  static long swapCount() {
+    return swaps;
+  }
+
   public static void beforeSwap() {
+    swaps++;
     Capture capture = pending;
     if (capture == null) return;
     pending = null;
