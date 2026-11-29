@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
 import java.lang.reflect.Field;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -32,6 +33,7 @@ public final class PackagedSmoke {
     private long initialPresentations;
     private @Nullable Screen menu;
     private @Nullable IrisSmoke iris;
+    private @Nullable CompletableFuture<Void> reload;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -46,6 +48,8 @@ public final class PackagedSmoke {
             case 3 -> checkPresentations(client);
             case 4 -> checkIrisActive(client);
             case 5 -> checkIrisRecovery(client);
+            case 6 -> waitForReload();
+            case 7 -> checkReloadedPresentations(client);
             default -> {}
         }
     }
@@ -107,7 +111,7 @@ public final class PackagedSmoke {
             stage = 4;
             return;
         }
-        finish(client);
+        startReload(client);
     }
 
     private void checkIrisActive(Minecraft client) {
@@ -120,12 +124,37 @@ public final class PackagedSmoke {
     private void checkIrisRecovery(Minecraft client) {
         if (inWorld(client) && Objects.requireNonNull(iris).recovered(client, presentations())) {
             LOGGER.info("CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT");
-            finish(client);
+            startReload(client);
         }
     }
 
-    private void finish(Minecraft client) {
+    private void startReload(Minecraft client) {
+        reload = client.reloadResourcePacks();
         stage = 6;
+    }
+
+    private void waitForReload() {
+        var pending = Objects.requireNonNull(reload);
+        if (pending.isDone()) {
+            pending.join();
+            initialPresentations = presentations();
+            stage = 7;
+        }
+    }
+
+    private void checkReloadedPresentations(Minecraft client) {
+        if (!inWorld(client)) {
+            return;
+        }
+        long presentations = presentations() - initialPresentations;
+        if (presentations < 24) {
+            return;
+        }
+        if (format(client) != GpuFormat.RGBA16_FLOAT) {
+            throw new IllegalStateException("Expected an RGBA16_FLOAT main render target after resource reload");
+        }
+        LOGGER.info("CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations={}", presentations);
+        stage = 8;
         client.stop();
     }
 

@@ -68,21 +68,33 @@ def expected_jars(inputs, dependencies):
     return jars
 
 
+def presentation_marker(log, stage):
+    matches = list(re.finditer(rf'CBBG_SMOKE_{stage}_OK format=RGBA16_FLOAT presentations=(\d+)', log))
+    if len(matches) != 1 or int(matches[0][1]) < 24:
+        raise ValueError(f'Missing NeoForge {stage.lower()} presentation evidence')
+    return matches[0]
+
+
 def observe(game, backend, shader):
     log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
     renderer = re.findall(r'Using graphics backend ([^,]+), using drivers: ([^\r\n]+)', log)
-    presentations = re.findall(r'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=(\d+)', log)
     if (len(renderer) != 1 or renderer[0][0] != BACKENDS[backend]
-            or len(presentations) != 1 or int(presentations[0]) < 24
             or log.count('CBBG_SMOKE_SETTINGS_OK') != 1 or 'cbbg_lib (jar(mods/cbbg.jar > ' not in log):
-        raise ValueError('Missing or mismatched NeoForge settings, renderer, or presentation evidence')
+        raise ValueError('Missing or mismatched NeoForge settings, renderer, or bundled library evidence')
+    world = presentation_marker(log, 'WORLD')
+    reload = presentation_marker(log, 'RELOAD')
+    if reload.start() <= world.start():
+        raise ValueError('NeoForge resource reload must follow the initial world check')
     if shader:
         markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
                    'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
-        if any(log.count(marker) != 1 for marker in markers) or log.index(markers[0]) > log.index(markers[1]):
+        if any(log.count(marker) != 1 for marker in markers):
             raise ValueError('Missing NeoForge shader activation or recovery evidence')
+        if not world.start() < log.index(markers[0]) < log.index(markers[1]) < reload.start():
+            raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
-    return {'graphics_driver': renderer[0][1], 'presentations': int(presentations[0]), 'shader': shader}
+    return {'graphics_driver': renderer[0][1], 'presentations': int(world[1]),
+            'reload_presentations': int(reload[1]), 'shader': shader}
 
 
 def case_identity(inputs, backend, profile, deps):

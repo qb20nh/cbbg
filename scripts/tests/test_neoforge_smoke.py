@@ -22,15 +22,33 @@ class NeoForgeSmokeTests(unittest.TestCase):
             log.write_text('cbbg_lib (jar(mods/cbbg.jar > cbbg-lib.jar))\n'
                            'Using graphics backend OpenGL, using drivers: GPU\n'
                            'CBBG_SMOKE_SETTINGS_OK\n'
-                           'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n')
+                           'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
+                           'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=25\n')
             inputs = SimpleNamespace(profiles={'none': {'backends': ['opengl'], 'dependencies': []}},
                                      identity={'candidate_sha256': digest(candidate), 'driver_sha256': digest(driver)})
             receipt = {'identity': case_identity(inputs, 'opengl', 'none', {}), 'exit_code': 0,
                        'observations': observe(game, 'opengl', False), 'files': {'client.log': digest(log)}}
             (game / 'result.json').write_text(json.dumps(receipt))
             self.assertEqual(24, verify_case(inputs, results, 'opengl', 'none')['observations']['presentations'])
+            self.assertEqual(25, observe(game, 'opengl', False)['reload_presentations'])
             with self.assertRaisesRegex(ValueError, 'Unsupported'):
                 case_dependencies(inputs, 'vulkan', 'none')
             driver.write_bytes(b'changed driver')
             with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
                 verify_case(inputs, results, 'opengl', 'none')
+
+    def test_rejects_reload_marker_before_world_or_without_enough_presentations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            game = Path(temporary)
+            log = game / 'client.log'
+            header = ('cbbg_lib (jar(mods/cbbg.jar > cbbg-lib.jar))\n'
+                      'Using graphics backend Vulkan, using drivers: GPU\n'
+                      'CBBG_SMOKE_SETTINGS_OK\n')
+            world = 'CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations=24\n'
+            reload = 'CBBG_SMOKE_RELOAD_OK format=RGBA16_FLOAT presentations=24\n'
+            log.write_text(header + reload + world)
+            with self.assertRaisesRegex(ValueError, 'must follow'):
+                observe(game, 'vulkan', False)
+            log.write_text(header + world + reload.replace('24', '23'))
+            with self.assertRaisesRegex(ValueError, 'reload presentation evidence'):
+                observe(game, 'vulkan', False)
