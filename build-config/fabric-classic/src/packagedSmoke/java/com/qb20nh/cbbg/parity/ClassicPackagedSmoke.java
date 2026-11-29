@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GL30;
 
 /** Tests the packaged mod through its public behavior and the live OpenGL pipeline. */
 public final class ClassicPackagedSmoke implements ClientModInitializer {
+  static final int TIMEOUT_TICKS = 1200;
   private static final String WORLD = "cbbg-smoke";
 
   private enum Phase {
@@ -92,7 +93,9 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
 
   private void tick(Minecraft client) {
     try {
-      if (++ticks > 1200) throw new AssertionError("Timed out at smoke phase " + phase);
+      if (++ticks > TIMEOUT_TICKS && phase != Phase.LOCALES && phase != Phase.DONE) {
+        throw new AssertionError("Timed out at smoke phase " + phase);
+      }
       switch (phase) {
         case TITLE -> openWorldWhenReady(client);
         case OPENING_WORLD -> startScenarioWhenReady(client);

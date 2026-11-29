@@ -17,6 +17,7 @@ final class ClassicLocalesSmoke {
   private CompletableFuture<Void> reload;
   private Screen settings;
   private long openedAt;
+  private int ticksSinceReload;
 
   ClassicLocalesSmoke(Minecraft client) throws Exception {
     originalLocale = client.getLanguageManager().getSelected();
@@ -50,6 +51,10 @@ final class ClassicLocalesSmoke {
   }
 
   boolean tick(Minecraft client) throws Exception {
+    if (++ticksSinceReload > ClassicPackagedSmoke.TIMEOUT_TICKS) {
+      String locale = current == null ? originalLocale : current.getKey();
+      throw new AssertionError("Timed out checking CBBG locale: " + locale);
+    }
     if (!reload.isDone() || client.getOverlay() != null) return false;
     reload.join();
     if (current == null) {
@@ -90,6 +95,7 @@ final class ClassicLocalesSmoke {
   }
 
   private void next(Minecraft client) {
+    ticksSinceReload = 0;
     current = remaining.hasNext() ? remaining.next() : null;
     String requested = current == null ? originalLocale : current.getKey();
     if (client.getLanguageManager().getSelected().equals(requested)) {
