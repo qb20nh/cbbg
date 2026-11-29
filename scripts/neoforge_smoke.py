@@ -119,8 +119,9 @@ def observe(game, backend, shader):
                    'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
         if any(log.count(marker) != 1 for marker in markers):
             raise ValueError('Missing NeoForge shader activation or recovery evidence')
-        if not world.start() < log.index(markers[0]) < log.index(markers[1]) < reload.start():
-            raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
+        world_screenshot = log.index('CBBG_SMOKE_WORLD_SCREENSHOT_OK', log.index(readback))
+        if not world.start() < log.index(markers[0]) < log.index(markers[1]) < world_screenshot:
+            raise ValueError('NeoForge shader activation and recovery must precede the world screenshot')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},

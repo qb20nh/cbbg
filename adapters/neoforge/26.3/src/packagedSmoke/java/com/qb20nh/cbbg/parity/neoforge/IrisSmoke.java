@@ -67,8 +67,8 @@ final class IrisSmoke {
         var capture = new CompletableFuture<Boolean>();
         Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
             try (image) {
-                IrisFixture.assertFinalShader(image, "The final shader did not reach the screenshot");
                 image.writeToFile(client.gameDirectory.toPath().resolve("cbbg-iris-active.png"));
+                IrisFixture.assertFinalShader(image, "The final shader did not reach the screenshot");
                 capture.complete(true);
             } catch (IOException | RuntimeException | AssertionError failure) {
                 capture.completeExceptionally(failure);

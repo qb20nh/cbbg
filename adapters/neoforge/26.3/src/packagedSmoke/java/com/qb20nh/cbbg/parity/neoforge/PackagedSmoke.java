@@ -59,7 +59,8 @@ public final class PackagedSmoke {
             case 7 -> checkReloadedPresentations(client);
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
-            case 11, 12, 13 -> checkReadback(client);
+            case 11, 12 -> checkReadback(client);
+            case 13 -> waitForWorldScreenshot(client);
             default -> {}
         }
     }
@@ -138,19 +139,27 @@ public final class PackagedSmoke {
             stage = 12;
             return;
         }
-        if (stage == 12) {
-            LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
-            readback = WorldScreenshot.capture(client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)));
-            stage = 13;
-            return;
-        }
+        LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();
             stage = 4;
             return;
         }
-        startReload(client);
+        startWorldScreenshot(client);
+    }
+
+    private void startWorldScreenshot(Minecraft client) {
+        readback = WorldScreenshot.capture(client.gameRenderer.mainRenderTarget(), Math.toIntExact(counter(shownFrame)));
+        stage = 13;
+    }
+
+    private void waitForWorldScreenshot(Minecraft client) {
+        var pending = Objects.requireNonNull(readback);
+        if (pending.isDone()) {
+            pending.join();
+            startReload(client);
+        }
     }
 
     private void checkIrisActive(Minecraft client) {
@@ -163,7 +172,7 @@ public final class PackagedSmoke {
     private void checkIrisRecovery(Minecraft client) {
         if (inWorld(client) && Objects.requireNonNull(iris).recovered(client, presentations())) {
             LOGGER.info("CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT");
-            startReload(client);
+            startWorldScreenshot(client);
         }
     }
 
