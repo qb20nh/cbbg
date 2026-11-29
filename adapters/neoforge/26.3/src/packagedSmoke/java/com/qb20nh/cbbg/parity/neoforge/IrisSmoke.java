@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 final class IrisSmoke {
     private @Nullable CompletableFuture<Boolean> screenshot;
     private long suspendedPresentations;
+    private int readyTicks;
 
     void enable() {
         IrisFixture.installPack();
@@ -26,24 +27,35 @@ final class IrisSmoke {
         var capture = screenshot;
         if (capture == null) {
             if (!usingShaderPack() || PackagedSmoke.format(client) != GpuFormat.RGBA8_UNORM) {
+                readyTicks = 0;
                 return false;
             }
             if (Boolean.TRUE.equals(IrisFixture.iris("isFallback"))) {
                 throw new IllegalStateException("Iris fell back instead of running the fixture shader");
             }
-            suspendedPresentations = presentations;
+            if (readyTicks++ == 0) {
+                suspendedPresentations = presentations;
+            }
+            assertSuspended(presentations);
+            if (readyTicks < 5) {
+                return false;
+            }
             screenshot = captureShader(client);
             return false;
         }
-        if (presentations != suspendedPresentations) {
-            throw new IllegalStateException("CBBG presented while the Iris shader was active");
-        }
+        assertSuspended(presentations);
         if (!capture.isDone()) {
             return false;
         }
         capture.join();
         setShaders(false);
         return true;
+    }
+
+    private void assertSuspended(long presentations) {
+        if (presentations != suspendedPresentations) {
+            throw new IllegalStateException("CBBG presented while the Iris shader was active");
+        }
     }
 
     boolean recovered(Minecraft client, long presentations) {

@@ -77,9 +77,7 @@ final class WorldScreenshot {
     private static void verify(int width, int height, int noiseFrame, byte[] bytes, int[] screenshot) {
         Path tile = Path.of(".cbbg", "stbn_128x128x64_" + noiseFrame + ".png");
         ShortBuffer source = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-        int distinguishPlain = 0;
-        int distinguishDouble = 0;
-        int adjustedBoundaries = 0;
+        var comparison = new Comparison(width);
         try (var stream = Files.newInputStream(tile);
              var noise = NativeImage.read(stream);
              var reference = new NativeImage(width, height, false)) {
@@ -99,27 +97,13 @@ final class WorldScreenshot {
                         int shift = 16 - 8 * channel;
                         int noiseByte = tilePixel >>> shift & 255;
                         float sample = Float.float16ToFloat(source.get((gpuY * width + x) * 4 + channel));
-                        int once = DitherReference.channel(sample, noiseByte, STRENGTH, x, width, false);
                         int actual = observed >>> shift & 255;
-                        boolean boundary = nearRoundingBoundary(sample, noiseByte);
-                        if (!Float.isFinite(sample) || Math.abs(actual - once) > (boundary ? 1 : 0)) {
-                            throw new AssertionError("World screenshot differs at " + x + "," + y
-                                    + " channel " + channel + ": expected " + once + ", got " + actual);
-                        }
-                        expected |= once << shift;
-                        if (boundary) {
-                            if (actual != once) adjustedBoundaries++;
-                            continue;
-                        }
-                        int plain = DitherReference.channel(sample, noiseByte, 0, x, width, false);
-                        int twice = DitherReference.channel(once / 255.0, noiseByte, STRENGTH, x, width, false);
-                        if (once != plain) distinguishPlain++;
-                        if (once != twice) distinguishDouble++;
+                        expected |= comparison.channel(sample, noiseByte, actual, x, y, channel) << shift;
                     }
                     reference.setPixel(x, y, expected);
                 }
             }
-            if (distinguishPlain == 0 || distinguishDouble == 0) {
+            if (comparison.plain == 0 || comparison.twice == 0) {
                 throw new AssertionError("World fixture cannot distinguish one dither pass");
             }
             reference.writeToFile(Path.of("cbbg-world-reference.png"));
@@ -127,7 +111,7 @@ final class WorldScreenshot {
                 output.write(bytes);
             }
             LOGGER.info("CBBG_SMOKE_WORLD_SCREENSHOT_OK frame={} plain={} double={} boundaryAdjustments={}",
-                    noiseFrame, distinguishPlain, distinguishDouble, adjustedBoundaries);
+                    noiseFrame, comparison.plain, comparison.twice, comparison.adjusted);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
@@ -136,5 +120,32 @@ final class WorldScreenshot {
     private static boolean nearRoundingBoundary(float sample, int noiseByte) {
         double shifted = Math.clamp(sample, 0, 1) * 255.0 + (noiseByte / 255.0 - 0.5) * STRENGTH + 0.5;
         return Math.abs(shifted - Math.rint(shifted)) <= 0.0001;
+    }
+
+    private static final class Comparison {
+        private final int width;
+        private int plain;
+        private int twice;
+        private int adjusted;
+
+        Comparison(int width) {
+            this.width = width;
+        }
+
+        int channel(float sample, int noiseByte, int actual, int x, int y, int channel) {
+            int once = DitherReference.channel(sample, noiseByte, STRENGTH, x, width, false);
+            boolean boundary = nearRoundingBoundary(sample, noiseByte);
+            if (!Float.isFinite(sample) || Math.abs(actual - once) > (boundary ? 1 : 0)) {
+                throw new AssertionError("World screenshot differs at " + x + "," + y
+                        + " channel " + channel + ": expected " + once + ", got " + actual);
+            }
+            if (boundary) {
+                if (actual != once) adjusted++;
+            } else {
+                if (once != DitherReference.channel(sample, noiseByte, 0, x, width, false)) plain++;
+                if (once != DitherReference.channel(once / 255.0, noiseByte, STRENGTH, x, width, false)) twice++;
+            }
+            return once;
+        }
     }
 }
