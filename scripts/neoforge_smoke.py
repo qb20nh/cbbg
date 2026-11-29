@@ -20,6 +20,7 @@ from runtime_catalog import ROOT
 TARGET = '26.3-neoforge'
 BACKENDS = {'opengl': 'OpenGL', 'vulkan': 'Vulkan'}
 IMAGE = 'cbbg-iris-active.png'
+READBACKS = {'cbbg-readback-1.png': (2, 2), 'cbbg-readback-2.png': (1, 1)}
 VIEWPORT = (1024, 576)
 CONFIG = 'config/cbbg.json'
 SAVED_CONFIG = 'before-restart-cbbg.json'
@@ -106,6 +107,10 @@ def observe(game, backend, shader):
     allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM'
     if log.count(allocation) != 1 or not world.start() < log.index(allocation) < reload.start():
         raise ValueError('Missing or out-of-order NeoForge framebuffer allocation evidence')
+    readback = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1'
+    if log.count(readback) != 1 or not log.index(allocation) < log.index(readback) < reload.start():
+        raise ValueError('Missing or out-of-order NeoForge screenshot pixel evidence')
+    verify_capture_dimensions(game, READBACKS, minimum_bytes=24)
     if shader:
         markers = ('CBBG_SMOKE_IRIS_ACTIVE_OK format=RGBA8_UNORM',
                    'CBBG_SMOKE_IRIS_RECOVERY_OK format=RGBA16_FLOAT')
@@ -115,6 +120,7 @@ def observe(game, backend, shader):
             raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
     return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
+            'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
 
 
@@ -166,7 +172,7 @@ def observe_cache(game):
 
 def evidence_files(shader):
     files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG, COLD_MANIFEST, DAMAGED_FRAME,
-             CACHE_MANIFEST, *CACHE_FRAMES]
+             CACHE_MANIFEST, *CACHE_FRAMES, *READBACKS]
     if shader:
         files.append(IMAGE)
     return files

@@ -92,10 +92,11 @@ def irisSmokeSources = objects.sourceDirectorySet('irisSmokeSources', 'Shared Ir
 irisSmokeSources.srcDir new File(repositoryRoot, 'renderers/modern/src/gametest/java')
 irisSmokeSources.include 'com/qb20nh/cbbg/gametest/IrisFixture.java', 'com/qb20nh/cbbg/gametest/IrisImagePixels.java'
 sourceSets.packagedSmoke.java.source(irisSmokeSources)
-def allocationFixtureSources = objects.sourceDirectorySet('allocationFixtureSources', 'Shared allocation fixture')
-allocationFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
-allocationFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java'
-sourceSets.packagedSmoke.java.source(allocationFixtureSources)
+def renderFixtureSources = objects.sourceDirectorySet('renderFixtureSources', 'Shared RenderPearl fixtures')
+renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
+renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
+        'com/qb20nh/cbbg/gametest/PackagedReadback.java'
+sourceSets.packagedSmoke.java.source(renderFixtureSources)
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'
     from(releaseOptimization.mappingFile) { rename { 'cbbg-test.map' } }

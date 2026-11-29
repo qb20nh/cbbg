@@ -2,9 +2,11 @@ package com.qb20nh.cbbg.parity.neoforge;
 
 import com.mojang.logging.LogUtils;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.qb20nh.cbbg.gametest.PackagedReadback;
 import com.qb20nh.cbbg.gametest.PackagedTargetAllocation;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -37,6 +39,7 @@ public final class PackagedSmoke {
     private @Nullable Screen menu;
     private @Nullable IrisSmoke iris;
     private @Nullable CompletableFuture<Void> reload;
+    private @Nullable CompletableFuture<@Nullable Void> readback;
 
     public PackagedSmoke() {
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -55,6 +58,7 @@ public final class PackagedSmoke {
             case 7 -> checkReloadedPresentations(client);
             case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
+            case 11, 12 -> checkReadback(client);
             default -> {}
         }
     }
@@ -113,6 +117,27 @@ public final class PackagedSmoke {
         LOGGER.info("CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations={}", presentations);
         PackagedTargetAllocation.verify(List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM));
         LOGGER.info("CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM");
+        startReadback(1);
+        stage = 11;
+    }
+
+    private void startReadback(int factor) {
+        var path = Path.of("cbbg-readback-" + factor + ".png").toAbsolutePath();
+        readback = PackagedReadback.capture(GpuFormat.RGBA16_FLOAT, factor, path);
+    }
+
+    private void checkReadback(Minecraft client) {
+        var pending = Objects.requireNonNull(readback);
+        if (!pending.isDone()) {
+            return;
+        }
+        pending.join();
+        if (stage == 11) {
+            startReadback(2);
+            stage = 12;
+            return;
+        }
+        LOGGER.info("CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1");
         if (ModList.get().isLoaded("iris")) {
             iris = new IrisSmoke();
             iris.enable();
@@ -205,7 +230,7 @@ public final class PackagedSmoke {
     }
 
     private void finish(Minecraft client) {
-        stage = 11;
+        stage = 13;
         client.stop();
     }
 
