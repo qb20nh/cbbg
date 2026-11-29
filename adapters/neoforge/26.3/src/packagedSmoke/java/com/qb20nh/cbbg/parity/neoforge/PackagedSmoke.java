@@ -27,6 +27,7 @@ public final class PackagedSmoke {
     private static final String CONFIG_SCREEN = "com.qb20nh.cbbg.config.gui.CbbgConfigScreen";
     private final Class<?> configScreen = releaseClass(CONFIG_SCREEN);
     private final Field presentationCounter = presentationCounter();
+    private final boolean restarting = Boolean.getBoolean("cbbg.neoforge.smoke.restart");
 
     private int stage;
     private int ticks;
@@ -50,7 +51,7 @@ public final class PackagedSmoke {
             case 5 -> checkIrisRecovery(client);
             case 6 -> waitForReload();
             case 7 -> checkReloadedPresentations(client);
-            case 8 -> checkDisabled(client);
+            case 8, 10 -> checkDisabled(client);
             case 9 -> checkReenabled(client);
             default -> {}
         }
@@ -91,7 +92,8 @@ public final class PackagedSmoke {
     private void startMeasuring(Minecraft client) {
         if (inWorld(client)) {
             initialPresentations = presentations();
-            stage = 3;
+            ticks = 0;
+            stage = restarting ? 10 : 3;
         }
     }
 
@@ -169,6 +171,11 @@ public final class PackagedSmoke {
         if (format(client) != GpuFormat.RGBA8_UNORM || presentations() != initialPresentations) {
             throw new IllegalStateException("Disabling CBBG did not restore RGBA8_UNORM and stop dithering");
         }
+        if (restarting) {
+            LOGGER.info("CBBG_SMOKE_RESTART_OK format=RGBA8_UNORM presentations=0");
+            finish(client);
+            return;
+        }
         LOGGER.info("CBBG_SMOKE_DISABLED_OK format=RGBA8_UNORM presentations=0");
         Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set enabled");
         stage = 9;
@@ -186,7 +193,12 @@ public final class PackagedSmoke {
             throw new IllegalStateException("Enabling CBBG did not restore RGBA16_FLOAT");
         }
         LOGGER.info("CBBG_SMOKE_REENABLED_OK format=RGBA16_FLOAT presentations={}", presentations);
-        stage = 10;
+        Objects.requireNonNull(client.getConnection()).sendCommand("cbbg mode set disabled");
+        finish(client);
+    }
+
+    private void finish(Minecraft client) {
+        stage = 11;
         client.stop();
     }
 

@@ -21,6 +21,9 @@ TARGET = '26.3-neoforge'
 BACKENDS = {'opengl': 'OpenGL', 'vulkan': 'Vulkan'}
 IMAGE = 'cbbg-iris-active.png'
 VIEWPORT = (1024, 576)
+CONFIG = 'config/cbbg.json'
+SAVED_CONFIG = 'before-restart-cbbg.json'
+RESTART_LOG = 'restart.log'
 
 
 def candidate_inputs(path):
@@ -75,12 +78,17 @@ def presentation_marker(log, stage):
     return matches[0]
 
 
-def observe(game, backend, shader):
-    log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+def graphics_driver(log, backend):
     renderer = re.findall(r'Using graphics backend ([^,]+), using drivers: ([^\r\n]+)', log)
     if (len(renderer) != 1 or renderer[0][0] != BACKENDS[backend]
             or log.count('CBBG_SMOKE_SETTINGS_OK') != 1 or 'cbbg_lib (jar(mods/cbbg.jar > ' not in log):
         raise ValueError('Missing or mismatched NeoForge settings, renderer, or bundled library evidence')
+    return renderer[0][1]
+
+
+def observe(game, backend, shader):
+    log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+    driver = graphics_driver(log, backend)
     world = presentation_marker(log, 'WORLD')
     reload = presentation_marker(log, 'RELOAD')
     if reload.start() <= world.start():
@@ -97,8 +105,26 @@ def observe(game, backend, shader):
         if not world.start() < log.index(markers[0]) < log.index(markers[1]) < reload.start():
             raise ValueError('NeoForge shader activation and recovery must occur before resource reload')
         verify_capture_dimensions(game, {IMAGE: VIEWPORT})
-    return {'graphics_driver': renderer[0][1], 'presentations': int(world[1]),
+    return {'graphics_driver': driver, 'presentations': int(world[1]),
             'reload_presentations': int(reload[1]), 'reenabled_presentations': int(reenabled[1]), 'shader': shader}
+
+
+def observe_restart(game, backend, driver):
+    saved = read_json(game / SAVED_CONFIG)
+    if saved.get('mode') != 'DISABLED' or digest(game / SAVED_CONFIG) != digest(game / CONFIG):
+        raise ValueError('NeoForge disabled settings changed across restart')
+    log = (game / RESTART_LOG).read_text(encoding='utf-8', errors='replace')
+    marker = 'CBBG_SMOKE_RESTART_OK format=RGBA8_UNORM presentations=0'
+    if graphics_driver(log, backend) != driver or log.count(marker) != 1:
+        raise ValueError('Missing NeoForge disabled rendering or matching backend after restart')
+    return {'mode': 'DISABLED', 'format': 'RGBA8_UNORM', 'presentations': 0}
+
+
+def evidence_files(shader):
+    files = ['client.log', RESTART_LOG, SAVED_CONFIG, CONFIG]
+    if shader:
+        files.append(IMAGE)
+    return files
 
 
 def case_identity(inputs, backend, profile, deps):
@@ -112,22 +138,24 @@ def verify_case(inputs, results, backend, profile):
         raise ValueError('NeoForge evidence directory must be inside the result bundle')
     row = read_json(game / 'result.json')
     expected = case_identity(inputs, backend, profile, deps)
-    if row['identity'] != expected or row['exit_code'] != 0:
+    if row['identity'] != expected or row['exit_codes'] != [0, 0]:
         raise ValueError('NeoForge result differs from the candidate inputs or did not exit cleanly')
     if {p.name for p in (game / 'mods').iterdir()} != expected['mods'].keys():
         raise ValueError('NeoForge installed mod set differs')
     for name, checksum in expected['mods'].items():
         checked_file(game, {'path': 'mods/' + name, 'sha256': checksum})
     shader = 'iris' in deps
-    files = ['client.log', IMAGE] if shader else ['client.log']
+    files = evidence_files(shader)
     if row['files'].keys() != set(files):
         raise ValueError('NeoForge evidence inventory differs')
     for name in files:
         checked_file(game, {'path': name, 'sha256': row['files'][name]})
-    if row['observations'] != observe(game, backend, shader):
+    observations = observe(game, backend, shader)
+    restart = observe_restart(game, backend, observations['graphics_driver'])
+    if row['observations'] != observations or row['restart'] != restart:
         raise ValueError('NeoForge runtime evidence changed')
     return {'backend': backend, 'profile': profile, 'receipt_sha256': digest(game / 'result.json'),
-            'observations': row['observations']}
+            'observations': observations, 'restart': restart}
 
 
 def launch_command(args, inputs, game):
@@ -165,6 +193,15 @@ def dependency_paths(specifications, expected):
     return paths
 
 
+def run_client(game, command, env, log_name):
+    with (game / log_name).open('x', encoding='utf-8') as stream:
+        process = subprocess.run(command, cwd=game, env=env, stdout=stream, stderr=subprocess.STDOUT,
+                                 timeout=150, check=False)
+    if process.returncode != 0:
+        raise ValueError(f'NeoForge client exited {process.returncode}. See {game / log_name}')
+    return process.returncode
+
+
 def run_case(args, inputs):
     deps = case_dependencies(inputs, args.backend, args.profile)
     dependencies = dependency_paths(args.dependency, deps)
@@ -193,16 +230,21 @@ def run_case(args, inputs):
     env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir), WAYLAND_DISPLAY=args.wayland_display,
                XDG_SESSION_TYPE='wayland', ALSOFT_DRIVERS='null', DISABLE_MANGOHUD='1',
                DISABLE_VKBASALT='1', DISABLE_GAMESCOPE_WSI='1')
-    with (game / 'client.log').open('x', encoding='utf-8') as stream:
-        process = subprocess.run(command, cwd=game, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                                 timeout=150, check=False)
-    if process.returncode != 0:
-        raise ValueError(f'NeoForge client exited {process.returncode}. See {game / "client.log"}')
     shader = 'iris' in deps
-    files = ['client.log', IMAGE] if shader else ['client.log']
-    row = {'identity': identity, 'exit_code': process.returncode, 'java': java,
-           'observations': observe(game, args.backend, shader), 'files': snapshot(game, files)}
-    (game / 'result.json').write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8')
+    first = run_client(game, command, env, 'client.log')
+    observations = observe(game, args.backend, shader)
+    if read_json(game / CONFIG).get('mode') != 'DISABLED':
+        raise ValueError('NeoForge did not save the disabled mode before restart')
+    shutil.copyfile(game / CONFIG, game / SAVED_CONFIG)
+    launch_capacity(game)
+    restarted = [command[0], '-Dcbbg.neoforge.smoke.restart=true', *command[1:]]
+    second = run_client(game, restarted, env, RESTART_LOG)
+    row = {'identity': identity, 'exit_codes': [first, second], 'java': java, 'observations': observations,
+           'restart': observe_restart(game, args.backend, observations['graphics_driver']),
+           'files': snapshot(game, evidence_files(shader))}
+    temporary = game / 'result.tmp'
+    temporary.write_text(json.dumps(row, indent=2) + '\n', encoding='utf-8')
+    temporary.replace(game / 'result.json')
     return verify_case(inputs, args.results, args.backend, args.profile)
 
 
