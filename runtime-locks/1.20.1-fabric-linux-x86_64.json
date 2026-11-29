@@ -133,7 +133,7 @@
     "libraries/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c",
     "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb",
     "libraries/org/slf4j/slf4j-api/2.0.1/slf4j-api-2.0.1.jar": "b36b99b8d99ea7857554d9b25dfdbd1fb25378c926f7b9e0249983c99335b2c4",
-    "versions/1.20.1/1.20.1.json": "937be3886f3c7e435912832cbe497e9933ea2b8df4c5e9a1a41f3605b8af5548",
+    "versions/1.20.1/1.20.1.json": "c7d18e131f8d5d450eb712c2b8cbc94b54d46f0973d828c230b4eff0d2f49f22",
     "versions/fabric-loader-0.19.5-1.20.1/fabric-loader-0.19.5-1.20.1.jar": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
     "versions/fabric-loader-0.19.5-1.20.1/fabric-loader-0.19.5-1.20.1.json": "a2e46fbc33a57aca7b8d899e05773be33d1aed7ce0158c3258614ac8c4f3c9f3",
     "versions/fabric-loader-0.19.5-1.20.1/natives/liblwjgl_opengl.so": "c1c6ad9adf1894b3e6eaa5b04c2d47be7f7bfa427099811f61a657f4ab61ace1",
