@@ -156,7 +156,9 @@ tasks.named('processLibraryConsumerResources') {
     inputs.property('libraryVersion', libraryModVersion)
     filesMatching('META-INF/neoforge.mods.toml') { expand(libraryVersion: libraryModVersion) }
 }
-tasks.register('libraryConsumerJar', Jar) {
+def libraryConsumerJar = tasks.register('libraryConsumerJar', Jar) {
+    archiveBaseName = 'cbbg-lib'
+    archiveVersion = libraryModVersion
     archiveClassifier = 'library-consumer'
     destinationDirectory = layout.buildDirectory.dir('smoke')
     from sourceSets.libraryConsumer.output
@@ -173,11 +175,12 @@ if (libraryIdentity.version != libraryVersion) {
 ext.libraryRelease = libraryIdentity.tag
 ext.libraryArchive = libraryJar.flatMap { it.archiveFile }.get().asFile
 def librarySbom = layout.buildDirectory.file("intermediates/library/cbbg-lib-${libraryModVersion}.cdx.json")
-def writeLibrarySbom = tasks.register('librarySbom') {
+def libraryMapping = layout.buildDirectory.file("intermediates/library/cbbg-lib-${libraryModVersion}.map")
+def writeLibraryMetadata = tasks.register('libraryReleaseMetadata') {
     dependsOn utilitiesBuild.task(':utilitiesSourcesJar')
-    inputs.files(utilitiesSbom, utilitiesArchive)
+    inputs.files(utilitiesSbom, utilitiesArchive, utilitiesMapping)
     inputs.property('packageVersion', libraryModVersion)
-    outputs.file(librarySbom)
+    outputs.files(librarySbom, libraryMapping)
     doLast {
         Map bom = new JsonSlurper().parse(utilitiesSbom) as Map
         Map utilities = bom.metadata.component
@@ -188,7 +191,10 @@ def writeLibrarySbom = tasks.register('librarySbom') {
         bom.metadata.component = library
         bom.components = bom.components + [utilities]
         bom.dependencies = bom.dependencies + [[ref: library['bom-ref'], dependsOn: [utilities['bom-ref']]]]
-        cbbg.gradle.ReproducibleText.writeJson(librarySbom.get().asFile, bom)
+        File sbom = librarySbom.get().asFile
+        sbom.parentFile.mkdirs()
+        cbbg.gradle.ReproducibleText.writeJson(sbom, bom)
+        libraryMapping.get().asFile.bytes = utilitiesMapping.bytes
     }
 }
 def librarySourcesJar = tasks.register('librarySourcesJar', Jar) {
@@ -197,7 +203,7 @@ def librarySourcesJar = tasks.register('librarySourcesJar', Jar) {
     archiveClassifier = 'sources'
     destinationDirectory = layout.buildDirectory.dir('intermediates/library')
     from sourceSets.library.allSource
-    dependsOn writeLibrarySbom
+    dependsOn writeLibraryMetadata
     from({ zipTree(utilitiesSourcesArchive) }) {
         exclude 'META-INF/MANIFEST.MF', 'META-INF/cbbg/**'
     }
@@ -206,7 +212,7 @@ def librarySourcesJar = tasks.register('librarySourcesJar', Jar) {
     from(sourceSets.library.output.resourcesDir) {
         exclude 'META-INF/neoforge.mods.toml'
     }
-    from(utilitiesMapping) { into 'META-INF/cbbg'; rename { 'proguard.map' } }
+    from(libraryMapping) { into 'META-INF/cbbg'; rename { 'proguard.map' } }
     from(librarySbom) { into 'META-INF/cbbg'; rename { 'sbom.cdx.json' } }
 }
 ext.librarySourcesArchive = librarySourcesJar.flatMap { it.archiveFile }.get().asFile
@@ -318,15 +324,28 @@ def utilitiesSourcesRoot = new File(repositoryRoot, 'libraries/utilities/src/mai
 def libraryInventory = layout.buildDirectory.file('intermediates/library/source-inventory.json')
 def writeLibraryInventory = registerSourceInventory('librarySourceInventory',
         [sourceSets.library.allJava, fileTree(utilitiesSourcesRoot)], libraryInventory)
-tasks.register('checkLibraryPackages') {
+def checkLibraryPackages = tasks.register('checkLibraryPackages') {
     group = 'verification'
     dependsOn tasks.named('prepareBundledLibrary'), writeLibraryInventory
     doLast {
         cbbg.gradle.PackageChecks.verifyArtifact(libraryArchive, librarySourcesArchive, target.java as int,
-                [utilitiesSourcesRoot], utilitiesMapping, librarySbom.get().asFile)
+                [utilitiesSourcesRoot], libraryMapping.get().asFile, librarySbom.get().asFile)
         def inventory = new JsonSlurper().parse(libraryInventory.get().asFile)
         cbbg.gradle.PackageChecks.verifySourceInventory(librarySourcesArchive, inventory, repositoryRoot)
         cbbg.gradle.PackageChecks.verifyNeoForgeLibrary(libraryArchive, target, libraryModVersion, repositoryRoot)
     }
 }
 apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
+tasks.register('libraryCandidateBuildOutputs') {
+    group = 'distribution'
+    dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')
+    outputs.file(candidateBuildOutputFile('lib'))
+    outputs.upToDateWhen { false }
+    doLast {
+        writeCandidateBuildOutputs('lib', libraryModVersion,
+                [artifact: libraryArchive, sources: librarySourcesArchive, mapping: libraryMapping.get().asFile,
+                 sbom: librarySbom.get().asFile, source_inventory: libraryInventory.get().asFile,
+                 utilities: utilitiesArchive, utilities_sources: utilitiesSourcesArchive],
+                [ordinary: libraryConsumerJar.get().archiveFile.get().asFile], [:])
+    }
+}

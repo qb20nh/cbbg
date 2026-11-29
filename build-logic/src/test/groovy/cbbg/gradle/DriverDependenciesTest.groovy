@@ -60,7 +60,10 @@ class DriverDependenciesTest {
 
     @Test void bindsNeoForgeMetadataAndInventoriesTheEntireDriver() {
         File metadata = new File(directory, 'neoforge.mods.toml')
-        metadata.text = '[[mods]]\nmodId = "cbbg_neoforge_parity"\n'
+        String packageVersion = '1.0.0-beta.2+mc26.3-neoforge'
+        String template = '[[mods]]\nmodId = "cbbg_neoforge_parity"\n' +
+                '[[dependencies.cbbg_neoforge_parity]]\nmodId = "cbbg_lib"\nversionRange = "[${libraryVersion}]"\n'
+        metadata.text = template.replace('${libraryVersion}', packageVersion)
         File driver = new File(directory, 'neo-driver.jar')
         Map entries = ['META-INF/neoforge.mods.toml': metadata.text, 'Test.class': 'class bytes',
                        'cbbg-iris-fixture/final.fsh': 'shader bytes']
@@ -77,6 +80,12 @@ class DriverDependenciesTest {
         assertEquals(entries.keySet(), inventory.files.keySet())
         assertEquals(CandidateFiles.sha256(driver), inventory.driver_sha256)
         assertThrows(GradleException) { DriverDependencies.inventory(fixture('return 1;', 'return 2;'), metadata) }
+        assertThrows(GradleException) { DriverDependencies.inventory(driver, metadata, packageVersion) }
+        metadata.text = template
+        assertEquals(inventory, DriverDependencies.inventory(driver, metadata, packageVersion))
+        assertThrows(GradleException) {
+            DriverDependencies.inventory(driver, metadata, '1.0.0-beta.1+mc26.3-neoforge')
+        }
         metadata.text = '[[mods]]\nmodId = "another_mod"\n'
         assertThrows(GradleException) { DriverDependencies.inventory(driver, metadata) }
     }

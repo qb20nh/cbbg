@@ -202,8 +202,10 @@ abstract class BundleCandidate extends DefaultTask {
                     dependency_lock: add(prefix + 'dependency-lock.json', dependencyFile))
             File dependencies = new File(outputsFile.parentFile, target.id + '-test-dependencies.json')
             File neoForgeMetadata = neoForge ? metadata : null
+            String neoForgeLibraryVersion = neoForge && identity.product == 'lib' ? version : null
             ReproducibleText.writeJson(dependencies, suites.collectEntries { suite ->
-                [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]), neoForgeMetadata)]
+                [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]),
+                        neoForgeMetadata, neoForgeLibraryVersion)]
             })
             record.client_tests.test_dependencies = add(prefix + 'test-dependencies.json', dependencies)
         }

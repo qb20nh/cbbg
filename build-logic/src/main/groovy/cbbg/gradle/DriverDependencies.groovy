@@ -20,7 +20,7 @@ import java.util.zip.ZipException
 class DriverDependencies {
     private static final String CLASS_SUFFIX = '.class'
 
-    static Map inventory(File driver, File neoForgeMetadata = null) {
+    static Map inventory(File driver, File neoForgeMetadata = null, String libraryVersion = null) {
         Map<String, byte[]> entries = new TreeMap<>()
         ZipFile archive
         try { archive = new ZipFile(driver) }
@@ -42,7 +42,14 @@ class DriverDependencies {
             }
         }
         if (neoForgeMetadata != null) {
-            if (!Arrays.equals(entries['META-INF/neoforge.mods.toml'], neoForgeMetadata.bytes) ||
+            String expected = neoForgeMetadata.getText('UTF-8')
+            if (libraryVersion != null) {
+                if (!expected.contains('${libraryVersion}')) {
+                    throw new GradleException('NeoForge library test driver template must declare the library version')
+                }
+                expected = expected.replace('${libraryVersion}', libraryVersion)
+            }
+            if (!Arrays.equals(entries['META-INF/neoforge.mods.toml'], expected.getBytes('UTF-8')) ||
                     entries.containsKey('fabric.mod.json')) {
                 throw new GradleException('NeoForge test driver metadata differs from the scenario contract')
             }
