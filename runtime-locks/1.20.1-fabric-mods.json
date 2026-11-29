@@ -13,6 +13,11 @@
       "sha256": "844f49c339c8f3144e167ab21b7d0059f0d571054e26285a0749348da25c49fa",
       "source": "https://api.modrinth.com/v2/version/2xQdCMyG"
     },
+    "embeddium": {
+      "pin": "F8B5jLCp",
+      "sha256": "2a30c95824176343e10fb54d7748720e947bb5bfdee7b8ee1ec338ae9653bf6e",
+      "source": "https://api.modrinth.com/v2/version/F8B5jLCp"
+    },
     "fabricApi": {
       "pin": "0.92.12+1.20.1",
       "sha256": "4197ff4fbdac13cffccd267c1bc59e9fbabb2b5683a9d5f8023f4b5ea16a1c1e",

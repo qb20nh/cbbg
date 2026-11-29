@@ -17,6 +17,8 @@ from fabric_classic_scenarios import (CLASSIC_CACHE_SCENARIOS, CLASSIC_ENTRYPOIN
                                       classic_config, classic_jvm_arguments, classic_result, packaged_locale_counts,
                                       pixel_cache_files, prepare_classic_cache, retain_classic_cache,
                                       validate_classic_choice, validate_opengl_allocation, vulkan_probe_agent)
+from fabric_acceptance import ROOT, required_runs
+from fabric_dependency_lock import locked_dependencies
 from runtime_catalog import load_catalog, select_targets
 
 
@@ -84,6 +86,33 @@ class ClassicScenarioTests(unittest.TestCase):
         for profile in ('iris', 'modmenu+sodium+satin'):
             self.assertIn('-Dcbbg.test.sodium=true',
                           classic_jvm_arguments('candidate.jar', 'world', 'opengl', profile))
+
+    def test_embeddium_acceptance_uses_its_own_dependency_and_required_cases(self):
+        target, = select_targets(load_catalog(), '1.20.1-fabric')
+        lock_dir = ROOT / 'runtime-locks'
+        contract = json.loads((lock_dir / '1.20.1-fabric-scenarios.json').read_text())
+        lock = json.loads((lock_dir / '1.20.1-fabric-mods.json').read_text())
+        cells = required_runs(target, contract)
+        self.assertEqual({r['entrypoints'][0] for r in cells if r['profile'] == 'embeddium'},
+                         {'world', 'opengl-pixels', 'opengl-lifecycle'})
+        self.assertEqual(set(locked_dependencies(target, 'embeddium', lock)), {'fabricApi', 'embeddium'})
+
+    def test_embeddium_requires_actual_renderer_evidence_beyond_the_sodium_alias(self):
+        args = classic_jvm_arguments('candidate.jar', 'world', 'opengl', 'embeddium')
+        self.assertIn('-Dcbbg.test.sodium=true', args)
+        self.assertIn('-Dcbbg.test.embeddium=true', args)
+        (self.evidence / 'initial-cbbg.json').write_text(json.dumps(classic_config('opengl')))
+        for capture in ('enabled.png', 'disabled.png'):
+            self.write_capture(self.evidence / capture, 800, 600)
+        world = ('CBBG_CLASSIC_OPENGL Test GPU / 3.2 sodium=true\n'
+                 'CBBG_CLASSIC_SMOKE_PASS presentations=12\n')
+        with self.assertRaisesRegex(ValueError, 'EMBEDDIUM'):
+            classic_result('world', 'embeddium', 'opengl', world, self.evidence, 0)
+        world += 'CBBG_CLASSIC_EMBEDDIUM chunks=28\n'
+        _, graphics = classic_result('world', 'embeddium', 'opengl', world, self.evidence, 0)
+        self.assertEqual(graphics['rendererMod'], 'embeddium')
+        with self.assertRaisesRegex(ValueError, 'Unexpected Embeddium renderer'):
+            classic_result('world', 'sodium', 'opengl', world, self.evidence, 0)
 
     def test_context_changers_require_the_observed_context(self):
         validate_classic_choice(self.metadata, REDUCED_GL_SCENARIO, 'forcegl2', 'opengl')

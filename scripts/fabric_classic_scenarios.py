@@ -73,8 +73,8 @@ OPENGL_SCENARIO_PROFILES = {
     CLASSIC_LOCALES: ('modmenu',),
     'stack': CLASSIC_STACK_PROFILES,
     'satin': ('satin',),
-    **dict.fromkeys((*OPENGL_PIXEL_SCENARIOS, OPENGL_LIFECYCLE, OPENGL_SHADER_RECOVERY),
-                    ('none', 'sodium')),
+    **dict.fromkeys((*OPENGL_ALLOCATION_CASES, OPENGL_SHADER_RECOVERY), ('none', 'sodium')),
+    **dict.fromkeys((OPENGL_PIXELS, OPENGL_LIFECYCLE), ('none', 'sodium', 'embeddium')),
     **dict.fromkeys(CLASSIC_CACHE_SCENARIOS, CLASSIC_CACHE_PROFILES),
 }
 OPENGL_SCENARIO_FLAGS = {
@@ -139,7 +139,8 @@ def classic_viewport(scenario):
 
 
 def includes_sodium(profile):
-    return bool({'sodium', 'iris'} & set(profile.split('+')))
+    # Embeddium provides the Sodium loader alias. Its active renderer is checked separately.
+    return bool({'sodium', 'iris', 'embeddium'} & set(profile.split('+')))
 
 
 def vulkan_probe_agent(scenario):
@@ -155,6 +156,8 @@ def classic_jvm_arguments(candidate, scenario, backend, profile, restart_phase=N
     arguments = ['-Xmx1200m', '-XX:ActiveProcessorCount=4',
                  '-Dcbbg.test.jar=' + str(candidate),
                  '-Dcbbg.test.sodium=' + str(includes_sodium(profile)).lower()]
+    if profile == 'embeddium':
+        arguments.append('-Dcbbg.test.embeddium=true')
     if backend == 'vulkan':
         return arguments + _vulkan_jvm_arguments(scenario)
     return arguments + _opengl_jvm_arguments(scenario, profile, restart_phase)
@@ -865,6 +868,12 @@ def _classic_opengl_result(scenario, profile, log, evidence, config, width, heig
     captures = _classic_opengl_captures(
         scenario, profile, log, evidence, config, width, height, restart_phase)
     graphics = {'backend': 'opengl', 'provider': 'minecraft', 'gpu': gpu, 'driver': driver}
+    if profile == 'embeddium':
+        if int(one_reading(log, r'CBBG_CLASSIC_EMBEDDIUM chunks=(\d+)')) <= 0:
+            raise ValueError('Embeddium did not render visible terrain')
+        graphics['rendererMod'] = 'embeddium'
+    elif 'CBBG_CLASSIC_EMBEDDIUM ' in log:
+        raise ValueError('Unexpected Embeddium renderer')
     if profile in CONTEXT_MODS:
         graphics['context'] = classic_gl_context(log, scenario, profile, gpu)
     return captures, graphics

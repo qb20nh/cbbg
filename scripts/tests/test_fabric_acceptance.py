@@ -41,22 +41,22 @@ class FabricAcceptanceTests(unittest.TestCase):
              for run in required_runs(target, contract) if run['suite'] == 'locales'],
         )
 
-    def test_classic_opengl_lifecycle_requires_both_gpu_profiles(self):
+    def test_classic_opengl_lifecycle_requires_all_gpu_profiles(self):
         target, = select_targets(load_catalog(), '1.20.1-fabric')
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
         runs = required_runs(target, contract)
         self.assertEqual(
-            [(profile, 'opengl', ['opengl-lifecycle']) for profile in ('none', 'sodium')],
+            [(profile, 'opengl', ['opengl-lifecycle']) for profile in ('none', 'sodium', 'embeddium')],
             [(run['profile'], run['backend'], run['entrypoints'])
              for run in runs if run['suite'] == 'opengl-lifecycle'],
         )
 
-    def test_classic_opengl_pixels_requires_both_gpu_profiles(self):
+    def test_classic_opengl_pixels_requires_all_gpu_profiles(self):
         target, = select_targets(load_catalog(), '1.20.1-fabric')
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
         runs = required_runs(target, contract)
         self.assertEqual(
-            [(profile, 'opengl', ['opengl-pixels']) for profile in ('none', 'sodium')],
+            [(profile, 'opengl', ['opengl-pixels']) for profile in ('none', 'sodium', 'embeddium')],
             [(run['profile'], run['backend'], run['entrypoints']) for run in runs if run['suite'] == 'opengl-pixels'],
         )
 

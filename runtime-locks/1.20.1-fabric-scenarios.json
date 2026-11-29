@@ -33,14 +33,14 @@
     },
     {
       "suite": "opengl-lifecycle",
-      "profiles": ["none", "sodium"],
+      "profiles": ["none", "sodium", "embeddium"],
       "backends": ["opengl"],
       "restart": false,
       "entrypoints": ["opengl-lifecycle"]
     },
     {
       "suite": "opengl-pixels",
-      "profiles": ["none", "sodium"],
+      "profiles": ["none", "sodium", "embeddium"],
       "backends": ["opengl"],
       "restart": false,
       "entrypoints": ["opengl-pixels"]

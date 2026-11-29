@@ -126,6 +126,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
 
   private void startScenarioWhenReady(Minecraft client) throws Exception {
     if (client.player == null || client.screen != null) return;
+    if (Boolean.getBoolean("cbbg.test.embeddium") && !reportEmbeddiumRenderer()) return;
     enabledStart = presentations;
     disabledSince = ticks;
     if (reference) {
@@ -315,6 +316,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     if (sodium != Boolean.getBoolean("cbbg.test.sodium")) {
       throw new AssertionError("Unexpected Sodium presence");
     }
+    requireMod(loader, "embeddium", Boolean.getBoolean("cbbg.test.embeddium"));
     String compatProfile = System.getProperty("cbbg.test.compatProfile");
     if (compatProfile != null) {
       Set<String> expected = Set.of(compatProfile.split("\\+"));
@@ -351,6 +353,27 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
         throw new AssertionError("Missing OpenGL context mod: " + changer);
       reportContext(client, changer);
     }
+  }
+
+  private static boolean reportEmbeddiumRenderer() throws Exception {
+    Class<?> type = Class.forName("me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer");
+    Object renderer = type.getMethod("instance").invoke(null);
+    if (renderer == null) return false;
+    int chunks = (int) type.getMethod("getVisibleChunkCount").invoke(renderer);
+    if (chunks <= 0) return false;
+
+    var origin =
+        FabricLoader.getInstance()
+            .getModContainer("embeddium")
+            .orElseThrow()
+            .getOrigin()
+            .getPaths();
+    var source = type.getProtectionDomain().getCodeSource().getLocation();
+    if (origin.size() != 1 || !Files.isSameFile(Path.of(source.toURI()), origin.get(0))) {
+      throw new AssertionError("Visible world renderer is not supplied by Embeddium");
+    }
+    System.out.println("CBBG_CLASSIC_EMBEDDIUM chunks=" + chunks);
+    return true;
   }
 
   private static void requireMod(FabricLoader loader, String id, boolean expected) {
