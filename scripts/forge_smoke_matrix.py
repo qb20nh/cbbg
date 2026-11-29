@@ -57,41 +57,38 @@ def candidate_runs(catalog):
     return runs
 
 
+def audit_run(args, bundle, loader, suite, profile):
+    relative = Path(loader) / suite / profile
+    game = bundle / relative
+    if bundle not in game.parents or game.resolve() != game:
+        raise ValueError('Forge smoke run directories must be distinct and inside the bundle')
+    row = {'loader': loader, 'suite': suite, 'profile': profile, 'directory': relative.as_posix()}
+    restart = suite == 'restart'
+    smoke_names = ('restart-write.json', 'restart-read.json') if restart else ('smoke.json',)
+    names, options = GRAPHICS_SUITES.get(suite, (smoke_names, {}))
+    missing = [name for name in names if not (game / name).exists()]
+    if missing:
+        return dict(row, status='pending', missing=missing)
+    try:
+        if any((game / name).resolve() != game / name for name in names):
+            raise ValueError('A Forge receipt must be local to its run directory')
+        result = verify(game, SimpleNamespace(
+            **vars(args), loader=loader, compat=profile, restart=restart, runtime_lock=None,
+            mesa_gl3=suite == 'reduced-context', **options,
+        ))
+        return dict(row, status='verified', receipts=result['receipts'])
+    except (KeyError, OSError, ValueError) as error:
+        return dict(row, status='invalid', reason=str(error))
+
+
 def audit(args):
     bundle = args.bundle.resolve()
     if bundle.exists() and not bundle.is_dir():
         raise ValueError('Forge smoke bundle must be a directory')
-    runs = []
-    locations = set()
     catalog = load_catalog(args.catalog)
     candidate = getattr(args, 'candidate_matrix', False)
     required = candidate_runs(catalog) if candidate else required_runs(catalog)
-    for loader, suite, profile in required:
-        directory = bundle / loader / suite / profile
-        game = directory.resolve()
-        if bundle not in game.parents or game in locations or game != directory:
-            raise ValueError('Forge smoke run directories must be distinct and inside the bundle')
-        locations.add(game)
-        restart = suite == 'restart'
-        smoke_names = ('restart-write.json', 'restart-read.json') if restart else ('smoke.json',)
-        names, options = GRAPHICS_SUITES.get(suite, (smoke_names, {}))
-        row = {'loader': loader, 'suite': suite, 'profile': profile,
-               'directory': directory.relative_to(bundle).as_posix()}
-        missing = [name for name in names if not (game / name).exists()]
-        if missing:
-            row.update(status='pending', missing=missing)
-        else:
-            try:
-                if any((game / name).resolve() != game / name for name in names):
-                    raise ValueError('A Forge receipt must be local to its run directory')
-                result = verify(game, SimpleNamespace(
-                    **vars(args), loader=loader, compat=profile, restart=restart, runtime_lock=None,
-                    mesa_gl3=suite == 'reduced-context', **options,
-                ))
-                row.update(status='verified', receipts=result['receipts'])
-            except (KeyError, OSError, ValueError) as error:
-                row.update(status='invalid', reason=str(error))
-        runs.append(row)
+    runs = [audit_run(args, bundle, loader, suite, profile) for loader, suite, profile in required]
     complete = 'candidateMatrixComplete' if candidate else 'smokeComplete'
     return {'target': launcher.TARGET, 'source_commit': args.source_commit,
             'candidate_sha256': args.candidate_sha256, 'driver_sha256': args.driver_sha256,

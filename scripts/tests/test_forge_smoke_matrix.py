@@ -113,6 +113,6 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
     def test_candidate_contract_cannot_omit_required_suite(self):
         modified = self.bundle / 'scenarios.json'
         modified.write_text(SCENARIO_CONTRACT.read_text().replace('    { "suite": "restart" },\n', ''))
-        with patch('forge_smoke_matrix.SCENARIO_CONTRACT', modified):
-            with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):
-                candidate_runs(load_catalog())
+        with (patch('forge_smoke_matrix.SCENARIO_CONTRACT', modified),
+              self.assertRaisesRegex(ValueError, 'Incomplete or invalid')):
+            candidate_runs(load_catalog())
