@@ -10,6 +10,7 @@ import com.qb20nh.cbbg.render.ClassicDither;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import java.nio.IntBuffer;
 import net.minecraft.client.renderer.ShaderInstance;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -56,7 +57,7 @@ public abstract class RenderTargetMixin {
       int border,
       int format,
       int type,
-      IntBuffer pixels,
+      @Nullable IntBuffer pixels,
       Operation<Void> original) {
     if (ClassicFramebuffers.owns((RenderTarget) (Object) this) && format == GL11.GL_RGBA) {
       ClassicFramebuffers.allocateColor(

@@ -1,12 +1,18 @@
 package com.qb20nh.cbbg.parity;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.opengl.GL30;
+import net.minecraft.client.Screenshot;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /** Reloads an invalid dither fragment, then restores the packaged shader in the same world. */
+@NullMarked
 final class ClassicOpenGlShaderSmoke {
   private static final String BROKEN = "file/cbbg-test-broken-shader";
 
@@ -17,12 +23,14 @@ final class ClassicOpenGlShaderSmoke {
   }
 
   private final List<String> originalPacks;
+  private final LongSupplier presentations;
   private Stage stage = Stage.BEFORE;
-  private CompletableFuture<Void> reload = CompletableFuture.completedFuture(null);
+  private @Nullable CompletableFuture<Void> reload;
   private long readyAt = -1;
   private long baseline;
 
-  ClassicOpenGlShaderSmoke(Minecraft client) {
+  ClassicOpenGlShaderSmoke(Minecraft client, LongSupplier presentations) {
+    this.presentations = presentations;
     var packs = client.getResourcePackRepository();
     packs.reload();
     originalPacks = List.copyOf(packs.getSelectedIds());
@@ -32,18 +40,18 @@ final class ClassicOpenGlShaderSmoke {
   }
 
   boolean tick(Minecraft client) throws Exception {
-    if (!reload.isDone()
+    if ((reload != null && !reload.isDone())
         || client.getOverlay() != null
         || client.player == null
         || client.level == null
         || client.screen != null) return false;
-    reload.join();
+    if (reload != null) reload.join();
     var packs = client.getResourcePackRepository();
     if (packs.getSelectedIds().contains(BROKEN) != (stage == Stage.BROKEN)) {
       throw new AssertionError("The broken shader resource pack was discarded before fallback");
     }
     long swaps = ClassicWindowCapture.swapCount();
-    long count = ClassicPackagedSmoke.presentationCount();
+    long count = presentations.getAsLong();
     if (readyAt < 0) {
       readyAt = swaps + 8;
       baseline = count;
@@ -51,9 +59,11 @@ final class ClassicOpenGlShaderSmoke {
     }
     long draws = count - baseline;
     if (swaps < readyAt || !hasExpectedDraws(draws)) return false;
-    ClassicPackagedSmoke.requireFormat(client, GL30.GL_RGBA16F);
-    String name = stage.name().toLowerCase(java.util.Locale.ROOT);
-    ClassicPackagedSmoke.capture(client, "opengl-shader-" + name + ".png");
+    ClassicOpenGlLifecycle.checkTarget(client);
+    String name = stage.name().toLowerCase(Locale.ROOT);
+    try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+      image.writeToFile(Path.of(client.gameDirectory.getPath(), "opengl-shader-" + name + ".png"));
+    }
     System.out.println("CBBG_CLASSIC_OPENGL_SHADER stage=" + name + " draws=" + draws);
     if (stage == Stage.RESTORED) return true;
     if (stage == Stage.BEFORE) {

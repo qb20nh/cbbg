@@ -189,6 +189,7 @@ sourceSets.create('packagedSmoke') {
 tasks.named('compilePackagedSmokeJava', JavaCompile) {
     source(new File(repositoryRoot, 'renderers/modern/src/gametest/java/com/qb20nh/cbbg/gametest/IrisFixture.java'),
             new File(repositoryRoot, 'renderers/gl3/src/gametest/java/com/qb20nh/cbbg/gametest/IrisImagePixels.java'),
+            new File(repositoryRoot, 'renderers/classic-gl/src/packagedSmoke/java'),
             new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseMapping.java'),
             new File(repositoryRoot, 'core/src/testSupport/java/com/qb20nh/cbbg/reference/DitherReference.java'))
 }

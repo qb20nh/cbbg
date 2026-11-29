@@ -87,7 +87,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     presentations++;
   }
 
-  static long presentationCount() {
+  public static long presentationCount() {
     return presentations;
   }
 
@@ -159,13 +159,16 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     if (pixels) {
       phase = Phase.PIXELS;
     } else if (lifecycle) {
-      lifecycleSmoke = new ClassicOpenGlLifecycle(client);
+      lifecycleSmoke =
+          new ClassicOpenGlLifecycle(client, WORLD, ClassicPackagedSmoke::presentationCount);
       phase = Phase.LIFECYCLE;
     } else if (locales) {
-      localesSmoke = new ClassicLocalesSmoke(client);
+      localesSmoke =
+          new ClassicLocalesSmoke(
+              client, ClassicVulkanSettings::open, ClassicPackagedSmoke::presentationCount, null);
       phase = Phase.LOCALES;
     } else if (shaderRecovery) {
-      shaderSmoke = new ClassicOpenGlShaderSmoke(client);
+      shaderSmoke = new ClassicOpenGlShaderSmoke(client, ClassicPackagedSmoke::presentationCount);
       phase = Phase.SHADER_RECOVERY;
     } else {
       phase = restart ? Phase.RESTARTED_DISABLED : Phase.DITHERED;
@@ -208,7 +211,9 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     boolean passed =
         switch (phase) {
           case IRIS -> irisSmoke.tick(client, ticks, presentations);
-          case PIXELS -> ClassicOpenGlPixels.tick(client, ticks);
+          case PIXELS ->
+              ClassicOpenGlPixels.tick(
+                  client, ticks, mode -> command(client, "cbbg mode set " + mode));
           case LIFECYCLE -> lifecycleSmoke.tick(client);
           case LOCALES -> localesSmoke.tick(client);
           case SHADER_RECOVERY -> shaderSmoke.tick(client);

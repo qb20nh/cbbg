@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 public final class ClassicDither {
@@ -27,13 +28,12 @@ public final class ClassicDither {
     return shaderLoadFailed || ClassicNoise.hasFailed() || backendFailure.getAsBoolean();
   }
 
-  private static ShaderInstance shader;
+  private static @Nullable ShaderInstance shader;
   private static boolean shaderLoadFailed;
-  private static NativeImage[] images;
-  private static int[] textures;
+  private static NativeImage @Nullable [] images;
+  private static int @Nullable [] textures;
   private static int nextFrame;
   private static int lastFrame;
-  private static long presentations;
 
   private ClassicDither() {}
 
@@ -82,26 +82,32 @@ public final class ClassicDither {
     nextFrame = 0;
   }
 
+  @SuppressWarnings("ReferenceEquality") // Match the main framebuffer instance.
+  private static boolean isDitherTarget(RenderTarget target) {
+    return target == Minecraft.getInstance().getMainRenderTarget() && CbbgClient.isEnabled();
+  }
+
   public static boolean needsShaderPresentation(RenderTarget target) {
-    return target == Minecraft.getInstance().getMainRenderTarget()
-        && CbbgClient.isEnabled()
+    return isDitherTarget(target)
         && shader != null
         && textures != null
         && !ClassicNoise.hasFailed();
   }
 
   public static ShaderInstance forPresentation(RenderTarget target, ShaderInstance vanilla) {
-    if (!needsShaderPresentation(target)) return vanilla;
+    if (!isDitherTarget(target)) return vanilla;
+    var loadedShader = shader;
+    var loadedTextures = textures;
+    if (loadedShader == null || loadedTextures == null || ClassicNoise.hasFailed()) return vanilla;
     CbbgConfig config = CbbgConfig.get();
     lastFrame = nextFrame;
-    nextFrame = (nextFrame + 1) % textures.length;
-    shader.setSampler("NoiseSampler", textures[lastFrame]);
-    shader.safeGetUniform("Strength").set(config.strength());
+    nextFrame = (nextFrame + 1) % loadedTextures.length;
+    loadedShader.setSampler("NoiseSampler", loadedTextures[lastFrame]);
+    loadedShader.safeGetUniform("Strength").set(config.strength());
     float coordinateScale = RenderScaleCompat.getDitherCoordScale();
-    shader.safeGetUniform("CoordScale").set(coordinateScale, coordinateScale);
-    shader.safeGetUniform("Demo").set(config.mode() == CbbgConfig.Mode.DEMO ? 1f : 0f);
-    presentations++;
-    return shader;
+    loadedShader.safeGetUniform("CoordScale").set(coordinateScale, coordinateScale);
+    loadedShader.safeGetUniform("Demo").set(config.mode() == CbbgConfig.Mode.DEMO ? 1f : 0f);
+    return loadedShader;
   }
 
   static void blitForScreenshot(RenderTarget target) {

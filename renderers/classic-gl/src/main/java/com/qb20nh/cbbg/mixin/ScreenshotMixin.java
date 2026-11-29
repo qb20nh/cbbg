@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Screenshot.class)
 public abstract class ScreenshotMixin {
   @Inject(method = "takeScreenshot", at = @At("HEAD"), cancellable = true)
+  @SuppressWarnings("ReferenceEquality") // Match the main framebuffer instance.
   private static void cbbg$capture(
       RenderTarget target, CallbackInfoReturnable<NativeImage> result) {
     if (target == Minecraft.getInstance().getMainRenderTarget() && CbbgClient.isEnabled()) {

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -21,7 +22,7 @@ public final class ClassicFramebuffers {
   private static final EnumMap<CbbgConfig.PixelFormat, Boolean> SUPPORTED =
       new EnumMap<>(CbbgConfig.PixelFormat.class);
   private static final Set<RenderTarget> TARGETS = Collections.newSetFromMap(new WeakHashMap<>());
-  private static CbbgConfig.PixelFormat previousFormat;
+  private static CbbgConfig.@Nullable PixelFormat previousFormat;
   private static boolean previousActive;
   private static BooleanSupplier noFloatFormats =
       () ->

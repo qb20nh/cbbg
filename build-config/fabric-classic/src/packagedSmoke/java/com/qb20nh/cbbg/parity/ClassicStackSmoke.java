@@ -1,6 +1,5 @@
 package com.qb20nh.cbbg.parity;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.qb20nh.cbbg.parity.mixin.ClassicChatObservation;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,9 +10,6 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.resources.ResourceLocation;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
 
 /** Checks settings, chat persistence and an ImmediatelyFast target in the combined profile. */
 final class ClassicStackSmoke {
@@ -64,52 +60,17 @@ final class ClassicStackSmoke {
   }
 
   private static void checkSignAtlas(Minecraft client) throws Exception {
-    Class<?> type =
-        Class.forName(
-            "net.raphimc.immediatelyfast.feature.sign_text_buffering.SignAtlasFramebuffer");
-    RenderTarget atlas = (RenderTarget) type.getConstructor().newInstance();
-    ResourceLocation textureId = (ResourceLocation) type.getMethod("getTextureId").invoke(atlas);
-    int framebuffer;
-    int texture;
-    try {
+    try (ClassicSignAtlasSmoke atlas = new ClassicSignAtlasSmoke(client)) {
       ClassicPackagedSmoke.command(client, "cbbg mode set enabled");
-      ClassicPackagedSmoke.command(client, "cbbg format set rgba32f");
-      atlas.resize(31, 19, Minecraft.ON_OSX);
-      checkAtlas(client, atlas, textureId);
-      ClassicPackagedSmoke.command(client, "cbbg mode set disabled");
-      atlas.resize(47, 23, Minecraft.ON_OSX);
-      checkAtlas(client, atlas, textureId);
-      framebuffer = atlas.frameBufferId;
-      texture = atlas.getColorTextureId();
-    } finally {
-      ((AutoCloseable) atlas).close();
-      client.getTextureManager().release(textureId);
       ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
+      atlas.resizeAndCheck(31, 19);
+      ClassicPackagedSmoke.command(client, "cbbg mode set disabled");
+      atlas.resizeAndCheck(47, 23);
+    } finally {
       ClassicPackagedSmoke.command(client, "cbbg mode set enabled");
       client.getMainRenderTarget().bindWrite(true);
     }
-    if (GL11.glIsTexture(texture) || GL30.glIsFramebuffer(framebuffer)) {
-      throw new AssertionError("ImmediatelyFast's atlas leaked GPU storage");
-    }
     System.out.println("CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS");
-  }
-
-  private static void checkAtlas(Minecraft client, RenderTarget atlas, ResourceLocation textureId) {
-    ClassicPackagedSmoke.requireFormat(atlas, GL11.GL_RGBA8);
-    if (atlas.getDepthTextureId() != -1
-        || client.getTextureManager().getTexture(textureId).getId() != atlas.getColorTextureId()) {
-      throw new AssertionError(
-          "ImmediatelyFast atlas lost its texture or gained an unexpected depth attachment");
-    }
-    int previous = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
-    GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, atlas.frameBufferId);
-    try {
-      if (GL30.glCheckFramebufferStatus(GL30.GL_READ_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
-        throw new AssertionError("ImmediatelyFast atlas framebuffer is incomplete");
-      }
-    } finally {
-      GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previous);
-    }
   }
 
   private static void verifyChatPersistence(Minecraft client) throws Exception {

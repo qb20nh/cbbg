@@ -1,0 +1,88 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+from forge_runtime_lock import capture_runtime, verify_runtime
+
+
+class ForgeRuntimeLockTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.runtime = Path(temporary.name)
+        self.profile = '1.20.1-forge-47.4.23'
+        self.profile_json = f'versions/{self.profile}/{self.profile}.json'
+        self.profile_jar = f'versions/{self.profile}/{self.profile}.jar'
+        self.metadata = {'id': self.profile, 'inheritsFrom': '1.20.1', 'time': 'old'}
+        self.write(self.profile_json, json.dumps(self.metadata))
+        self.write('versions/1.20.1/1.20.1.json', json.dumps({'id': '1.20.1'}))
+        for name in ('bootstrap.jar', 'module-one.jar', 'module-two.jar', 'patched-client.jar'):
+            self.write('libraries/' + name, name)
+        self.installer = self.runtime / 'installer.jar'
+        with ZipFile(self.installer, 'w') as archive:
+            archive.writestr('version.json', json.dumps(self.metadata))
+        self.command = [
+            'java', '-cp', self.paths('libraries/bootstrap.jar', self.profile_jar),
+            '-p', self.paths('libraries/module-one.jar', 'libraries/module-two.jar'),
+            '-DlibraryDirectory=' + str(self.runtime / 'libraries'), 'Main',
+            '--accessToken', 'must-not-be-recorded',
+        ]
+        self.lock = capture_runtime(self.runtime, self.profile, self.command, self.installer)
+
+    def paths(self, *names):
+        return os.pathsep.join(str(self.runtime / name) for name in names)
+
+    def write(self, name, contents):
+        path = self.runtime / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding='utf-8')
+
+    def verify(self):
+        verify_runtime(self.runtime, self.profile, self.command, self.installer, self.lock)
+
+    def test_round_trip_keeps_modules_and_locks_runtime_only_jars(self):
+        self.assertNotIn('must-not-be-recorded', json.dumps(self.lock))
+        self.assertEqual(self.lock['absentClasspathEntries'], [self.profile_jar])
+        self.assertEqual(self.lock['modulePath'], ['libraries/module-one.jar', 'libraries/module-two.jar'])
+        self.assertIn('libraries/patched-client.jar', self.lock['files'])
+        self.verify()
+
+    def test_rejects_changes_to_runtime_only_jar(self):
+        self.write('libraries/patched-client.jar', 'changed')
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+
+    def test_rejects_module_order_change(self):
+        self.command[4] = self.paths('libraries/module-two.jar', 'libraries/module-one.jar')
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+
+    def test_rejects_new_jar_at_absent_classpath_entry(self):
+        self.write(self.profile_jar, 'unexpected')
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+
+    def test_rejects_additional_and_missing_libraries(self):
+        self.write('libraries/extra.jar', 'unexpected')
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+        (self.runtime / 'libraries/extra.jar').unlink()
+        (self.runtime / 'libraries/patched-client.jar').unlink()
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+
+    def test_only_loader_profile_timestamps_are_ignored(self):
+        self.write(self.profile_json, json.dumps(dict(self.metadata, time='new', releaseTime='new')))
+        self.verify()
+        self.write(self.profile_json, json.dumps(dict(self.metadata, mainClass='changed')))
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()
+
+    def test_rejects_changed_installer_bytes(self):
+        with ZipFile(self.installer, 'a') as archive:
+            archive.writestr('unexpected', 'changed')
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.verify()

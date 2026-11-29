@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.jar.Manifest
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -279,43 +280,91 @@ class PackageChecks {
                 throw new GradleException('Invalid mixin configuration list')
             }
             for (String name : (List<String>) mixins) {
-                Map config = jsonResource(zip, present, name)
-                if (config.required != true) {
-                    throw new GradleException('Mixin configuration must be required: ' + name)
-                }
-                if (config.compatibilityLevel != 'JAVA_' + target.java) {
-                    throw new GradleException('Mixin Java version differs from target: ' + name)
-                }
-                if (!(config[PACKAGE] instanceof String) || !config[PACKAGE]) {
-                    throw new GradleException('Missing mixin package: ' + name)
-                }
-                int count = 0
-                for (String section : ['client', 'mixins', 'server']) {
-                    Object entries = config.get(section, [])
-                    if (!(entries instanceof List)) {
-                        throw new GradleException('Invalid mixin class list: ' + name)
-                    }
-                    for (Object entry : (List) entries) {
-                        if (!(entry instanceof String)) {
-                            throw new GradleException('Invalid mixin class: ' + name)
-                        }
-                        checkClass(present, config[PACKAGE] + '.' + entry)
-                        count++
-                    }
-                }
-                if (!count) {
-                    throw new GradleException('Empty mixin configuration: ' + name)
-                }
-                if (config.containsKey('plugin')) {
-                    checkClass(present, config.plugin)
-                }
-                if (config.containsKey('refmap')) {
-                    jsonResource(zip, present, config.refmap)
-                }
-                declared += count
+                declared += verifyMixinConfiguration(zip, present, name,
+                        jsonResource(zip, present, name), (int) target.java)
             }
             [declared_classes: declared, mixin_configs: mixins.size()]
         }
+    }
+
+    static void verifyForgeMetadata(File artifact, File resources, int javaVersion,
+                                    File mixinExtras, String mixinExtrasVersion) {
+        new ZipFile(artifact).withCloseable { ZipFile zip ->
+            Set<String> present = productionEntries(zip) as Set
+            String mods = 'META-INF/mods.toml'
+            if (!new File(resources, mods).isFile() || !present.contains('META-INF/MANIFEST.MF')) {
+                throw new GradleException('Missing Forge metadata or manifest')
+            }
+            resources.eachFileRecurse(FileType.FILES) { File file ->
+                String path = resources.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/' as char)
+                if (!present.contains(path) || !Arrays.equals(read(zip, path), file.bytes)) {
+                    throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
+                }
+            }
+            Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
+            String mixin = 'cbbg.mixins.json'
+            if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
+                throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
+            }
+            Map config = jsonResource(zip, present, mixin)
+            if (config.refmap != 'cbbg.refmap.json') {
+                throw new GradleException('Missing Forge Mixin refmap declaration')
+            }
+            verifyMixinConfiguration(zip, present, mixin, config, javaVersion)
+
+            String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
+            Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
+            if (nestedJars != ([nested] as Set)) {
+                throw new GradleException('Unexpected Forge nested JARs')
+            }
+            Map metadata = jsonResource(zip, present, 'META-INF/jarjar/metadata.json')
+            String range = '[' + mixinExtrasVersion + ',)'
+            if (metadata.jars != [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                                   version: [range: range, artifactVersion: mixinExtrasVersion],
+                                   path: nested, isObfuscated: false]]) {
+                throw new GradleException('Unexpected Forge JarJar dependency metadata')
+            }
+            if (!Arrays.equals(read(zip, nested), mixinExtras.bytes)) {
+                throw new GradleException('Packaged MixinExtras differs from the resolved dependency')
+            }
+        }
+    }
+
+    private static int verifyMixinConfiguration(ZipFile zip, Set<String> present, String name, Map config,
+                                                int javaVersion) {
+        if (config.required != true) {
+            throw new GradleException('Mixin configuration must be required: ' + name)
+        }
+        if (config.compatibilityLevel != 'JAVA_' + javaVersion) {
+            throw new GradleException('Mixin Java version differs from target: ' + name)
+        }
+        if (!(config[PACKAGE] instanceof String) || !config[PACKAGE]) {
+            throw new GradleException('Missing mixin package: ' + name)
+        }
+        int count = 0
+        for (String section : ['client', 'mixins', 'server']) {
+            Object entries = config.get(section, [])
+            if (!(entries instanceof List)) {
+                throw new GradleException('Invalid mixin class list: ' + name)
+            }
+            for (Object entry : (List) entries) {
+                if (!(entry instanceof String)) {
+                    throw new GradleException('Invalid mixin class: ' + name)
+                }
+                checkClass(present, config[PACKAGE] + '.' + entry)
+                count++
+            }
+        }
+        if (!count) {
+            throw new GradleException('Empty mixin configuration: ' + name)
+        }
+        if (config.containsKey('plugin')) {
+            checkClass(present, config.plugin)
+        }
+        if (config.containsKey('refmap')) {
+            jsonResource(zip, present, config.refmap)
+        }
+        count
     }
 
     static Map verifyCandidatePackage(File base, Map targetRecord, Map specification,

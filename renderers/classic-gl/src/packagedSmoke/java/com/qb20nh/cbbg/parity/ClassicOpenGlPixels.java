@@ -7,26 +7,36 @@ import com.qb20nh.cbbg.reference.DitherReference;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 /** Compares the normal window blit and screenshot to a deterministic CPU fixture. */
+@NullMarked
 public final class ClassicOpenGlPixels {
   private static final String[] MODES = {"demo", "enabled", "disabled"};
   private static final int STRIPS = 32;
+  private static final @Nullable String ALLOCATION_FAULT =
+      System.getProperty("cbbg.test.openGlAllocation");
   private static final boolean EIGHT_BIT =
-      "both".equals(System.getProperty("cbbg.test.openGlAllocation"));
-  private static int phase = 0;
+      "both".equals(ALLOCATION_FAULT) || "half".equals(ALLOCATION_FAULT);
+  private static int phase;
   private static int readyAt = -1;
-  private static boolean requested = false;
-  private static boolean drawn = false;
-  private static long initialDraws;
+  private static boolean requested;
+  private static boolean drawn;
+
+  @FunctionalInterface
+  interface ModeCommand {
+    void set(String mode) throws Exception;
+  }
 
   private ClassicOpenGlPixels() {}
 
-  static boolean tick(Minecraft client, int tick) throws Exception {
+  static boolean tick(Minecraft client, int tick, ModeCommand command) throws Exception {
     if (readyAt < 0) readyAt = tick + 8;
     if (tick < readyAt) return false;
     if (!requested) {
@@ -38,40 +48,51 @@ public final class ClassicOpenGlPixels {
     boolean enabled = !mode.equals("disabled");
     compare(client.gameDirectory.toPath(), mode, enabled);
     if (++phase == MODES.length) return true;
-    ClassicPackagedSmoke.command(client, "cbbg mode set " + MODES[phase]);
+    command.set(MODES[phase]);
     readyAt = tick + 8;
     requested = false;
     drawn = false;
     return false;
   }
 
-  public static void beforeBlit(Minecraft client) {
+  public static void beforeBlit(Minecraft client, LongSupplier presentationCount) {
     if (!requested || drawn) return;
     RenderTarget target = client.getMainRenderTarget();
     String mode = MODES[phase];
     int format = mode.equals("disabled") || EIGHT_BIT ? GL11.GL_RGBA8 : GL30.GL_RGBA16F;
-    ClassicPackagedSmoke.requireFormat(target, format);
+    int texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+    GlStateManager._bindTexture(target.getColorTextureId());
+    try {
+      if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+          != format) {
+        throw new AssertionError("Unexpected OpenGL pixel fixture format for " + mode);
+      }
+    } finally {
+      GlStateManager._bindTexture(texture);
+    }
     System.out.println("CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode=" + mode + " format=" + format);
     fill(target);
-    initialDraws = ClassicPackagedSmoke.presentationCount();
+    long initialDraws = presentationCount.getAsLong();
     Path directory = client.gameDirectory.toPath();
     try (NativeImage capture = Screenshot.takeScreenshot(target)) {
       capture.writeToFile(directory.resolve("opengl-shot-" + mode + ".png"));
     } catch (IOException failure) {
       throw new IllegalStateException("Could not save the OpenGL screenshot", failure);
     }
-    ClassicWindowCapture.requestPixels(client, "opengl-window-" + mode + ".png");
+    ClassicWindowCapture.requestPixels(
+        client,
+        "opengl-window-" + mode + ".png",
+        () -> checkDraws(mode, presentationCount.getAsLong() - initialDraws));
     drawn = true;
   }
 
-  static void checkDraws() {
-    long draws = ClassicPackagedSmoke.presentationCount() - initialDraws;
-    int expected = MODES[phase].equals("disabled") ? 0 : 2;
+  private static void checkDraws(String mode, long draws) {
+    int expected = mode.equals("disabled") ? 0 : 2;
     if (draws != expected) {
       throw new AssertionError(
           "Unexpected OpenGL screenshot and presentation dither draws: " + draws);
     }
-    System.out.println("CBBG_CLASSIC_OPENGL_PIXEL_DRAWS mode=" + MODES[phase] + " draws=" + draws);
+    System.out.println("CBBG_CLASSIC_OPENGL_PIXEL_DRAWS mode=" + mode + " draws=" + draws);
   }
 
   private static void fill(RenderTarget target) {
@@ -120,7 +141,6 @@ public final class ClassicOpenGlPixels {
       requireDimensions(presented, width, height);
       requireDimensions(noise, 16, 16);
       boolean demo = mode.equals("demo");
-      int strength = enabled ? 2 : 0;
       int screenshotErrors = 0;
       int windowErrors = 0;
       int topOriginErrors = 0;
@@ -141,10 +161,10 @@ public final class ClassicOpenGlPixels {
             float input = referenceInput(x * STRIPS / width, y < height / 2, channel);
             int expected =
                 DitherReference.shaderChannel(
-                    input, (sample >>> shift) & 255, strength, x, width, demo);
+                    input, (sample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
             int topExpected =
                 DitherReference.shaderChannel(
-                    input, (topSample >>> shift) & 255, strength, x, width, demo);
+                    input, (topSample >>> shift) & 255, enabled ? 2 : 0, x, width, demo);
             int pixel = (window >>> shift) & 255;
             if (((shot >>> shift) & 255) != expected) screenshotErrors++;
             if (pixel != expected) windowErrors++;

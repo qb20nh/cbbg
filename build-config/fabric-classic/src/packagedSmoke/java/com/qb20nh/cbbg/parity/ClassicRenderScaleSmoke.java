@@ -42,6 +42,7 @@ final class ClassicRenderScaleSmoke {
     linearField = config.getClass().getField("forceLinear");
     savedScale = scaleField.getFloat(config);
     savedLinear = linearField.getBoolean(config);
+    ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
     configure(client, ticks);
   }
 

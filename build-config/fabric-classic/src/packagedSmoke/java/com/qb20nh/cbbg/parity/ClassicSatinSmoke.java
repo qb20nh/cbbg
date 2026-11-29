@@ -129,7 +129,6 @@ final class ClassicSatinSmoke {
         checks++;
       }
     } finally {
-      ClassicPackagedSmoke.command(client, "cbbg format set rgba16f");
       ClassicPackagedSmoke.command(client, "cbbg mode set demo");
       main.bindWrite(true);
     }

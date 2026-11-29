@@ -17,6 +17,23 @@ def profile_sha256(data, *, exclude_timestamps):
         data = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
     return hashlib.sha256(data).hexdigest()
 
+def installed_profiles(runtime, profile):
+    profiles = []
+    files = {}
+    current = profile
+    while current is not None:
+        if (not isinstance(current, str) or not re.fullmatch(r'[A-Za-z0-9_.+\-]+', current)
+                or current in ('.', '..') or current in profiles):
+            raise ValueError('Invalid or cyclic profile inheritance')
+        profiles.append(current)
+        name = f'versions/{current}/{current}.json'
+        metadata = json.loads((runtime / name).read_text(encoding='utf-8'))
+        if metadata.get('id') != current:
+            raise ValueError('Profile identity mismatch')
+        files[name] = metadata
+        current = metadata.get('inheritsFrom')
+    return profiles, files
+
 
 def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=True):
     runtime = Path(runtime).absolute()
@@ -32,20 +49,8 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
     if not classpath or any(not path for path in classpath):
         raise ValueError('Empty launch classpath')
     classpath = [relative(path) for path in classpath]
-    files = set(classpath)
-    profiles = []
-    current = profile
-    while current is not None:
-        if (not isinstance(current, str) or not re.fullmatch(r'[A-Za-z0-9_.+\-]+', current)
-                or current in ('.', '..') or current in profiles):
-            raise ValueError('Invalid or cyclic profile inheritance')
-        profiles.append(current)
-        name = f'versions/{current}/{current}.json'
-        metadata = json.loads((runtime / name).read_text(encoding='utf-8'))
-        if metadata.get('id') != current:
-            raise ValueError('Profile identity mismatch')
-        files.add(name)
-        current = metadata.get('inheritsFrom')
+    profiles, profile_files = installed_profiles(runtime, profile)
+    files = set(classpath) | profile_files.keys()
 
     native_directories = [relative(arg.split('=', 1)[1]) for arg in command
                           if arg.startswith('-Djava.library.path=')]
