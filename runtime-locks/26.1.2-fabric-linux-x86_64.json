@@ -58,8 +58,8 @@
     "libraries/org/jcraft/jorbis/0.0.17/jorbis-0.0.17.jar",
     "libraries/org/joml/joml/1.10.8/joml-1.10.8.jar",
     "libraries/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
-    "libraries/org/lwjgl/lwjgl-freetype/3.4.1/lwjgl-freetype-3.4.1.jar",
-    "libraries/org/lwjgl/lwjgl-freetype/3.4.1/lwjgl-freetype-3.4.1-natives-linux.jar",
+    "libraries/org/lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar",
+    "libraries/org/lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/lwjgl-freetype-3.4.1-mojang-2.15.0.3-natives-linux.jar",
     "libraries/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1.jar",
     "libraries/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1-natives-linux.jar",
     "libraries/org/lwjgl/lwjgl-jemalloc/3.4.1/lwjgl-jemalloc-3.4.1.jar",
@@ -127,8 +127,8 @@
     "libraries/org/jcraft/jorbis/0.0.17/jorbis-0.0.17.jar": "e067f29a3701426b67ed973036949c6e58ca5bb53eef7240b2e71e286d252a9e",
     "libraries/org/joml/joml/1.10.8/joml-1.10.8.jar": "bf19510145178df82cd3bd37edd514c13f411531ec5545299fd3abcbc98fe7c2",
     "libraries/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
-    "libraries/org/lwjgl/lwjgl-freetype/3.4.1/lwjgl-freetype-3.4.1-natives-linux.jar": "b839414c52a97548e5358727494145e5b61a6fc2e76741646b3117da02751c5a",
-    "libraries/org/lwjgl/lwjgl-freetype/3.4.1/lwjgl-freetype-3.4.1.jar": "c57a40cedf39c4f3dfe25df596c0933cecb91d323c3fc4c2ed08661d1b79d8c7",
+    "libraries/org/lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/lwjgl-freetype-3.4.1-mojang-2.15.0.3-natives-linux.jar": "02d5ce23f5265c53114dd6c7470126a1c5014213048d4f93740b13a381314078",
+    "libraries/org/lwjgl/lwjgl-freetype/3.4.1-mojang-2.15.0.3/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar": "a58281f0c3513615b0a5dbfc573a62aa2a29f9c66cdd8753e71c6d4f6281d773",
     "libraries/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1-natives-linux.jar": "d73bb4d13d636ac7e5af1a9ba1067320ba7b529d46a08da86e5f6e96d7f5b4cb",
     "libraries/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1.jar": "c2d93964f0a8b2a846708c7fb1b0a095e7d79dce8ea4c543969ffef508027190",
     "libraries/org/lwjgl/lwjgl-jemalloc/3.4.1/lwjgl-jemalloc-3.4.1-natives-linux.jar": "47beb71c1d1c2dfc90c2c044671a6f63069eb274f77ea6cbe7967f53acf827bc",
@@ -149,9 +149,9 @@
     "libraries/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c",
     "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb",
     "libraries/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
-    "versions/26.1.2/26.1.2.json": "bedfd4c667d5f73d725fb9bdbf53efa13b8026b8c00e1eb1ab789c25ffbf5ca0",
+    "versions/26.1.2/26.1.2.json": "9f47a97f2238bb305f390c1127b8081cf452116341d979de4497dcfde67f28d9",
     "versions/fabric-loader-0.19.5-26.1.2/fabric-loader-0.19.5-26.1.2.jar": "b1b3158572666445eff01e82fad8c7de2e4953db6d354f311730d77a8359d0b0",
-    "versions/fabric-loader-0.19.5-26.1.2/fabric-loader-0.19.5-26.1.2.json": "c22fb02a9e519f8980eb8fb7a433393a06e10672714f6d76b6a12ff463e0f5ef"
+    "versions/fabric-loader-0.19.5-26.1.2/fabric-loader-0.19.5-26.1.2.json": "ee944037014e6e55045f8b166ab7b3aa15f52427540397bfb7cbce7cb02a57ee"
   },
   "profileTimestampFieldsExcluded": [
     "time",
