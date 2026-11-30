@@ -65,6 +65,21 @@ class PublicationTest {
         assertEquals('fabric-api:requiredDependency', record.curseforge.relations)
         assertEquals('release', record.modrinth.version_type)
     }
+    @Test
+    void publishesLegacyFabricWithTheLegacyApiAndPlatformLoaderNames() {
+        for (String minecraft : ['1.7.10', '1.12.2']) {
+            fixture = CandidateFixture.create(new File(directory, minecraft), true, false,
+                    minecraft, null, 'legacy-fabric')
+            Map record = metadata().records[0]
+            assertEquals([minecraft + '-legacy-fabric'], record.targets)
+            assertEquals([minecraft], record.modrinth.game_versions)
+            assertEquals(['legacy-fabric'], record.modrinth.loaders)
+            assertEquals('1.4.0+mc' + minecraft + '-legacy-fabric', record.modrinth.version_number)
+            assertEquals(['legacy-fabric-api'], record.modrinth.required_projects)
+            assertEquals([minecraft, 'Java 8', 'Fabric', 'Environment:Client'], record.curseforge.version_labels)
+            assertEquals('legacy-fabric-api:requiredDependency', record.curseforge.relations)
+        }
+    }
 
     @Test
     void targetReleaseKeepsStableChannelAndArtifactVersion() {

@@ -26,7 +26,9 @@ from fabric_classic_scenarios import (CLASSIC_CACHE_FRAMES, CLASSIC_CACHE_MANIFE
                                       retain_classic_cache,
                                       validate_classic_choice, vulkan_probe_agent)
 from fabric_dependency_lock import verify_dependencies, verify_gametest_api
-from fabric_runtime_lock import verify_runtime
+from fabric_legacy_scenarios import (LEGACY_CONFIG, LEGACY_EVIDENCE, LEGACY_OPTIONS,
+                                     legacy_result, legacy_scenarios)
+from fabric_runtime_lock import resolve_fabric_command, verify_runtime
 from fabric_scenario_evidence import (STARTUP_CACHE_FILES, STARTUP_DRIVER, graphics_identity,
                                       validate_scenarios, validate_shutdown, validate_startup)
 from runtime_catalog import load_catalog, select_targets
@@ -65,23 +67,37 @@ def prepare_startup_cache(game, evidence, mode, source):
     (evidence / 'startup-input.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
+def _git_output(root, *arguments):
+    git = shutil.which('git')
+    if git is None:
+        raise FileNotFoundError('Git is required to record the acceptance source')
+    return subprocess.check_output([os.path.abspath(git), *arguments], cwd=root, text=True)
+
+
 def source_dirty(root):
     # Local plans and test records are deliberately excluded from version control.
-    return bool(subprocess.check_output(
-        ['git', 'status', '--porcelain', '--untracked-files=all', '--', '.',
-         ':(top,exclude)docs/**'], cwd=root))
+    return bool(_git_output(root, 'status', '--porcelain', '--untracked-files=all', '--', '.',
+                            ':(top,exclude)docs/**'))
 
 
-def java_identity(executable):
+def java_identity(executable, *, legacy=False):
     executable = Path(executable).resolve()
     result = subprocess.run([str(executable), '-version'], capture_output=True,
                             text=True, check=True, timeout=15)
     home = executable.parent.parent
-    return {'executable': str(executable), 'versionOutput': (result.stdout + result.stderr).strip(),
-            'files': {name: digest(path) for name, path in {
-                'java': executable, 'release': home / 'release',
-                'modules': home / 'lib/modules',
-                'libjvm': home / 'lib/server/libjvm.so'}.items()}}
+    version_output = (result.stdout + result.stderr).strip()
+    if legacy:
+        if 'version "1.8.0_' not in version_output:
+            raise ValueError('Legacy Fabric acceptance requires Java 8')
+        release = home.parent / 'release' if home.name == 'jre' else home / 'release'
+        files = {'release': release, 'rt.jar': home / 'lib/rt.jar',
+                 'libjvm': home / 'lib/amd64/server/libjvm.so'}
+    else:
+        files = {'release': home / 'release', 'modules': home / 'lib/modules',
+                 'libjvm': home / 'lib/server/libjvm.so'}
+    files['java'] = executable
+    return {'executable': str(executable), 'versionOutput': version_output,
+            'files': {name: digest(path) for name, path in files.items()}}
 
 
 def validate_restart_choice(backend, scenarios, profile, *, require_shader=True):
@@ -120,8 +136,9 @@ def verify_external_library(candidate, library):
 def _parse_launch_options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=[target['id'] for target in load_catalog()['targets']
-                                            if target['loader'] == 'fabric'
-                                            and target.get('buildProfile') in ('fabric-modern', 'fabric-upstream', 'fabric-classic')],
+                                            if target['loader'] in ('fabric', 'legacy-fabric')
+                                            and target.get('buildProfile') in ('fabric-modern', 'fabric-upstream',
+                                                                              'fabric-classic', 'legacy-fabric')],
                         default='26.3-fabric')
     for name in ('runtime', 'java', 'game-dir', 'candidate', 'driver',
                  'runtime-lock', 'dependency-lock', 'xdg-runtime-dir'):
@@ -169,7 +186,17 @@ def _read_initial_config(args, parser):
     return initial_config
 
 
-def _validate_target_options(args, parser, classic, initial_config):
+def _validate_target_options(args, parser, classic, initial_config, *, legacy=False):
+    if legacy:
+        if (not args.x_display or args.backend != 'opengl'
+                or any((args.classic_scenario, args.gametest_api, args.gametest_api_version,
+                        args.dsa_mode, args.startup_mode, args.startup_cache, args.restart_phase,
+                        args.test_dependency_minimums, args.external_library,
+                        args.loader_version, args.fabric_api_version))):
+            parser.error('Legacy Fabric runs require the locked OpenGL presentation driver and an X display')
+        if initial_config is not None and json.loads(initial_config) != LEGACY_CONFIG:
+            parser.error('Legacy Fabric settings differ from the fixed workload')
+        return (json.dumps(LEGACY_CONFIG, indent=2) + '\n').encode()
     if classic:
         if (not args.classic_scenario or not args.x_display
                 or any((args.gametest_api, args.gametest_api_version, args.dsa_mode,
@@ -200,7 +227,7 @@ def _runtime_target(args, parser, target, gametest_version):
     return target
 
 
-def _resolve_launch_dependencies(args, parser, target, gametest_target, classic):
+def _resolve_launch_dependencies(args, parser, target, gametest_target, packaged):
     dependencies = {}
     for value in args.dependency:
         name, separator, path = value.partition('=')
@@ -210,16 +237,18 @@ def _resolve_launch_dependencies(args, parser, target, gametest_target, classic)
     dependency_bytes = args.dependency_lock.read_bytes()
     dependency_lock = json.loads(dependency_bytes)
     verify_dependencies(target, args.compat, dependencies, dependency_lock)
-    if not classic:
+    if not packaged:
         verify_gametest_api(gametest_target, args.gametest_api, dependency_lock)
     return dependencies, dependency_bytes, dependency_lock
 
 
-def _read_driver_scenarios(args, classic):
+def _read_driver_scenarios(args, classic, *, legacy=False):
     with zipfile.ZipFile(args.driver) as jar:
         metadata = json.loads(jar.read('fabric.mod.json'))
     driver_id = metadata['id']
-    if classic:
+    if legacy:
+        expected = legacy_scenarios(metadata)
+    elif classic:
         validate_classic_choice(metadata, args.classic_scenario, args.compat, args.backend)
         expected = [args.classic_scenario]
     else:
@@ -256,12 +285,15 @@ def _validate_driver_selection(args, parser, expected, initial_config, classic):
 
 
 def _build_launch_command(args, get_minecraft_command, target, gametest_target, classic, runtime,
-                          game, evidence, identity, driver_id, probe_agent):
+                          game, evidence, identity, driver_id, probe_agent, *, legacy=False):
     display_jvm_arguments = ['-DMC_DEBUG_ENABLED=true',
                              '-DMC_DEBUG_PREFER_WAYLAND=' + str(bool(args.wayland_display)).lower()]
     width, height = classic_viewport(args.classic_scenario) if classic else (960, 540)
     jvm_arguments = ['-XX:-CreateCoredumpOnCrash', '-Djava.awt.headless=true']
-    if classic:
+    if legacy:
+        jvm_arguments = ['-Xms256m', '-Xmx1g', '-XX:ActiveProcessorCount=2',
+                         '-Dcbbg.test.optimizedReport=' + str(evidence / LEGACY_EVIDENCE[2])]
+    elif classic:
         jvm_arguments += classic_jvm_arguments(game / 'mods/candidate.jar',
                                                args.classic_scenario, args.backend, args.compat,
                                                args.restart_phase)
@@ -286,7 +318,9 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
         'jvmArguments': jvm_arguments, 'customResolution': True,
         'resolutionWidth': str(width), 'resolutionHeight': str(height)})
-    if not classic:
+    if legacy:
+        command = resolve_fabric_command(runtime, identity, command)
+    elif not classic:
         command += ['--graphicsBackend', args.backend, '--vulkanValidation', '--renderDebugLabels']
     runtime_bytes = args.runtime_lock.read_bytes()
     verify_runtime(runtime, identity, command, json.loads(runtime_bytes))
@@ -316,7 +350,7 @@ def _launch_environment(args, classic):
     return environment
 
 
-def _stage_game_directory(args, game, dependencies, classic):
+def _stage_game_directory(args, game, dependencies, packaged):
     # A new directory prevents interference with personal profiles and stale evidence.
     if args.restart_phase != 'verify':
         game.mkdir(parents=True, exist_ok=False)
@@ -326,7 +360,7 @@ def _stage_game_directory(args, game, dependencies, classic):
     (game / 'natives').mkdir(exist_ok=True)
     sources = {'candidate.jar': args.candidate, 'driver.jar': args.driver,
                **{name + '.jar': path for name, path in dependencies.items()}}
-    if not classic:
+    if not packaged:
         sources['fabric-gametest-api.jar'] = args.gametest_api
     if args.external_library:
         sources['external-library.jar'] = args.external_library
@@ -437,7 +471,7 @@ def _stage_dependency_overrides(args, game, receipt):
 
 
 def _stage_installed_jars(args, evidence, receipt, mods, sources, dependencies, dependency_lock,
-                           target, gametest_target, classic, probe_agent):
+                           target, gametest_target, packaged, probe_agent):
     for name, source in sources.items():
         if args.restart_phase != 'verify':
             shutil.copyfile(source, mods / name)
@@ -447,7 +481,7 @@ def _stage_installed_jars(args, evidence, receipt, mods, sources, dependencies, 
     if probe_agent:
         with zipfile.ZipFile(mods / 'driver.jar') as driver:
             (evidence / probe_agent).write_bytes(driver.read(probe_agent))
-    if not classic:
+    if not packaged:
         verify_gametest_api(gametest_target, mods / 'fabric-gametest-api.jar', dependency_lock)
 
 
@@ -482,8 +516,11 @@ def _retain_classic_outputs(args, game, evidence, probe_agent):
 
 
 
-def _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent):
-    if classic:
+def _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent,
+                          *, legacy=False):
+    if legacy:
+        scenarios, receipt['graphics'] = legacy_result(evidence, log_text, result.returncode, receipt['java'])
+    elif classic:
         _retain_classic_outputs(args, game, evidence, probe_agent)
         scenarios, receipt['graphics'] = classic_result(
             args.classic_scenario, args.compat, args.backend, log_text, evidence, result.returncode,
@@ -515,12 +552,25 @@ def _write_launch_receipt(game, evidence, log_path, receipt_path, receipt):
     pending_receipt.replace(receipt_path)
 
 
+def _stage_runtime_fixtures(args, game, evidence, receipt, initial_config, classic, legacy):
+    _stage_initial_config(args, game, evidence, receipt, initial_config, classic)
+    if legacy:
+        (game / 'options.txt').write_text(LEGACY_OPTIONS)
+        shutil.copyfile(game / 'options.txt', evidence / LEGACY_EVIDENCE[1])
+    if classic and args.restart_phase != 'verify':
+        _stage_classic_fixtures(args, game, evidence)
+    if args.startup_mode:
+        prepare_startup_cache(game, evidence, args.startup_mode, args.startup_cache)
+
+
 def main():
     parser, args = _parse_launch_options()
     initial_config = _read_initial_config(args, parser)
     target = select_targets(load_catalog(), args.target)[0]
     classic = target.get('buildProfile') == 'fabric-classic'
-    initial_config = _validate_target_options(args, parser, classic, initial_config)
+    legacy = target['loader'] == 'legacy-fabric'
+    packaged = classic or legacy
+    initial_config = _validate_target_options(args, parser, classic, initial_config, legacy=legacy)
     gametest_target = target
     gametest_version = target['dependencies']['fabricApi']
     target = _runtime_target(args, parser, target, gametest_version)
@@ -529,8 +579,8 @@ def main():
     from minecraft_launcher_lib.command import get_minecraft_command
 
     dependencies, dependency_bytes, dependency_lock = _resolve_launch_dependencies(
-        args, parser, target, gametest_target, classic)
-    driver_id, expected = _read_driver_scenarios(args, classic)
+        args, parser, target, gametest_target, packaged)
+    driver_id, expected = _read_driver_scenarios(args, classic, legacy=legacy)
     _validate_driver_selection(args, parser, expected, initial_config, classic)
 
     runtime = args.runtime.resolve()
@@ -542,13 +592,13 @@ def main():
     probe_agent = vulkan_probe_agent(args.classic_scenario) if classic else None
     command, runtime_bytes = _build_launch_command(
         args, get_minecraft_command, target, gametest_target, classic, runtime,
-        game, evidence, identity, driver_id, probe_agent)
-    java = java_identity(args.java)
+        game, evidence, identity, driver_id, probe_agent, legacy=legacy)
+    java = java_identity(args.java, legacy=legacy)
     environment = _launch_environment(args, classic)
 
-    mods, sources = _stage_game_directory(args, game, dependencies, classic)
+    mods, sources = _stage_game_directory(args, game, dependencies, packaged)
     receipt = {'target': args.target, 'backendRequested': args.backend, 'profile': args.compat,
-               'gametestApiVersion': gametest_version,
+               'gametestApiVersion': None if packaged else gametest_version,
                'timeoutSeconds': args.timeout, 'releaseAcceptance': False,
                'java': java, 'host': {'system': platform.system(), 'machine': platform.machine()},
                'catalogSha256': digest(ROOT / 'targets.json'),
@@ -557,34 +607,31 @@ def main():
                'requestedDsaMode': args.dsa_mode,
                'runtimeLockSha256': hashlib.sha256(runtime_bytes).hexdigest(),
                'dependencyLockSha256': hashlib.sha256(dependency_bytes).hexdigest(),
-               'sourceHead': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
-                                                     text=True).strip(),
+               'sourceHead': _git_output(ROOT, 'rev-parse', 'HEAD').strip(),
                'sourceDirty': source_dirty(ROOT),
                'artifacts': {}, 'restartPhase': args.restart_phase,
-               'startupMode': args.startup_mode}
-    receipt['dependencyMinimumTest'] = args.test_dependency_minimums
+               'startupMode': args.startup_mode,
+               'dependencyMinimumTest': args.test_dependency_minimums}
     if classic:
         receipt['classicScenario'] = args.classic_scenario
-        receipt['gametestApiVersion'] = None
     if args.restart_phase == 'verify':
         _verify_prepared_restart(
             args, game, mods, evidence, log_path, receipt_path, receipt, sources, classic)
     try:
-        _stage_initial_config(args, game, evidence, receipt, initial_config, classic)
-        if classic and args.restart_phase != 'verify':
-            _stage_classic_fixtures(args, game, evidence)
-        if args.startup_mode:
-            prepare_startup_cache(game, evidence, args.startup_mode, args.startup_cache)
+        _stage_runtime_fixtures(args, game, evidence, receipt, initial_config, classic, legacy)
         _stage_dependency_overrides(args, game, receipt)
         _stage_installed_jars(
             args, evidence, receipt, mods, sources, dependencies, dependency_lock,
-            target, gametest_target, classic, probe_agent)
+            target, gametest_target, packaged, probe_agent)
         with log_path.open('w') as log:
             result = subprocess.run(command, cwd=game, env=environment, stdout=log,
                                     stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
         receipt['exitCode'] = result.returncode
+        if legacy:
+            verify_runtime(runtime, identity, command, json.loads(runtime_bytes))
         log_text = log_path.read_text()
-        _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent)
+        _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent,
+                              legacy=legacy)
     except Exception as failure:
         receipt['failure'] = {'type': type(failure).__name__, 'message': str(failure)}
         raise

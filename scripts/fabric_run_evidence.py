@@ -11,6 +11,7 @@ from fabric_classic_scenarios import (CLASSIC_LOCALES, CLASSIC_MODE_RESTART, CLA
                                       classic_result, packaged_locale_counts, validate_classic_choice,
                                       vulkan_probe_agent)
 from fabric_dependency_lock import verify_dependencies, verify_gametest_api
+from fabric_legacy_scenarios import LEGACY_EVIDENCE, legacy_result, legacy_scenarios
 from fabric_parity_runtime import restart_state, validate_restart_choice, verify_external_library
 from fabric_scenario_evidence import graphics_identity, validate_scenarios, validate_shutdown, validate_startup
 from parity_evidence import EvidenceError, checked_file, digest, read_json
@@ -72,14 +73,20 @@ def _verify_installed_jars(report, game, target, profile, candidate_sha256, driv
 def _expected_run_scenarios(report, target, installed, lock, profile, backend, classic):
     with zipfile.ZipFile(installed['driver.jar']) as jar:
         metadata = json.loads(jar.read('fabric.mod.json'))
-    if classic:
+    legacy = target.get('loader') == 'legacy-fabric'
+    if classic or legacy:
         if (report.get('startupMode') is not None or report.get('gametestApiVersion') is not None
                 or report.get('dependencyMinimumTest') is not False
                 or {'fabric-gametest-api.jar', 'external-library.jar'} & installed.keys()):
-            raise EvidenceError('Unexpected non-classic fixtures in classic run')
-        scenario = report.get('classicScenario')
-        validate_classic_choice(metadata, scenario, profile, backend)
-        expected = [scenario]
+            raise EvidenceError('Unexpected GameTest or external library fixtures in packaged smoke run')
+        if legacy:
+            if 'classicScenario' in report:
+                raise EvidenceError('Unexpected classic scenario in Legacy Fabric run')
+            expected = legacy_scenarios(metadata)
+        else:
+            scenario = report.get('classicScenario')
+            validate_classic_choice(metadata, scenario, profile, backend)
+            expected = [scenario]
     else:
         if 'fabric-gametest-api.jar' not in installed:
             raise EvidenceError('Missing gametest API')
@@ -113,8 +120,13 @@ def _verify_saved_evidence(report, game, installed, target, profile, backend, ex
     directory = 'evidence-' + restart_phase if restart_phase else 'evidence'
     trace_name = directory + '/scenarios.tsv'
     context_name = directory + '/graphics-context.json'
-    required = ({log_name, directory + '/initial-cbbg.json', directory + '/initial-options.txt'}
-                if classic else {log_name, trace_name, context_name})
+    legacy = target.get('loader') == 'legacy-fabric'
+    if legacy:
+        required = {log_name, *(directory + '/' + name for name in LEGACY_EVIDENCE)}
+    elif classic:
+        required = {log_name, directory + '/initial-cbbg.json', directory + '/initial-options.txt'}
+    else:
+        required = {log_name, trace_name, context_name}
     if not required <= evidence.keys():
         raise EvidenceError('Missing log, scenario trace or graphics context')
     actual_files = {log_name} | {
@@ -124,7 +136,11 @@ def _verify_saved_evidence(report, game, installed, target, profile, backend, ex
     paths = {name: checked_file(game, {'path': name, 'sha256': checksum})
              for name, checksum in evidence.items()}
     log = paths[log_name].read_text()
-    if classic:
+    if legacy:
+        if report.get('initialConfigSha256') != evidence[directory + '/' + LEGACY_EVIDENCE[0]]:
+            raise EvidenceError('Legacy Fabric initial config differs from saved evidence')
+        results, graphics = legacy_result(game / directory, log, report['exitCode'], report['java'])
+    elif classic:
         scenario = expected[0]
         _verify_classic_fixtures(report, directory, paths, installed, scenario)
         results, graphics = classic_result(scenario, profile, backend, log, game / directory,
@@ -145,8 +161,10 @@ def _verify_saved_evidence(report, game, installed, target, profile, backend, ex
 def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
                 driver_sha256, catalog_path, runtime_lock_path, dependency_lock_path,
                 restart_phase=None):
-    if target.get('loader') != 'fabric':
-        raise EvidenceError('Fabric run validation requires a Fabric target')
+    if target.get('loader') not in ('fabric', 'legacy-fabric'):
+        raise EvidenceError('Run validation requires a Fabric target or a Legacy Fabric target')
+    if target['loader'] == 'legacy-fabric' and restart_phase is not None:
+        raise EvidenceError('Legacy Fabric presentation runs use a fresh client')
     receipt_path = Path(receipt_path)
     game = receipt_path.parent.resolve()
     report = read_json(receipt_path)

@@ -33,7 +33,7 @@ class TargetsPlugin implements Plugin<Project> {
         }
         def toolchains = project.extensions.getByType(JavaToolchainService)
         Map<String, String> forwarded = [:]
-        ['compat', 'backend', 'testJava', 'testRenderScale'].each { key ->
+        ['compat', 'backend', 'testJava', 'testRenderScale', 'legacyVerification'].each { key ->
             def value = project.providers.gradleProperty(key)
             if (value.present) {
                 forwarded[key] = value.get()

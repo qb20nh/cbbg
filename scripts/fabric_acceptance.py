@@ -7,6 +7,7 @@ import re
 import zipfile
 
 from fabric_classic_scenarios import classic_scenarios
+from fabric_legacy_scenarios import legacy_scenarios
 from fabric_run_evidence import verify_run, verify_restart
 from fabric_scenario_evidence import STARTUP_DRIVER
 from candidate_manifest import client_candidate
@@ -25,9 +26,28 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
         if root.resolve() not in metadata_path.parents:
             raise EvidenceError('Ordinary metadata is outside the repository')
     metadata = read_json(metadata_path)
-    library = contract.get('product') == 'lib'
     classic = target.get('buildProfile') == 'fabric-classic'
-    ordinary, supported_scenarios = _ordinary_scenarios(metadata, library, classic)
+    profiles, ordinary_suite, supported_scenarios = _ordinary_plan(target, contract, metadata, classic)
+    suites = [ordinary_suite, *_additional_suites(contract['additionalRuns'], profiles, classic)]
+    names = set()
+    runs = []
+    for suite in suites:
+        name = suite['suite']
+        if not isinstance(name, str) or not name or name in names:
+            raise EvidenceError('Invalid or duplicate suite name')
+        names.add(name)
+        runs.extend(_suite_runs(suite, profiles, ordinary_suite['backends'], supported_scenarios))
+    return runs
+
+
+def _ordinary_plan(target, contract, metadata, classic):
+    library = contract.get('product') == 'lib'
+    if target.get('loader') == 'legacy-fabric':
+        if library or contract['additionalRuns']:
+            raise EvidenceError('Legacy Fabric acceptance requires its ordinary mod presentation contract')
+        ordinary, supported_scenarios = legacy_scenarios(metadata), None
+    else:
+        ordinary, supported_scenarios = _ordinary_scenarios(metadata, library, classic)
     profiles = target['compatibilityProfiles']
     if library:
         if contract.get('ordinaryProfiles') != ['none']:
@@ -37,16 +57,7 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
                                             for backend in supported)) if classic else target['backends'])
     ordinary_suite = {'suite': 'ordinary', 'profiles': list(profiles),
                       'backends': available_backends, 'restart': False, 'entrypoints': ordinary}
-    suites = [ordinary_suite, *_additional_suites(contract['additionalRuns'], profiles, classic)]
-    names = set()
-    runs = []
-    for suite in suites:
-        name = suite['suite']
-        if not isinstance(name, str) or not name or name in names:
-            raise EvidenceError('Invalid or duplicate suite name')
-        names.add(name)
-        runs.extend(_suite_runs(suite, profiles, available_backends, supported_scenarios))
-    return runs
+    return profiles, ordinary_suite, supported_scenarios
 
 
 def _ordinary_scenarios(metadata, library, classic):

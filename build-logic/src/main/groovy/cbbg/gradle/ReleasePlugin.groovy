@@ -148,9 +148,8 @@ class ReleasePlugin implements Plugin<Project> {
                 }
                 File weston = System.getenv('PATH').tokenize(File.pathSeparator)
                         .collect { new File(it, 'weston') }.find { it.canExecute() }
-                if (weston == null) {
-                    throw new GradleException('Fresh candidate acceptance displays require Weston')
-                }
+                String xDisplay = project.providers.gradleProperty('acceptanceXDisplay').orNull
+                String xdgRuntime = System.getenv('XDG_RUNTIME_DIR')
                 String selection = project.providers.gradleProperty(TARGETS_PROPERTY).orElse(project.providers.gradleProperty(TARGET_PROPERTY)).orNull
                 if (project.providers.gradleProperty(TARGETS_PROPERTY).isPresent() && project.providers.gradleProperty(TARGET_PROPERTY).isPresent()) {
                     throw new GradleException('Use either -Ptarget or -Ptargets')
@@ -158,9 +157,11 @@ class ReleasePlugin implements Plugin<Project> {
                 Map options = [root: source(), candidate: manifest, output: output,
                                reuse: ([optional('acceptanceReuse')] + paths('acceptanceReuse').values()).findAll { it != null },
                                python: project.file(required('acceptancePython')).absoluteFile,
-                               java17: optional('acceptanceJava17'), java21: optional('acceptanceJava21'),
+                               java8: optional('acceptanceJava8'), java17: optional('acceptanceJava17'),
+                               java21: optional('acceptanceJava21'),
                                java25: optional('acceptanceJava25'),
                                weston: weston, eglVendor: optional('acceptanceEglVendorFile'),
+                               xDisplay: xDisplay, displayDirectory: xdgRuntime ? new File(xdgRuntime) : null,
                                sharedRuntime: optional('acceptanceSharedRuntime'), runtimes: paths('acceptanceRuntime'),
                                gametestApis: paths('acceptanceGametestApi'), seedCaches: paths('acceptanceSeedZeroCache'),
                                workers: project.providers.gradleProperty('acceptanceWorkers').getOrElse('1').toInteger()]

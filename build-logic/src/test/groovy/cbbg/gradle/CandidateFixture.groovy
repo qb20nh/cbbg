@@ -7,16 +7,23 @@ import java.util.zip.ZipOutputStream
 /** Small synthetic archives for packaging and release-tool tests. */
 class CandidateFixture {
     static Map create(File directory, boolean implemented = true, boolean withSbom = false,
-                      String minecraft = '26.3', String minecraftDependency = null) {
+                      String minecraft = '26.3', String minecraftDependency = null, String loader = 'fabric') {
         File root = new File(directory, 'source')
         File bundle = new File(directory, 'candidate')
         root.mkdirs()
         bundle.mkdirs()
-        String base = 'cbbg-1.4.0+mc' + minecraft + '-fabric'
-        Map target = [id: minecraft + '-fabric', minecraft: minecraft, loader: 'fabric', java: 25,
+        boolean legacy = loader == 'legacy-fabric'
+        String version = '1.4.0+mc' + minecraft + '-' + loader
+        String base = 'cbbg-' + version
+        Map target = [id: minecraft + '-' + loader, minecraft: minecraft, loader: loader, java: 25,
                 renderer: 'renderpearl', backends: ['opengl', 'vulkan'], implemented: implemented,
                 buildProfile: 'fabric-modern', sourceGroups: ['adapters/fabric/modern'],
                 dependencies: [loader: '0.19.5'], compatibilityProfiles: [none: ['opengl', 'vulkan']]]
+        if (legacy) {
+            target += [java: 8, renderer: 'gl2', backends: ['opengl'], buildProfile: 'legacy-fabric',
+                       sourceGroups: ['adapters/legacy-fabric/common'], dependencies: [loader: '0.18.3'],
+                       compatibilityProfiles: [none: ['opengl']]]
+        }
         if (minecraftDependency != null) {
             target.minecraftDependency = minecraftDependency
         }
@@ -25,8 +32,8 @@ class CandidateFixture {
         new File(root, 'gradle.properties').text = 'mod_version=1.4.0\narchives_base_name=cbbg\nmodrinth_project_id=UBlXUQbC\ncurseforge_project_id=1408371\n'
         new File(root, 'targets.json').text = JsonOutput.toJson(catalog)
         Map sourcePaths = ['example/Core.java': 'core/src/main/java/example/Core.java',
-                           'example/Client.java': 'adapters/fabric/modern/src/main/java/example/Client.java',
-                           'example/Mixin.java': 'adapters/fabric/modern/src/main/java/example/Mixin.java']
+                           'example/Client.java': target.sourceGroups[0] + '/src/main/java/example/Client.java',
+                           'example/Mixin.java': target.sourceGroups[0] + '/src/main/java/example/Mixin.java']
         Map<String, byte[]> sources = [:]
         def inventory = [schema: 1, sources: []]
         sourcePaths.each { entry, path ->
@@ -36,15 +43,16 @@ class CandidateFixture {
             sources[entry] = source.bytes
             inventory.sources.add([archive_path: entry, source_path: path, sha256: CandidateFiles.sha256(source)])
         }
-        def metadata = [schemaVersion: 1, id: 'cbbg', version: '1.4.0+mc' + minecraft + '-fabric', environment: 'client',
-                        entrypoints: [client: ['example.Client']], mixins: ['cbbg.mixins.json'],
-                        depends: [fabricloader: '>=0.19.5', minecraft: minecraftDependency ?: minecraft,
-                                  java: '>=25', 'fabric-api': '*']]
-        def mixins = [required: true, 'package': 'example', compatibilityLevel: 'JAVA_25', client: ['Mixin']]
+        def metadata = [schemaVersion: 1, id: 'cbbg', version: version, environment: 'client',
+                        entrypoints: [(legacy ? 'preLaunch' : 'client'): ['example.Client']], mixins: ['cbbg.mixins.json'],
+                        depends: [fabricloader: '>=' + target.dependencies.loader, minecraft: minecraftDependency ?: minecraft,
+                                  java: '>=' + target.java]]
+        metadata.depends.putAll(legacy ? ['legacy-fabric-resource-loader-v1': '>=2.3.2'] : ['fabric-api': '*'])
+        def mixins = [required: true, 'package': 'example', compatibilityLevel: 'JAVA_' + target.java, client: ['Mixin']]
         Map artifact = ['fabric.mod.json': JsonOutput.toJson(metadata).getBytes('UTF-8'),
                         'cbbg.mixins.json': JsonOutput.toJson(mixins).getBytes('UTF-8')]
         sourcePaths.keySet().each { path ->
-            int major = path == 'example/Core.java' ? 52 : 69
+            int major = legacy || path == 'example/Core.java' ? 52 : 69
             artifact[path.replace('.java', '.class')] = [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, major] as byte[]
         }
         archive(new File(bundle, base + '.jar'), artifact)

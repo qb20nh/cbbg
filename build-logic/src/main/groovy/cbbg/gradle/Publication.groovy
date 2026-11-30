@@ -60,7 +60,9 @@ class Publication {
         List<String> owners = manifest.data.selected_targets.collect {
             manifest.specifications[it].artifactOf ?: it
         }.unique()
-        Map loaderLabels = [fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt']
+        // CurseForge lists Legacy Fabric files under Fabric. Modrinth uses a distinct loader tag.
+        Map loaderLabels = [fabric: 'Fabric', 'legacy-fabric': 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt']
+        Map apiProjects = [fabric: 'fabric-api', 'legacy-fabric': 'legacy-fabric-api']
         for (String id : owners) {
             Map target = manifest.records[id]
             Map specification = manifest.specifications[id]
@@ -73,7 +75,7 @@ class Publication {
             }
             String artifactNotes = ChangelogNotes.forPublication(notes, specifications)
             List<String> loaders = specifications.collect { it.loader }.unique()
-            boolean fabricApi = specification.loader == 'fabric'
+            String apiProject = apiProjects[specification.loader]
             List<String> minecraft = specifications.collect { it.minecraft }.unique()
             String version = CandidateManifest.packageVersion(manifest.data.release as String, specification)
             String channel = CandidateFiles.prerelease(manifest.data.release as String) ? 'beta' : 'release'
@@ -82,12 +84,12 @@ class Publication {
                     modrinth: [project_id: projects.modrinth, version_number: version,
                                version_name: 'cbbg ' + version, version_type: channel,
                                 game_versions: minecraft, loaders: loaders,
-                               required_projects: fabricApi ? ['fabric-api'] : [], changelog: artifactNotes],
+                               required_projects: apiProject ? [apiProject] : [], changelog: artifactNotes],
                     curseforge: [project_id: projects.curseforge, display_name: 'cbbg ' + version,
                                  release_type: channel,
                                   version_labels: minecraft + ['Java ' + specification.java] +
-                                         loaders.collect { loaderLabels[it] } + ['Environment:Client'],
-                                 relations: fabricApi ? 'fabric-api:requiredDependency' : '',
+                                         loaders.collect { loaderLabels[it] }.unique() + ['Environment:Client'],
+                                 relations: apiProject ? apiProject + ':requiredDependency' : '',
                                  changelog: artifactNotes, changelog_type: 'markdown']
             ])
             if (target.containsKey('sbom')) {

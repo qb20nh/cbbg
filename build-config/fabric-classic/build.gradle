@@ -250,5 +250,5 @@ tasks.register('ciCheck') {
     dependsOn tasks.named('check'), remappedSmoke
 }
 ext.candidateTargetId = targetId
-ext.classicCandidateDriver = remappedSmoke
+ext.singleCandidateDriver = remappedSmoke
 apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')

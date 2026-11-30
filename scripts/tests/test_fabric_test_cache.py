@@ -146,6 +146,25 @@ class TestCacheTests(unittest.TestCase):
         self.assertEqual('a' * 40,
                          reuse_arguments(row, self.root / receipt['path'], self.target, **arguments)['source_commit'])
 
+    def test_legacy_reuse_checks_its_display_and_ignores_modern_config(self):
+        legacy = {'id': '1.7.10-legacy-fabric', 'java': 8, 'loader': 'legacy-fabric'}
+        self.inputs['legacyDisplay'] = {'x11': ':0', 'directory': '/run/user/1000'}
+        driver = self.driver('game/mods/driver.jar', b'helper', b'other')
+        receipt = self.root / self.write(
+            'game/probe.json', {'artifacts': {'driver.jar': digest(driver)}})['path']
+        row = {'suite': 'ordinary', 'reuse': {'inputs': self.write('prior.json', self.inputs),
+            'execution_sources': self.inputs['executionSources']}}
+        current = dict(self.inputs, source='b' * 40)
+        self.write('current.json', current)
+        arguments = dict(current_driver=driver, dependencies={'ordinary': {'driver_sha256': digest(driver)}},
+            current_inputs=self.root / 'current.json', base=self.root)
+        self.assertEqual('a' * 40, reuse_arguments(row, receipt, legacy, **arguments)['source_commit'])
+        current['legacyDisplay'] = dict(current['legacyDisplay'], x11=':1')
+        self.assertEqual(execution_inputs(self.inputs, self.target), execution_inputs(current, self.target))
+        self.write('current.json', current)
+        with self.assertRaisesRegex(EvidenceError, 'execution inputs changed'):
+            reuse_arguments(row, receipt, legacy, **arguments)
+
     def test_final_validation_keeps_historical_run_source(self):
         driver = self.driver('game/mods/driver.jar', b'helper', b'other')
         config = self.write('config.json', self.inputs['initialConfig'])

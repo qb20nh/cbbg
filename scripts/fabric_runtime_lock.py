@@ -9,6 +9,15 @@ from pathlib import Path
 import re
 
 
+def profile_sha256(data, *, exclude_timestamps):
+    if exclude_timestamps:
+        metadata = json.loads(data)
+        metadata.pop('time', None)
+        metadata.pop('releaseTime', None)
+        data = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(data).hexdigest()
+
+
 def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=True):
     runtime = Path(runtime).absolute()
 
@@ -47,11 +56,7 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
     digests = {}
     for name in sorted(files):
         if exclude_profile_timestamps and name == f'versions/{profile}/{profile}.json':
-            metadata = json.loads((runtime / name).read_text(encoding='utf-8'))
-            metadata.pop('time', None)
-            metadata.pop('releaseTime', None)
-            content = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
-            digests[name] = hashlib.sha256(content).hexdigest()
+            digests[name] = profile_sha256((runtime / name).read_bytes(), exclude_timestamps=True)
         else:
             with (runtime / name).open('rb') as stream:
                 digests[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -72,13 +77,49 @@ def verify_runtime(runtime, profile, command, expected):
         raise ValueError('Runtime inputs differ from the recorded lock')
 
 
+def resolve_fabric_command(runtime, profile, command):
+    """Resolve Legacy Fabric’s client and native-only archives before locking or launching."""
+    runtime = Path(runtime).absolute()
+    path = runtime / 'versions' / profile / (profile + '.json')
+    metadata = json.loads(path.read_text(encoding='utf-8'))
+    libraries = metadata.get('libraries', [])
+    if not any(lib['name'].startswith('net.legacyfabric:intermediary:') for lib in libraries):
+        return command
+
+    parent = metadata['inheritsFrom']
+    parent_path = runtime / 'versions' / parent / (parent + '.json')
+    parent_libraries = json.loads(parent_path.read_text(encoding='utf-8'))['libraries']
+    # Launcher-lib 8.0 expands native-only coordinates as ordinary JARs. For
+    # Maven classifiers without a downloads block it also puts the classifier
+    # in the version directory, instead of only in the filename.
+    replacements = {str(path.with_suffix('.jar')): str(parent_path.with_suffix('.jar'))}
+    for library in libraries + parent_libraries:
+        natives = library.get('natives', {})
+        if not natives or 'artifact' in library.get('downloads', {}):
+            continue
+        group, artifact, library_version = library['name'].split(':')
+        directory = runtime.joinpath('libraries', *group.split('.'), artifact)
+        jar = artifact + '-' + library_version
+        replacements[str(directory / library_version / (jar + '.jar'))] = None
+        if 'downloads' not in library:
+            for classifier in natives.values():
+                filename = jar + '-' + classifier + '.jar'
+                replacements[str(directory / (library_version + '-' + classifier) / filename)] = (
+                    str(directory / library_version / filename))
+
+    index = command.index('-cp') + 1
+    entries = [replacements.get(entry, entry) for entry in command[index].split(os.pathsep)]
+    return command[:index] + [os.pathsep.join(entry for entry in entries if entry is not None)] + command[index + 1:]
+
+
 def fabric_command(runtime, profile):
     if version('minecraft-launcher-lib') != '8.0':
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
     # This is only command resolution. Never persist authentication arguments.
-    return get_minecraft_command(profile, str(Path(runtime).absolute()), {
+    command = get_minecraft_command(profile, str(Path(runtime).absolute()), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0'})
+    return resolve_fabric_command(runtime, profile, command)
 
 
 def main():
