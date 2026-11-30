@@ -28,7 +28,7 @@ class TargetCatalogTest {
     void actualCatalogSelectsRuntimeTargetsAndArtifactOwners() {
         TargetCatalog catalog = TargetCatalog.read(CATALOG)
         List<String> implemented = ['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.2-fabric', '26.3-fabric']
-        assertEquals(34, catalog.select().size())
+        assertEquals(35, catalog.select().size())
         assertEquals(implemented, catalog.defaults()*.id)
         assertEquals(implemented, catalog.select().findAll { it.implemented }*.id)
         assertEquals(implemented, catalog.defaults(true)*.id)
@@ -186,6 +186,27 @@ class TargetCatalogTest {
         data = copyData()
         target(data, '26.2-quilt').minecraftDependency = '~26.2'
         rejects(data, 'Minecraft dependency')
+    }
+
+    @Test
+    void fabricPreviewUsesAnExactNormalizedDependency() {
+        [
+                '26.4-snapshot-10': '26.4-alpha.10',
+                '26.4-pre-2': '26.4-pre.2'
+        ].each { minecraft, dependency ->
+            Map data = copyData()
+            Map preview = target(data, '26.4-pre-2-fabric')
+            preview.minecraft = minecraft
+            preview.id = minecraft + '-fabric'
+            preview.minecraftDependency = dependency
+            assertEquals(dependency,
+                    new TargetCatalog(data).select(preview.id as String).first().minecraftDependency)
+            preview.minecraftDependency = minecraft
+            rejects(data, 'Minecraft dependency')
+            preview.minecraftDependency = dependency
+            preview.implemented = true
+            rejects(data, 'Minecraft dependency')
+        }
     }
 
     @Test
