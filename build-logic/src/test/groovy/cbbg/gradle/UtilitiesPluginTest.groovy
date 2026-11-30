@@ -5,6 +5,8 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.jar.JarFile
 
 import static org.junit.jupiter.api.Assertions.*
@@ -18,10 +20,11 @@ class UtilitiesPluginTest {
         File repository = new File(System.getProperty('cbbg.repository'))
         new File(directory, 'settings.gradle').text = "rootProject.name = 'cbbg-utilities'\n"
         new File(directory, 'gradle.properties').text = 'library_version=1.0.0\n'
+        Path jspecify = Path.of(System.getProperty('cbbg.test.jspecifyJar'))
+        Files.copy(jspecify, directory.toPath().resolve('jspecify-fixture.jar'))
         new File(directory, 'build.gradle').text = """
 plugins { id 'java-library'; id 'cbbg.utilities' }
-repositories { mavenCentral() }
-dependencies { compileOnly 'org.jspecify:jspecify:1.0.1' }
+dependencies { compileOnly files('jspecify-fixture.jar') }
 """
         File sourceRoot = new File(repository, 'libraries/utilities/src/main')
         sourceRoot.eachFileRecurse { source ->
