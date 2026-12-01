@@ -1,9 +1,13 @@
+from hashlib import sha1
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
-from native_window_smoke import launch_environment, observe
+from native_window_smoke import DRIVER_CLASS, command_for, launch_environment, observe, run
 
 
 LOG = [
@@ -56,3 +60,73 @@ class NativeWindowSmokeTests(unittest.TestCase):
         args = SimpleNamespace(xdg_runtime_dir=Path('/tmp'), wayland_display=None, x_display=':0')
         with patch.object(Path, 'is_socket', return_value=False), self.assertRaisesRegex(ValueError, 'local X11'):
             launch_environment(args)
+
+    def test_command_selects_the_right_assets_and_backend_switch(self):
+        for minecraft, renderer, backend in (
+                ('26.1.2', 'blaze-texture-format', 'opengl'), ('26.2', 'blaze-gpu-format', 'vulkan')):
+            with self.subTest(minecraft=minecraft), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                target = {'id': f'{minecraft}-neoforge', 'minecraft': minecraft, 'loader': 'neoforge',
+                          'renderer': renderer, 'dependencies': {'loader': 'test'}, 'backends': [backend]}
+                args = SimpleNamespace(runtime=root, assets=root, java=root / 'java',
+                                       installer=root / 'installer.jar', backend=backend, wayland_display=None)
+                (root / 'indexes').mkdir()
+                (root / 'objects').mkdir()
+                assets = b'{"objects": {}}'
+                (root / 'indexes/index.json').write_bytes(assets)
+                version = root / 'versions' / minecraft
+                version.mkdir(parents=True)
+                (version / f'{minecraft}.json').write_text(json.dumps({'assetIndex': {
+                    'id': 'index', 'sha1': sha1(assets).hexdigest(),
+                }}), encoding='utf-8')
+                lock = {'profile': 'neoforge-test', 'scope': 'neoforge-installed-libraries',
+                        'classpath': ['game.jar'], 'absentClasspathEntries': []}
+                launcher = Mock(return_value=['java', '-cp', '-', '--assetsDir', '-'])
+                identity = {'executable': str(args.java), 'versionOutput': 'openjdk version "25.0.1"'}
+                with (patch.dict('sys.modules', {'minecraft_launcher_lib.command':
+                                                SimpleNamespace(get_minecraft_command=launcher)}),
+                      patch('native_window_smoke.version', return_value='8.0'),
+                      patch('native_window_smoke.java_identity', return_value=identity),
+                      patch('native_window_smoke.verify_runtime') as verify):
+                    command, _ = command_for(args, target, lock, root / 'game')
+                self.assertEqual(command[command.index('--assetsDir') + 1], str(root))
+                self.assertEqual(command[command.index('-cp') + 1], str(root / 'game.jar'))
+                self.assertEqual('--graphicsBackend' in command, minecraft == '26.2')
+                self.assertEqual(verify.call_args.args[1], 'neoforge-test')
+        with self.assertRaisesRegex(ValueError, 'Unsupported graphics backend'):
+            command_for(SimpleNamespace(backend='vulkan'),
+                        {'id': '26.1.2-neoforge', 'backends': ['opengl']}, {}, Path('/tmp'))
+
+    def test_early_window_option_is_isolated_and_recorded(self):
+        for disable in (False, True):
+            with self.subTest(disable=disable), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                args = SimpleNamespace(target='26.2-neoforge', backend='vulkan',
+                                       results=root / 'game', mod=root / 'mod.jar',
+                                       driver=root / 'driver.jar', world=root / 'world',
+                                       runtime_lock=root / 'lock.json', disable_early_window=disable)
+                args.mod.write_bytes(b'mod')
+                with ZipFile(args.driver, 'w') as driver:
+                    driver.writestr(DRIVER_CLASS, b'class')
+                    driver.writestr('cbbg-test.map', 'class mapping')
+                args.world.mkdir()
+                (args.world / 'level.dat').write_bytes(b'world')
+                args.runtime_lock.write_text('{}', encoding='utf-8')
+
+                def client(command, *, cwd, stdout, **kwargs):
+                    config = cwd / 'config/fml.toml'
+                    if disable:
+                        self.assertEqual(config.read_text(encoding='utf-8'), 'earlyWindowControl = false\n')
+                    else:
+                        self.assertFalse(config.exists())
+                    stdout.write(formatted(LOG).replace('OpenGL', 'Vulkan'))
+                    return SimpleNamespace(returncode=0)
+
+                with (patch('native_window_smoke.load_catalog'),
+                      patch('native_window_smoke.select_targets', return_value=[{}]),
+                      patch('native_window_smoke.launch_environment', return_value={}),
+                      patch('native_window_smoke.command_for', return_value=(['java'], {})),
+                      patch('native_window_smoke.launch_capacity'),
+                      patch('native_window_smoke.subprocess.run', side_effect=client)):
+                    self.assertEqual(run(args)['early_window_disabled'], disable)
+                self.assertFalse((root / 'config').exists())

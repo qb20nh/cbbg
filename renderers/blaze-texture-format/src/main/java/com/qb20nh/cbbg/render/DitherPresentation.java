@@ -7,10 +7,10 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.compat.renderscale.RenderScaleCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.platform.LoaderPlatform;
 import com.qb20nh.cbbg.render.stbn.StbnTextureManager;
 import java.util.Objects;
 import java.util.function.Supplier;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -31,10 +31,9 @@ public final class DitherPresentation {
 
   public static boolean presentToWindow(GpuTextureView input, Supplier<RenderPass> destination) {
     if (!CbbgClient.isEnabled()) return false;
-    var loader = FabricLoader.getInstance();
     var window = Minecraft.getInstance().getWindow();
-    if (loader.isModLoaded("iris")
-        || loader.isModLoaded("immediatelyfast")
+    if (LoaderPlatform.isModLoaded("iris")
+        || LoaderPlatform.isModLoaded("immediatelyfast")
         || input.getWidth(0) != window.getWidth()
         || input.getHeight(0) != window.getHeight()
         || !WindowFramebuffer.supportsDirectDrawing()) {

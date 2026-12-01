@@ -74,7 +74,9 @@ if (renderPearl) {
     readbackFixture.include 'com/qb20nh/cbbg/gametest/PackagedReadback.java'
     sourceSets.packagedSmoke.java.source(readbackFixture)
 } else {
-    sourceSets.packagedSmoke.java.srcDir new File(repositoryRoot, 'adapters/minecraft/26.2/src/packagedSmoke/java')
+    sourceSets.packagedSmoke.java.srcDirs(
+            new File(repositoryRoot, 'adapters/minecraft/native-window/src/packagedSmoke/java'),
+            new File(repositoryRoot, 'adapters/minecraft/26.2/src/packagedSmoke/java'))
 }
 
 repositories {

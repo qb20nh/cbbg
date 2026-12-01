@@ -11,20 +11,35 @@ final class NeoForgeSources {
     }
 
     static String mixinConfig(Map target) {
+        if (target.renderer == 'blaze-texture-format') {
+            return 'cbbg.blaze-texture-format.mixins.json'
+        }
         target.minecraft == '26.2' ? 'cbbg.mixins.json' : 'cbbg.renderpearl.mixins.json'
     }
 
-    static Map layout(Map target, Map fabric) {
+    static List<String> mixinConfigs(Map target) {
+        List<String> configs = [mixinConfig(target)]
+        if (target.renderer == 'blaze-texture-format') {
+            configs.add('cbbg.world-clear.mixins.json')
+        }
+        configs
+    }
+
+    static Map layout(Map target, Map fabric, Map owner = fabric) {
         boolean nativeGpuFormat = target.renderer == 'blaze-gpu-format'
-        Map result = FabricSources.layout(fabric, fabric)
+        boolean textureFormat = target.renderer == 'blaze-texture-format'
+        Map result = FabricSources.layout(fabric, owner)
         List<String> loaderServices = ['command/CommandPlatform.java', 'platform/LoaderPlatform.java']
                 .collect { PACKAGE + it }
         List<String> excluded = ['CbbgEarlyInit', 'CbbgLanguageAdapter',
                                  'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
-                                 'render/HudPlatform', 'render/WindowRenderPass',
+                                 'render/HudPlatform',
                                  'mixin/DebugScreenEntriesMixin',
                                  nativeGpuFormat ? 'CbbgFabricClient' : 'CbbgClient']
                 .collect { PACKAGE + it + '.java' } + loaderServices
+        if (!textureFormat) {
+            excluded << PACKAGE + 'render/WindowRenderPass.java'
+        }
         result.main.java.each { it.excludes += excluded }
         result.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
         String adapter = "adapters/neoforge/${target.minecraft}/src/main"
@@ -33,7 +48,11 @@ final class NeoForgeSources {
 
         // The shader pipeline classes share the mod's render package.
         result.main.java << [path: "libraries/fabric/src/${target.renderer}/java".toString()]
-        if (nativeGpuFormat) {
+        if (textureFormat) {
+            result.main.java << [path: EXISTING_ADAPTER + '/main/java',
+                                 includes: loaderServices + [PACKAGE + 'CbbgClient.java']]
+            result.main.java << [path: "libraries/fabric/src/${owner.minecraft}/java".toString()]
+        } else if (nativeGpuFormat) {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: loaderServices]
         } else {
             result.main.java << [path: 'libraries/fabric/src/renderpearl-single-pass/java']

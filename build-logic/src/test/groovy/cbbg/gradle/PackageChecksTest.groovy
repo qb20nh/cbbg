@@ -246,12 +246,16 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['26.2', '26.3'])
+    @ValueSource(strings = ['26.1.2', '26.2', '26.3'])
     void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
-        String loader = minecraft == '26.2' ? '26.2.0.88' : '26.3.0.118'
-        String mixinConfig = minecraft == '26.2' ? 'cbbg.mixins.json' : 'cbbg.renderpearl.mixins.json'
-        Map target = [loader: 'neoforge', minecraft: minecraft, java: 25, dependencies: [loader: loader]]
+        boolean textureFormat = minecraft == '26.1.2'
+        Map loaders = ['26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118']
+        String loader = loaders[minecraft]
+        Map target = [loader: 'neoforge', minecraft: minecraft, java: 25, dependencies: [loader: loader],
+                      renderer: textureFormat ? 'blaze-texture-format' : null]
+        String mixinConfig = NeoForgeSources.mixinConfig(target)
+        String worldClearConfig = 'cbbg.world-clear.mixins.json'
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
         String main = "adapters/neoforge/${minecraft}/src/main"
@@ -274,6 +278,15 @@ class PackageChecksTest {
         Map libraryEntries = [(metadata): ('version="' + libraryVersion + '"\n').getBytes('UTF-8'),
                               'META-INF/MANIFEST.MF': ('Manifest-Version: 1.0\n' +
                                       'Automatic-Module-Name: com.qb20nh.cbbg.lib\n\n').bytes]
+        String demoShader = 'assets/cbbg/shaders/core/cbbg_demo.fsh'
+        if (textureFormat) {
+            ['assets/cbbg/shaders/core/cbbg_dither.fsh', demoShader].each { String name ->
+                File shader = new File(root, 'libraries/fabric/src/gpu/resources/' + name)
+                shader.parentFile.mkdirs()
+                shader.bytes = '#version 150\n'.bytes
+                libraryEntries[name] = shader.bytes
+            }
+        }
         String nested = 'META-INF/jarjar/' + library.name
         Map entries = s.binary.findAll { !(it.key in ['fabric.mod.json', 'cbbg.mixins.json']) } + [
                 (metadata): ('modVersion="' + version + '"\nminecraft="' + minecraft + '"\nneoforge="' + loader +
@@ -281,8 +294,12 @@ class PackageChecksTest {
                 (transformer): 'public example.Target\n'.bytes,
                 (mixinConfig): json(s.mixin)
         ] + shared
-        def verify = { Map binary, String libraryClass, boolean corruptBinding = false ->
-            archive(library, libraryEntries + [(libraryClass): header(69)])
+        if (textureFormat) {
+            entries[worldClearConfig] = json(s.mixin + [client: ['WorldClearMixin']])
+            entries['example/mixin/WorldClearMixin.class'] = header(69)
+        }
+        def verify = { Map binary, String libraryClass, boolean corruptBinding = false, Map extraLibrary = [:] ->
+            archive(library, libraryEntries + [(libraryClass): header(69)] + extraLibrary)
             String label = MessageDigest.getInstance('MD5').digest(library.bytes).encodeHex().toString()
             if (corruptBinding) {
                 label = '0' * 32
@@ -294,7 +311,16 @@ class PackageChecksTest {
                     source_inventory: reference(s.inventoryFile), library: reference(library),
                     library_release: 'lib/v1.0.0-beta.2'], target, version, root)
         }
-        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries, 'library/Lib.class').metadata)
+        int mixinCount = textureFormat ? 2 : 1
+        assertEquals([declared_classes: mixinCount, mixin_configs: mixinCount], verify(entries, 'library/Lib.class').metadata)
+        if (textureFormat) {
+            fails('Missing or invalid resource: ' + worldClearConfig) {
+                verify(entries.findAll { it.key != worldClearConfig }, 'library/Lib.class')
+            }
+            fails('Packaged NeoForge shader differs from source: ' + demoShader) {
+                verify(entries, 'library/Lib.class', false, [(demoShader): '#version 330\n'.bytes])
+            }
+        }
         fails('Missing archive entry: ' + korean) { verify(entries.findAll { it.key != korean }, 'library/Lib.class') }
         fails('Packaged NeoForge resource differs from source: ' + english) {
             verify(entries + [(english): json([title: 'Changed'])], 'library/Lib.class')

@@ -387,6 +387,15 @@ class PackageChecks {
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'com.qb20nh.cbbg.lib') {
                 throw new GradleException('Unexpected NeoForge library module name')
             }
+            if (target.renderer == 'blaze-texture-format') {
+                File shaderRoot = new File(sourceRoot, 'libraries/fabric/src/gpu/resources')
+                ['cbbg_dither.fsh', 'cbbg_demo.fsh'].each { shader ->
+                    String name = "assets/cbbg/shaders/core/${shader}"
+                    if (!Arrays.equals(read(zip, name), new File(shaderRoot, name).bytes)) {
+                        throw new GradleException("Packaged NeoForge shader differs from source: ${name}")
+                    }
+                }
+            }
             [declared_classes: 0, mixin_configs: 0]
         }
     }
@@ -411,9 +420,10 @@ class PackageChecks {
             if (!Arrays.equals(read(zip, transformer), new File(resources, transformer).bytes)) {
                 throw new GradleException('Packaged NeoForge access transformer differs from source')
             }
-            String config = NeoForgeSources.mixinConfig(target)
-            int mixins = verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config),
-                    target.java as int)
+            List<String> configs = NeoForgeSources.mixinConfigs(target)
+            int mixins = configs.sum { config ->
+                verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config), target.java as int)
+            } as int
             String nested = 'META-INF/jarjar/' + library.name
             if ((present.findAll { it.endsWith('.jar') } as Set) != ([nested] as Set) ||
                     !Arrays.equals(read(zip, nested), library.bytes)) {
@@ -433,7 +443,7 @@ class PackageChecks {
                     throw new GradleException("NeoForge mod and library have split packages: ${overlap.sort()}")
                 }
             }
-            [declared_classes: mixins, mixin_configs: 1]
+            [declared_classes: mixins, mixin_configs: configs.size()]
         }
     }
 
