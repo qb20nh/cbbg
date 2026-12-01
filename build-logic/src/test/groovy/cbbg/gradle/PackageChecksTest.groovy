@@ -81,9 +81,12 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['blaze-gpu-format', 'renderpearl'])
+    @ValueSource(strings = ['blaze-texture-format', 'blaze-gpu-format', 'renderpearl'])
     void modernForgeChecksTheRendererMixinConfig(String renderer) {
         String expected = renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+        if (renderer == 'blaze-texture-format') {
+            expected = 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
+        }
         Map target = [renderer: renderer, buildProfile: 'forge-modern']
         assertEquals(expected, PackageChecks.forgeMixinConfig(target))
         File packaged = new File(root, 'modern-forge.jar')
@@ -92,9 +95,14 @@ class PackageChecksTest {
         archive(dependency, ['example/Extra.class': header(52)])
         String nested = 'META-INF/jarjar/' + dependency.name
         Map resources = ['META-INF/mods.toml': 'modLoader="javafml"'.bytes,
-                         'META-INF/accesstransformer.cfg': 'public example.Target'.bytes,
-                         (expected): json([required: true, compatibilityLevel: 'JAVA_21',
-                                           package: 'example.mixin', client: ['Renderer']])]
+                         'META-INF/accesstransformer.cfg': 'public example.Target'.bytes]
+        Map mixinClasses = [:]
+        expected.tokenize(',').eachWithIndex { name, index ->
+            String mixinClass = "Renderer${index}"
+            resources[name] = json([required: true, compatibilityLevel: 'JAVA_21',
+                                    package: 'example.mixin', client: [mixinClass]])
+            mixinClasses["example/mixin/${mixinClass}.class".toString()] = header(69)
+        }
         resources.each { name, contents ->
             File file = new File(processed, name)
             file.parentFile.mkdirs()
@@ -106,17 +114,21 @@ class PackageChecksTest {
         def manifest = { config ->
             "Manifest-Version: 1.0\nAutomatic-Module-Name: cbbg\nMixinConfigs: ${config}\n\n".bytes
         }
-        Map entries = resources + ['META-INF/MANIFEST.MF': manifest(expected),
-                                   'example/mixin/Renderer.class': header(69),
+        Map entries = resources + mixinClasses + ['META-INF/MANIFEST.MF': manifest(expected),
                                    'com/qb20nh/cbbg/CbbgForge.class': header(69),
                                    'META-INF/jarjar/metadata.json': json(metadata), (nested): dependency.bytes]
         def verify = { PackageChecks.verifyForgeMetadata(packaged, processed, 25, dependency, '0.5.3',
                 true, PackageChecks.forgeMixinConfig(target)) }
         archive(packaged, entries)
         verify()
-        String wrong = expected == 'cbbg.mixins.json' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+        String wrong = renderer == 'blaze-texture-format' ? expected.tokenize(',').first() :
+                (expected == 'cbbg.mixins.json' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json')
         archive(packaged, entries + ['META-INF/MANIFEST.MF': manifest(wrong)])
         fails('Unexpected Forge MixinConfigs') { verify() }
+        if (renderer == 'blaze-texture-format') {
+            archive(packaged, entries.findAll { it.key != 'example/mixin/Renderer1.class' })
+            fails('Missing declared class: example.mixin.Renderer1') { verify() }
+        }
     }
 
     @Test void nestedLibraryMatchesStandaloneAndRejectsDuplicateClasses() {

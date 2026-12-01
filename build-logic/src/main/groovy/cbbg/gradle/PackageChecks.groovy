@@ -307,6 +307,9 @@ class PackageChecks {
     }
 
     static String forgeMixinConfig(Map target) {
+        if (target.renderer == 'blaze-texture-format') {
+            return 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
+        }
         target.renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
     }
 
@@ -328,18 +331,26 @@ class PackageChecks {
         if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
             throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
         }
-        Map config = jsonResource(zip, present, mixin)
         if (modern) {
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'cbbg' ||
-                    !present.contains('META-INF/accesstransformer.cfg') || config.containsKey('refmap')) {
+                    !present.contains('META-INF/accesstransformer.cfg')) {
                 throw new GradleException('Invalid modern Forge module, access transformer or named Mixin metadata')
             }
             checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
-        } else if (config.refmap != 'cbbg.refmap.json') {
-            throw new GradleException('Missing classic Forge Mixin refmap declaration')
         }
-        // Modern Forge still runs Mixin 0.8.7 with a Java 21 compatibility label.
-        int mixins = verifyMixinConfiguration(zip, present, mixin, config, modern ? 21 : javaVersion)
+        List<String> configs = mixin.tokenize(',')
+        int mixins = 0
+        for (String name : configs) {
+            Map config = jsonResource(zip, present, name)
+            if (modern && config.containsKey('refmap')) {
+                throw new GradleException('Invalid modern Forge module, access transformer or named Mixin metadata')
+            }
+            if (!modern && config.refmap != 'cbbg.refmap.json') {
+                throw new GradleException('Missing classic Forge Mixin refmap declaration')
+            }
+            // Modern Forge still runs Mixin 0.8.7 with a Java 21 compatibility label.
+            mixins += verifyMixinConfiguration(zip, present, name, config, modern ? 21 : javaVersion)
+        }
 
         String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
         Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
@@ -356,7 +367,7 @@ class PackageChecks {
         if (digest(read(zip, nested)) != dependencyHash) {
             throw new GradleException('Packaged MixinExtras differs from the resolved dependency')
         }
-        [declared_classes: mixins, mixin_configs: 1]
+        [declared_classes: mixins, mixin_configs: configs.size()]
     }
 
     private static void verifyMetadataTemplate(ZipFile zip, File template, String entry, Map values) {
