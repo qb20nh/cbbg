@@ -26,7 +26,9 @@ public final class DitherPresentation {
 
   public static GpuTextureView present(GpuTextureView input) {
     TextureTarget rendered = DitherController.render(true, () -> draw(input));
-    return rendered == null ? input : Objects.requireNonNull(rendered.getColorTextureView());
+    return rendered == null
+        ? input
+        : TextureAccess.nativeView(Objects.requireNonNull(rendered.getColorTextureView()));
   }
 
   public static boolean presentToWindow(GpuTextureView input, Supplier<RenderPass> destination) {
@@ -89,8 +91,8 @@ public final class DitherPresentation {
         offscreenOutput = false;
       }
       PASS.renderInto(
-          input,
-          Objects.requireNonNull(NOISE.getView()),
+          TextureAccess.nativeView(input),
+          TextureAccess.nativeView(Objects.requireNonNull(NOISE.getView())),
           strength,
           DitherScale.forDimension(coordScale, input.getWidth(0)),
           DitherScale.forDimension(coordScale, input.getHeight(0)),
