@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from native_window_smoke import DRIVER_CLASS, command_for, launch_environment, observe, run
+from native_window_smoke import DRIVER_CLASS, TARGETS, command_for, launch_environment, observe, run
 
 
 LOG = [
@@ -62,12 +62,17 @@ class NativeWindowSmokeTests(unittest.TestCase):
             launch_environment(args)
 
     def test_command_selects_the_right_assets_and_backend_switch(self):
-        for minecraft, renderer, backend in (
-                ('26.1.2', 'blaze-texture-format', 'opengl'), ('26.2', 'blaze-gpu-format', 'vulkan')):
-            with self.subTest(minecraft=minecraft), TemporaryDirectory() as temporary:
+        self.assertIn('26.1.2-forge', TARGETS)
+        for minecraft, loader, renderer, backend, dependencies, profile in (
+                ('26.1.2', 'forge', 'blaze-texture-format', 'opengl', {'forge': '64.1.3'},
+                 '26.1.2-forge-64.1.3'),
+                ('26.1.2', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '26.1.2.109'},
+                 'neoforge-26.1.2.109'),
+                ('26.2', 'neoforge', 'blaze-gpu-format', 'vulkan', {'loader': 'test'}, 'neoforge-test')):
+            with self.subTest(minecraft=minecraft, loader=loader), TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                target = {'id': f'{minecraft}-neoforge', 'minecraft': minecraft, 'loader': 'neoforge',
-                          'renderer': renderer, 'dependencies': {'loader': 'test'}, 'backends': [backend]}
+                target = {'id': f'{minecraft}-{loader}', 'minecraft': minecraft, 'loader': loader,
+                          'renderer': renderer, 'dependencies': dependencies, 'backends': [backend]}
                 args = SimpleNamespace(runtime=root, assets=root, java=root / 'java',
                                        installer=root / 'installer.jar', backend=backend, wayland_display=None)
                 (root / 'indexes').mkdir()
@@ -79,7 +84,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 (version / f'{minecraft}.json').write_text(json.dumps({'assetIndex': {
                     'id': 'index', 'sha1': sha1(assets).hexdigest(),
                 }}), encoding='utf-8')
-                lock = {'profile': 'neoforge-test', 'scope': 'neoforge-installed-libraries',
+                lock = {'profile': profile, 'scope': f'{loader}-installed-libraries',
                         'classpath': ['game.jar'], 'absentClasspathEntries': []}
                 launcher = Mock(return_value=['java', '-cp', '-', '--assetsDir', '-'])
                 identity = {'executable': str(args.java), 'versionOutput': 'openjdk version "25.0.1"'}
@@ -92,10 +97,11 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 self.assertEqual(command[command.index('--assetsDir') + 1], str(root))
                 self.assertEqual(command[command.index('-cp') + 1], str(root / 'game.jar'))
                 self.assertEqual('--graphicsBackend' in command, minecraft == '26.2')
-                self.assertEqual(verify.call_args.args[1], 'neoforge-test')
-        with self.assertRaisesRegex(ValueError, 'Unsupported graphics backend'):
-            command_for(SimpleNamespace(backend='vulkan'),
-                        {'id': '26.1.2-neoforge', 'backends': ['opengl']}, {}, Path('/tmp'))
+                self.assertEqual(verify.call_args.args[1], profile)
+        for loader in ('forge', 'neoforge'):
+            with self.subTest(loader=loader), self.assertRaisesRegex(ValueError, 'Unsupported graphics backend'):
+                command_for(SimpleNamespace(backend='vulkan'),
+                            {'id': f'26.1.2-{loader}', 'backends': ['opengl']}, {}, Path('/tmp'))
 
     def test_early_window_option_is_isolated_and_recorded(self):
         for disable in (False, True):

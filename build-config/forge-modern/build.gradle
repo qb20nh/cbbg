@@ -10,11 +10,12 @@ plugins {
 def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def target = catalog.select(providers.gradleProperty('target').getOrElse('26.3-forge')).first()
-if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['26.2', '26.3'])) {
+if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['26.1.2', '26.2', '26.3'])) {
     throw new GradleException("Target ${target.id} is not configured for this Forge profile")
 }
 
 boolean renderPearl = target.renderer == 'renderpearl'
+boolean textureFormat = target.renderer == 'blaze-texture-format'
 String mixinConfig = cbbg.gradle.PackageChecks.forgeMixinConfig(target)
 
 def modProperties = new Properties()
@@ -34,9 +35,10 @@ apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 def adapter = "adapters/forge/${target.minecraft}/src"
 def fabric = catalog.select("${target.minecraft}-fabric").first()
-def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabric)
+def fabricOwner = fabric.artifactOf ? catalog.select(fabric.artifactOf).first() : fabric
+def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabricOwner)
 def excludedJava = [
-        renderPearl ? 'CbbgClient' : 'CbbgFabricClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
+        renderPearl || textureFormat ? 'CbbgClient' : 'CbbgFabricClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
         'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
         'render/HudPlatform'
 ].collect { "com/qb20nh/cbbg/${it}.java".toString() }
@@ -49,17 +51,22 @@ layoutSources.main.java += [
 if (renderPearl) {
     layoutSources.main.java << [path: 'libraries/fabric/src/renderpearl-single-pass/java']
 } else {
-    layoutSources.main.java << [path: 'adapters/forge/26.3/src/main/java', includes: [
+    def forgeClasses = [
             'com/qb20nh/cbbg/command/CommandPlatform.java',
             'com/qb20nh/cbbg/platform/LoaderPlatform.java'
-    ]]
+    ]
+    if (textureFormat) {
+        forgeClasses += ['com/qb20nh/cbbg/CbbgClient.java', 'com/qb20nh/cbbg/CbbgForge.java']
+        layoutSources.main.java << [path: "libraries/fabric/src/${fabricOwner.minecraft}/java".toString()]
+    }
+    layoutSources.main.java << [path: 'adapters/forge/26.3/src/main/java', includes: forgeClasses]
 }
 layoutSources.main.resources << [path: adapter + '/main/resources']
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
 
 sourceSets {
     packagedSmoke {
-        java.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/java'))
+        java.srcDir(new File(repositoryRoot, (textureFormat ? 'adapters/forge/26.2/src' : adapter) + '/packagedSmoke/java'))
         resources.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/resources'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     }
@@ -74,9 +81,10 @@ if (renderPearl) {
     readbackFixture.include 'com/qb20nh/cbbg/gametest/PackagedReadback.java'
     sourceSets.packagedSmoke.java.source(readbackFixture)
 } else {
+    String minecraftSmoke = textureFormat ? fabricOwner.minecraft : target.minecraft
     sourceSets.packagedSmoke.java.srcDirs(
             new File(repositoryRoot, 'adapters/minecraft/native-window/src/packagedSmoke/java'),
-            new File(repositoryRoot, 'adapters/minecraft/26.2/src/packagedSmoke/java'))
+            new File(repositoryRoot, "adapters/minecraft/${minecraftSmoke}/src/packagedSmoke/java"))
 }
 
 repositories {
@@ -127,10 +135,14 @@ tasks.register('genSources', Sync) {
 
 tasks.named('processResources') {
     cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
-    from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
     def gpuFormatShaders = new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources')
-    from(gpuFormatShaders)
-    if (!renderPearl) {
+    if (textureFormat) {
+        from(new File(repositoryRoot, 'libraries/fabric/src/gpu/resources'))
+    } else {
+        from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
+        from(gpuFormatShaders)
+    }
+    if (!renderPearl && !textureFormat) {
         def shaderImports = { line -> line.replace('#include <', '#moj_import <') }
         from(new File(gpuFormatShaders, 'assets/cbbg/shaders/core/cbbg_dither.fsh')) {
             into 'assets/cbbg/shaders/core'
@@ -149,7 +161,7 @@ tasks.named('processResources') {
     inputs.properties(metadata)
     filesMatching('META-INF/mods.toml') { expand(metadata) }
     // Forge's Mixin compatibility enum ends at Java 21. The game and compiler use Java 25.
-    filesMatching(mixinConfig) { filter { line -> line.replace('JAVA_25', 'JAVA_21') } }
+    filesMatching(mixinConfig.tokenize(',')) { filter { line -> line.replace('JAVA_25', 'JAVA_21') } }
 }
 
 tasks.named('jar') {
@@ -259,7 +271,7 @@ if (renderPearl) {
     apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
 }
 
-// Export the checked package and its matching driver for the 26.2 validation run.
+// Export the checked package and its matching driver for installed validation.
 if (!renderPearl) {
     def stageInstalledSmokeValidation = tasks.register('stageInstalledSmokeValidation', Copy) {
         dependsOn tasks.named('optimizeReleaseJar')
