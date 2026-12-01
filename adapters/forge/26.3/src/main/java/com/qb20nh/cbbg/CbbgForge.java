@@ -11,7 +11,7 @@ import org.jspecify.annotations.NullMarked;
 @Mod(Cbbg.MOD_ID)
 @NullMarked
 public final class CbbgForge {
-  private static boolean configInitialized;
+  private static boolean needsConfigInitialization = true;
 
   public CbbgForge(FMLJavaModLoadingContext context) {
     initializeConfig();
@@ -19,9 +19,9 @@ public final class CbbgForge {
   }
 
   static synchronized void initializeConfig() {
-    if (configInitialized) return;
+    if (!needsConfigInitialization) return;
     CbbgConfig.configure(FMLPaths.CONFIGDIR.get().resolve("cbbg.json"), Cbbg.LOGGER::warn);
     CbbgConfig.get();
-    configInitialized = true;
+    needsConfigInitialization = false;
   }
 }
