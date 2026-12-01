@@ -1,4 +1,4 @@
-"""Run the installed Minecraft 26.2 Forge or NeoForge window smoke driver."""
+"""Run the installed Forge or NeoForge window smoke driver."""
 
 import argparse
 from hashlib import file_digest
@@ -17,7 +17,7 @@ from forge_runtime_lock import verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
-TARGETS = ('26.2-forge', '26.2-neoforge')
+TARGETS = ('26.1.2-neoforge', '26.2-forge', '26.2-neoforge')
 BACKENDS = ('opengl', 'vulkan')
 STAGES = ('SETTINGS_OK', 'BACKEND', 'WORLD_OK', 'DISABLED_OK', 'REENABLED_OK')
 DRIVER_CLASS = 'com/qb20nh/cbbg/parity/NativeWindowSmoke.class'
@@ -48,18 +48,21 @@ def observe(log, backend):
 
 
 def command_for(args, target, lock, game):
+    if args.backend not in target['backends']:
+        raise ValueError(f"Unsupported graphics backend for {target['id']}: {args.backend}")
     if version('minecraft-launcher-lib') != '8.0':
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
 
     java = java_identity(args.java)
     if not re.search(r'version "25(?:\.|\")', java['versionOutput']):
-        raise ValueError('The 26.2 smoke test requires Java 25')
+        raise ValueError('The installed window smoke test requires Java 25')
+    minecraft = target['minecraft']
     loader = target['loader']
-    profile = ('26.2-forge-' + target['dependencies']['forge'] if loader == 'forge'
+    profile = (f"{minecraft}-forge-{target['dependencies']['forge']}" if loader == 'forge'
                else 'neoforge-' + target['dependencies']['loader'])
     if lock['profile'] != profile or lock['scope'] != f'{loader}-installed-libraries':
-        raise ValueError('Installed runtime lock differs from the selected 26.2 target')
+        raise ValueError(f"Installed runtime lock differs from {target['id']}")
     runtime = args.runtime.resolve()
     command = get_minecraft_command(profile, str(runtime), {
         'username': 'CbbgSmoke', 'uuid': '00000000000000000000000000000001', 'token': '0',
@@ -75,13 +78,15 @@ def command_for(args, target, lock, game):
     command[command.index('-cp') + 1] = os.pathsep.join(
         str(runtime / name) for name in lock['classpath'] if name not in lock['absentClasspathEntries'])
     assets = args.assets.resolve()
-    index = read_json(runtime / 'versions/26.2/26.2.json')['assetIndex']
+    index = read_json(runtime / 'versions' / minecraft / f'{minecraft}.json')['assetIndex']
     index_path = assets / 'indexes' / (index['id'] + '.json')
     with index_path.open('rb') as stream:
         if file_digest(stream, 'sha1').hexdigest() != index['sha1'] or not (assets / 'objects').is_dir():
-            raise ValueError('Minecraft assets do not match the pinned 26.2 asset index')
+            raise ValueError(f'Minecraft assets do not match the pinned {minecraft} asset index')
     command[command.index('--assetsDir') + 1] = str(assets)
-    return command + ['--graphicsBackend', args.backend], java
+    if target['renderer'] == 'blaze-gpu-format':
+        command += ['--graphicsBackend', args.backend]
+    return command, java
 
 
 def launch_environment(args):
@@ -112,7 +117,7 @@ def run(args):
     env = launch_environment(args)
     with ZipFile(args.driver) as driver:
         if DRIVER_CLASS not in driver.namelist() or driver.getinfo('cbbg-test.map').file_size == 0:
-            raise ValueError('Use the 26.2 smoke driver packaged with its optimized mapping')
+            raise ValueError('Use the installed smoke driver packaged with its optimized mapping')
     packages = {'cbbg.jar': args.mod, 'parity-driver.jar': args.driver}
     checksums = {name: digest(path) for name, path in packages.items()}
     world_hash = digest(args.world / 'level.dat')
@@ -136,6 +141,8 @@ def run(args):
     config = game / 'config/cbbg.json'
     config.parent.mkdir()
     config.write_text(json.dumps(CONFIG) + '\n', encoding='utf-8')
+    if args.disable_early_window:
+        (config.parent / 'fml.toml').write_text('earlyWindowControl = false\n', encoding='utf-8')
     config_hash = digest(config)
     log = game / 'client.log'
     with log.open('x', encoding='utf-8') as stream:
@@ -147,6 +154,7 @@ def run(args):
             digest(mods / name) != checksum for name, checksum in checksums.items()):
         raise ValueError('The locked smoke inputs changed during the run')
     report = {'target': args.target, 'exit_code': result.returncode, 'java': java,
+              'early_window_disabled': args.disable_early_window,
               'runtime_lock_sha256': lock_hash, 'mods': checksums,
               'world_level_dat_sha256': world_hash, 'config_before_sha256': config_hash,
               'client_log_sha256': digest(log),
@@ -161,6 +169,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=TARGETS, required=True)
     parser.add_argument('--backend', choices=BACKENDS, required=True)
+    parser.add_argument('--disable-early-window', action='store_true',
+                        help='Disable the loader early window for this isolated smoke run')
     for option in ('runtime', 'runtime-lock', 'installer', 'java', 'assets', 'world', 'mod', 'driver',
                    'results', 'xdg-runtime-dir'):
         parser.add_argument('--' + option, type=Path, required=True)
