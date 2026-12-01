@@ -9,20 +9,22 @@ import com.qb20nh.cbbg.render.stbn.STBNGenerator;
 import com.qb20nh.cbbg.render.stbn.STBNLoader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /** Owns the cache and generation lifecycle shared by the classic renderer adapters. */
 public final class ClassicNoise {
   private record NoiseSpec(int size, int depth, long seed) {
-    CompletableFuture<STBNGenerator.STBNFields> prepare(boolean force) {
+    CompletableFuture<STBNGenerator.@Nullable STBNFields> prepare(boolean force) {
       return STBNGenerator.generateAsync(size, size, depth, seed, force);
     }
   }
 
-  private static NoiseSpec requested;
-  private static CompletableFuture<STBNGenerator.STBNFields> pending;
-  private static CompletableFuture<Void> notification;
+  private static @Nullable NoiseSpec requested = null;
+  private static @Nullable CompletableFuture<STBNGenerator.@Nullable STBNFields> pending;
+  private static @Nullable CompletableFuture<@Nullable Void> notification;
   private static boolean failed;
 
   private ClassicNoise() {}
@@ -58,10 +60,9 @@ public final class ClassicNoise {
     // skipcq: JAVA-W1060
     var request = pending;
     if (request == null || !request.isDone()) return;
-    // skipcq: JAVA-W1060
-    NoiseSpec spec = requested;
     pending = null;
     try {
+      NoiseSpec spec = Objects.requireNonNull(requested);
       NativeImage[] images =
           STBNLoader.loadOrGenerate(
               spec.size(), spec.size(), spec.depth(), spec.seed(), request.join());

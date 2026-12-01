@@ -2,6 +2,7 @@ package com.qb20nh.cbbg.mixin;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "dev.zelo.renderscale.RenderScale", remap = false)
 public abstract class RenderScaleMixin {
-  @Shadow public RenderTarget renderTarget;
+  @Shadow public @Nullable RenderTarget renderTarget;
 
   @Inject(method = "onResolutionChanged", at = @At("RETURN"))
   private void cbbg$refreshFilter(CallbackInfo ci) {

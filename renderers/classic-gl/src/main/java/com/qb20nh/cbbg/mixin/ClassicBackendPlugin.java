@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.mixin;
 import com.qb20nh.cbbg.platform.LoaderPlatform;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -21,7 +22,7 @@ public final class ClassicBackendPlugin implements IMixinConfigPlugin {
   }
 
   @Override
-  public List<String> getMixins() {
+  public @Nullable List<String> getMixins() {
     return usesVulkanMod()
         ? List.of(
             "vulkanmod.FloatImageMixin",
@@ -44,7 +45,7 @@ public final class ClassicBackendPlugin implements IMixinConfigPlugin {
   public void onLoad(String mixinPackage) {}
 
   @Override
-  public String getRefMapperConfig() {
+  public @Nullable String getRefMapperConfig() {
     return null;
   }
 

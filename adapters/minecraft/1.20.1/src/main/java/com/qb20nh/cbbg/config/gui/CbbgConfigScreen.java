@@ -5,15 +5,19 @@ import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.render.ClassicDither;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import com.qb20nh.cbbg.render.ClassicNoise;
+import java.util.Objects;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+@NullMarked
 public final class CbbgConfigScreen extends Screen {
-  private final Screen parent;
+  private final @Nullable Screen parent;
 
-  public CbbgConfigScreen(Screen parent) {
+  public CbbgConfigScreen(@Nullable Screen parent) {
     super(Component.translatable("cbbg.config.title"));
     this.parent = parent;
   }
@@ -33,11 +37,12 @@ public final class CbbgConfigScreen extends Screen {
 
   private void confirmGeneration() {
     CbbgConfig config = CbbgConfig.get();
-    minecraft.setScreen(
+    var client = Objects.requireNonNull(minecraft);
+    client.setScreen(
         new ConfirmScreen(
             confirmed -> {
               if (confirmed) ClassicNoise.reload(true);
-              minecraft.setScreen(this);
+              client.setScreen(this);
             },
             Component.translatable("cbbg.config.confirm.regenerate_stbn.title"),
             Component.translatable(
@@ -49,7 +54,7 @@ public final class CbbgConfigScreen extends Screen {
 
   @Override
   public void onClose() {
-    minecraft.setScreen(parent);
+    Objects.requireNonNull(minecraft).setScreen(parent);
   }
 
   @Override

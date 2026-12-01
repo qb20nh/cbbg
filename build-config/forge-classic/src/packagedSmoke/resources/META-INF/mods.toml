@@ -1,0 +1,8 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="cbbg_installed_smoke"
+version="1"
+displayName="CBBG local installed smoke"

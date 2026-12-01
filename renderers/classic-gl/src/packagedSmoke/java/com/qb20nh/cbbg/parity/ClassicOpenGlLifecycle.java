@@ -1,15 +1,22 @@
 package com.qb20nh.cbbg.parity;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 /** Exercises the packaged dither pipeline across actual window and world transitions. */
+@NullMarked
 final class ClassicOpenGlLifecycle {
   private enum Stage {
     INITIAL,
@@ -24,17 +31,22 @@ final class ClassicOpenGlLifecycle {
   private static final int FRAMES = 6;
   private final int width;
   private final int height;
+  private final String worldName;
+  private final LongSupplier presentations;
   private Stage stage = Stage.INITIAL;
-  private long baseline = ClassicPackagedSmoke.presentationCount();
-  private CompletableFuture<Void> reload;
+  private long baseline;
+  private @Nullable CompletableFuture<Void> reload;
 
-  ClassicOpenGlLifecycle(Minecraft client) {
+  ClassicOpenGlLifecycle(Minecraft client, String worldName, LongSupplier presentations) {
     width = client.getWindow().getWidth();
     height = client.getWindow().getHeight();
+    this.worldName = worldName;
+    this.presentations = presentations;
+    baseline = presentations.getAsLong();
   }
 
   boolean tick(Minecraft client) throws Exception {
-    long current = ClassicPackagedSmoke.presentationCount();
+    long current = presentations.getAsLong();
     if (!ready(client)) {
       baseline = current;
       return false;
@@ -44,7 +56,10 @@ final class ClassicOpenGlLifecycle {
     checkTarget(client);
     var window = client.getWindow();
     String name = stage.name().toLowerCase(Locale.ROOT);
-    ClassicPackagedSmoke.capture(client, "opengl-lifecycle-" + name + ".png");
+    try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+      image.writeToFile(
+          Path.of(client.gameDirectory.getPath(), "opengl-lifecycle-" + name + ".png"));
+    }
     System.out.println(
         "CBBG_CLASSIC_OPENGL_LIFECYCLE stage="
             + name
@@ -58,32 +73,49 @@ final class ClassicOpenGlLifecycle {
             + (client.level != null)
             + " draws="
             + draws);
-    baseline = ClassicPackagedSmoke.presentationCount();
+    baseline = presentations.getAsLong();
     switch (stage) {
-      case INITIAL -> GLFW.glfwSetWindowSize(window.getWindow(), width - 64, height - 48);
-      case RESIZED, FULLSCREEN -> window.toggleFullScreen();
+      case INITIAL -> {
+        GLFW.glfwSetWindowSize(window.getWindow(), width - 64, height - 48);
+        stage = Stage.RESIZED;
+      }
+      case RESIZED -> {
+        window.toggleFullScreen();
+        stage = Stage.FULLSCREEN;
+      }
+      case FULLSCREEN -> {
+        window.toggleFullScreen();
+        stage = Stage.WINDOWED;
+      }
       case WINDOWED -> {
         GLFW.glfwSetWindowSize(window.getWindow(), width, height);
         reload = client.reloadResourcePacks();
+        stage = Stage.RELOADED;
       }
       case RELOADED -> {
-        client.level.disconnect();
+        Objects.requireNonNull(client.level).disconnect();
         client.clearLevel(new TitleScreen());
+        stage = Stage.LEFT;
       }
-      case LEFT -> ClassicPackagedSmoke.reopenWorld(client, (TitleScreen) client.screen);
+      case LEFT -> {
+        client
+            .createWorldOpenFlows()
+            .loadLevel((TitleScreen) Objects.requireNonNull(client.screen), worldName);
+        stage = Stage.REJOINED;
+      }
       case REJOINED -> {
         return true;
       }
     }
-    stage = Stage.values()[stage.ordinal() + 1];
     return false;
   }
 
   private boolean ready(Minecraft client) {
     if (!windowMatchesStage(client)) return false;
     if (stage == Stage.RELOADED) {
-      if (!reload.isDone() || client.getOverlay() != null) return false;
-      reload.join();
+      var pending = Objects.requireNonNull(reload);
+      if (!pending.isDone() || client.getOverlay() != null) return false;
+      pending.join();
     }
     if (stage == Stage.LEFT) {
       return client.level == null
@@ -110,7 +142,7 @@ final class ClassicOpenGlLifecycle {
         && window.getHeight() == (small ? height - 48 : height);
   }
 
-  private static void checkTarget(Minecraft client) {
+  static void checkTarget(Minecraft client) {
     var target = client.getMainRenderTarget();
     var window = client.getWindow();
     if (target.width != window.getWidth()
@@ -119,7 +151,16 @@ final class ClassicOpenGlLifecycle {
         || !GL11.glIsTexture(target.getColorTextureId())) {
       throw new AssertionError("OpenGL lifecycle lost its live window-sized framebuffer");
     }
-    ClassicPackagedSmoke.requireFormat(target, GL30.GL_RGBA16F);
+    int texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+    GlStateManager._bindTexture(target.getColorTextureId());
+    try {
+      if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+          != GL30.GL_RGBA16F) {
+        throw new AssertionError("OpenGL lifecycle did not retain RGBA16F");
+      }
+    } finally {
+      GlStateManager._bindTexture(texture);
+    }
     int previous = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
     GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
     try {

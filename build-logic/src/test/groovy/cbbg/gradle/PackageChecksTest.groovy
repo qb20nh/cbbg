@@ -40,6 +40,44 @@ class PackageChecksTest {
         assertTrue(error.message.contains(message), error.message)
     }
 
+    @Test void forgePackageChecksProcessedResourcesMixinClassesAndJarJarDependency() {
+        File packaged = new File(root, 'forge.jar')
+        File processed = new File(root, 'resources')
+        File dependency = new File(root, 'mixinextras-forge-0.5.3.jar')
+        archive(dependency, ['example/Extra.class': header(52)])
+        String nested = 'META-INF/jarjar/' + dependency.name
+        String locale = 'assets/cbbg/lang/en_us.json'
+        Map resources = ['META-INF/mods.toml': 'modLoader="javafml"'.bytes,
+                         (locale): json([title: 'CBBG']),
+                         'cbbg.mixins.json': json([required: true, compatibilityLevel: 'JAVA_17',
+                                 package: 'example.mixin', client: ['Renderer'], refmap: 'cbbg.refmap.json'])]
+        resources.each { name, contents ->
+            File file = new File(processed, name)
+            file.parentFile.mkdirs()
+            file.bytes = contents
+        }
+        Map metadata = [jars: [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                                version: [range: '[0.5.3,)', artifactVersion: '0.5.3'],
+                                path: nested, isObfuscated: false]]]
+        Map entries = resources + ['META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nMixinConfigs: cbbg.mixins.json\n\n'.bytes,
+                                   'example/mixin/Renderer.class': header(61),
+                                   'cbbg.refmap.json': json([mappings: [:]]),
+                                   'META-INF/jarjar/metadata.json': json(metadata), (nested): dependency.bytes]
+        def verify = { PackageChecks.verifyForgeMetadata(packaged, processed, 17, dependency, '0.5.3') }
+        archive(packaged, entries)
+        verify()
+        archive(packaged, entries + [(locale): json([title: 'Different'])])
+        fails('differs from processed output') { verify() }
+        archive(packaged, entries.findAll { it.key != 'example/mixin/Renderer.class' })
+        fails('Missing declared class') { verify() }
+        archive(packaged, entries.findAll { it.key != 'cbbg.refmap.json' })
+        fails('Missing or invalid resource') { verify() }
+        archive(packaged, entries + [(nested): 'Changed dependency'.bytes])
+        fails('differs from the resolved dependency') { verify() }
+        archive(packaged, entries + ['META-INF/jarjar/extra.jar': dependency.bytes])
+        fails('Unexpected Forge nested JARs') { verify() }
+    }
+
     @Test void nestedLibraryMatchesStandaloneAndRejectsDuplicateClasses() {
         File library = new File(root, 'cbbg-lib-1.0.0+mc26.3-fabric.jar')
         String api = 'com/qb20nh/cbbg/api/NoiseVolume.class'

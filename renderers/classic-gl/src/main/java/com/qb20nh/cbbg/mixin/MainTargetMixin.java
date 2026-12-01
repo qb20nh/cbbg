@@ -6,6 +6,7 @@ import com.mojang.blaze3d.pipeline.MainTarget;
 import com.qb20nh.cbbg.platform.LoaderPlatform;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import java.nio.IntBuffer;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -40,7 +41,7 @@ public abstract class MainTargetMixin {
       int border,
       int format,
       int type,
-      IntBuffer pixels,
+      @Nullable IntBuffer pixels,
       Operation<Void> original) {
     ClassicFramebuffers.allocateColor(
         internalFormat,

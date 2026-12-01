@@ -284,7 +284,7 @@ def retain_classic_cache(game, evidence, scenario):
         shutil.copyfile(path, retained / name)
 
 
-def classic_cache_captures(log, evidence, scenario):
+def classic_cache_captures(log, evidence, scenario, *, pass_marker='CBBG_CLASSIC_SMOKE_PASS'):
     expected = classic_cache_input(scenario)
     cached = evidence / 'cache-input'
     actual = {path.name: path.read_bytes() for path in cached.iterdir()} if cached.exists() else {}
@@ -292,12 +292,12 @@ def classic_cache_captures(log, evidence, scenario):
         raise ValueError('Classic startup cache input differs')
     markers = re.findall(r'Starting Async STBN Math Generation \(16x16x8\)|STBN Math Complete in '
                          r'|STBN Images generated from math fields\.|STBN Frames loaded from cache\.'
-                         r'|CBBG_CLASSIC_SMOKE_PASS', log)
+                         '|' + re.escape(pass_marker), log)
     warm = scenario == 'cache-warm'
     work = (['STBN Frames loaded from cache.'] if warm else
             ['Starting Async STBN Math Generation (16x16x8)', 'STBN Math Complete in ',
              'STBN Images generated from math fields.'])
-    if markers != work + ['CBBG_CLASSIC_SMOKE_PASS']:
+    if markers != work + [pass_marker]:
         raise ValueError('Classic startup did not load or regenerate the expected noise cache')
     output = evidence / 'cache-output'
     files = {path.name: path.read_bytes() for path in output.iterdir()}
@@ -331,6 +331,10 @@ def classic_gl_context(log, scenario, profile, gpu):
     mod, version, glfw_profile, gl30, gl32, glsl = one_reading(
         log, r'CBBG_CLASSIC_CONTEXT mod=(\w+) reference=false actual=(\d+\.\d+) profile=(\d+) '
              r'gl30=(true|false) gl32=(true|false) glsl=([^\r\n]+)')
+    return validate_classic_gl_context(log, scenario, profile, gpu, mod, version, glfw_profile, gl30, gl32, glsl)
+
+
+def validate_classic_gl_context(log, scenario, profile, gpu, mod, version, glfw_profile, gl30, gl32, glsl):
     actual_version = tuple(map(int, version.split('.')))
     glfw_profile = int(glfw_profile)
     if (mod != CONTEXT_MODS[profile] or actual_version < (3, 0) or gl30 != 'true'
@@ -651,8 +655,8 @@ def opengl_pixel_captures(log, evidence, width, height):
     return {f'opengl-{view}-{mode}.png': (width, height) for mode in modes for view in ('shot', 'window')}
 
 
-def validate_opengl_allocation(log, evidence, scenario, config, width, height):
-    _, scene, rejected = OPENGL_ALLOCATION_CASES[scenario]
+def validate_opengl_allocation(log, evidence, case, config, width, height):
+    _, scene, rejected = case
     events = re.findall(
         rf'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=(RGBA\d+F) size={width}x{height}(?=\r?\n|\Z)'
         r'|Classic framebuffer allocation failed for (RGBA\d+F) \(GL 0, stored format \d+\); falling back', log)
@@ -665,7 +669,7 @@ def validate_opengl_allocation(log, evidence, scenario, config, width, height):
         raise ValueError('OpenGL allocation fallback changed the stored precision preference')
 
 
-def opengl_shader_captures(log, evidence, width, height):
+def opengl_shader_captures(log, evidence, width, height, *, initial_config='initial-cbbg.json'):
     phases = re.findall(r'CBBG_CLASSIC_OPENGL_SHADER stage=(\w+) draws=(\d+)(?=\r?\n|\Z)', log)
     stages = ('before', 'broken', 'restored')
     if (tuple(stage for stage, _ in phases) != stages
@@ -680,12 +684,12 @@ def opengl_shader_captures(log, evidence, width, height):
     for name, content in OPENGL_BROKEN_SHADER.items():
         if (evidence / 'shader-pack-input' / name).read_bytes() != content:
             raise ValueError('OpenGL shader pack input differs')
-    if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
+    if (evidence / 'final-cbbg.json').read_bytes() != (evidence / initial_config).read_bytes():
         raise ValueError('OpenGL shader failure changed the saved configuration')
     return {f'opengl-shader-{stage}.png': (width, height) for stage in stages}
 
 
-def opengl_lifecycle_captures(log, evidence, width, height):
+def opengl_lifecycle_dimensions(log, width, height):
     records = re.findall(
         r'CBBG_CLASSIC_OPENGL_LIFECYCLE stage=(\w+) size=(\d+)x(\d+) fullscreen=(true|false) '
         r'world=(true|false) draws=(\d+)(?=\r?\n|\Z)', log)
@@ -704,6 +708,11 @@ def opengl_lifecycle_captures(log, evidence, width, height):
                 or not valid_size):
             raise ValueError('OpenGL lifecycle framebuffer, window, world or dither count differs')
         captures[f'opengl-lifecycle-{stage}.png'] = size
+    return captures
+
+
+def opengl_lifecycle_captures(log, evidence, width, height):
+    captures = opengl_lifecycle_dimensions(log, width, height)
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('OpenGL lifecycle changed the saved configuration')
     return captures
@@ -718,13 +727,17 @@ def packaged_locale_counts(candidate):
     return counts
 
 
-def classic_locale_captures(log, evidence, width, height):
-    expected = json.loads((evidence / 'locale-files.json').read_text())
+def verify_classic_locales(log, expected):
     checked = re.findall(r'CBBG_CLASSIC_LOCALE code=([a-z0-9_]+) keys=(\d+)(?=\r?\n|\Z)', log)
     count = one_reading(log, r'CBBG_CLASSIC_LOCALES_PASS restored=en_us count=(\d+)(?=\r?\n|\Z)')
     if (checked != [(locale, str(keys)) for locale, keys in sorted(expected.items())]
             or int(count) != len(expected)):
         raise ValueError('Classic settings did not verify every packaged locale')
+
+
+def classic_locale_captures(log, evidence, width, height):
+    expected = json.loads((evidence / 'locale-files.json').read_text())
+    verify_classic_locales(log, expected)
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('Classic locale changes modified the saved CBBG configuration')
     return {f'locale-{locale}.png': (width, height) for locale in expected}
@@ -836,7 +849,7 @@ def _classic_opengl_captures(scenario, profile, log, evidence, config, width, he
     elif scenario in OPENGL_PIXEL_SCENARIOS:
         captures = opengl_pixel_captures(log, evidence, width, height)
         if scenario in OPENGL_ALLOCATION_CASES:
-            validate_opengl_allocation(log, evidence, scenario, config, width, height)
+            validate_opengl_allocation(log, evidence, OPENGL_ALLOCATION_CASES[scenario], config, width, height)
     elif scenario == OPENGL_LIFECYCLE:
         captures = opengl_lifecycle_captures(log, evidence, width, height)
     elif scenario == OPENGL_SHADER_RECOVERY:
