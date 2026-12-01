@@ -32,10 +32,13 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: baseline
           persist-credentials: false
-      - name: Set up dependency resolution Java 25
+      - name: Set up dependency resolution JDKs
         uses: actions/setup-java@v6.3.0
         with:
-          java-version: '25'
+          java-version: |
+            17
+            21
+            25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.4.1
       - name: Resolve Gradle dependencies
@@ -75,7 +78,10 @@ jobs:
                   error "Invalid OSV target '$target' or build profile '$profile' in $checkout/targets.json. Use target IDs containing letters, digits, dots, underscores or hyphens; build profiles allow letters, digits, underscores or hyphens."
                   exit 1
                 fi
-                if ! "$checkout/gradlew" -p "$checkout/build-config/$profile" "-Ptarget=$target" \
+                local directory="$checkout/build-config/$profile" wrapper="$checkout/gradlew" java_home="$JAVA_HOME"
+                if [[ -f "$directory/gradlew" ]]; then wrapper="$directory/gradlew"; fi
+                if [[ "$profile" == 'forge-classic' ]]; then java_home="$JAVA_HOME_21_X64"; fi
+                if ! JAVA_HOME="$java_home" PATH="$java_home/bin:$PATH" "$wrapper" -p "$directory" "-Ptarget=$target" \
                   --init-script "$init" cyclonedxBom "-PsecuritySbom=$output/$target.cdx.json" --no-daemon; then
                   error "Could not generate $output/$target.cdx.json for target $target (profile $profile). See the Gradle failure above; OSV needs resolved dependencies before scanning."
                   exit 1

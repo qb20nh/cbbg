@@ -55,7 +55,7 @@ class CandidateManifest {
                 throw new GradleException('Candidate catalog or target selection differs')
             }
             expected = selected
-            if ((selected[id].loader == 'forge') != record.client_tests.containsKey('runtime_locks')) {
+            if (usesClassicForgeLocks(selected[id]) != record.client_tests.containsKey('runtime_locks')) {
                 throw new GradleException('Candidate runtime locks differ from target loader: ' + id)
             }
             references(record).each { CandidateFiles.checked(this.file.parentFile, it) }
@@ -71,6 +71,10 @@ class CandidateManifest {
                 verifySharedArtifacts(id, records[id], records[specification.artifactOf], data.schema == 3)
             }
         }
+    }
+
+    static boolean usesClassicForgeLocks(Map target) {
+        target.loader == 'forge' && target.buildProfile != 'forge-modern'
     }
 
     private static void verifySharedArtifacts(String id, Map record, Map owner, boolean processed) {
