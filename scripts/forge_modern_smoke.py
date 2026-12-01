@@ -22,6 +22,18 @@ READBACKS = {'readback-1.png': (2, 2), 'readback-2.png': (1, 1)}
 EVIDENCE = ('client.log', 'smoke.json', *READBACKS)
 
 
+def supports_modern_forge(target, backends):
+    return (target['loader'] == 'forge' and target['buildProfile'] == 'forge-modern'
+            and target['java'] == 25 and bool(backends) and len(backends) == len(set(backends))
+            and set(backends) <= BACKENDS.keys())
+
+
+def matches_smoke_contract(contract, target_id, backends):
+    return (contract['schemaVersion'] == 1 and contract['target'] == target_id
+            and contract['scope'] == 'installed-smoke' and contract['additionalRuns'] == []
+            and contract['profiles'] == {'none': {'backends': backends, 'dependencies': []}})
+
+
 def candidate_inputs(path, target_id):
     manifest, record, target = client_candidate(path, target_id)
     tests = record['client_tests']
@@ -31,12 +43,8 @@ def candidate_inputs(path, target_id):
     runtime = read_json(checked_file(base, tests['runtime_lock']))
     backends = target['backends']
     profile = f"{target['minecraft']}-forge-{target['dependencies']['forge']}"
-    if (target['loader'] != 'forge' or target['buildProfile'] != 'forge-modern'
-            or target['java'] != 25 or not backends or len(backends) != len(set(backends))
-            or not set(backends) <= BACKENDS.keys()
-            or contract['schemaVersion'] != 1 or contract['target'] != target_id
-            or contract['scope'] != 'installed-smoke' or contract['additionalRuns'] != []
-            or contract['profiles'] != {'none': {'backends': backends, 'dependencies': []}}
+    if (not supports_modern_forge(target, backends)
+            or not matches_smoke_contract(contract, target_id, backends)
             or dependencies != {'schemaVersion': 1, 'target': target_id, 'dependencies': {}}
             or runtime['scope'] != 'forge-installed-libraries' or runtime['profile'] != profile):
         raise ValueError('Candidate does not contain the modern Forge smoke contract')

@@ -75,6 +75,15 @@ public final class ForgeSmoke {
       throw new AssertionError("Unexpected Forge backend " + backend);
     }
     long presentations = (Long) Objects.requireNonNull(read(presentationCounter));
+    if (stage <= 2) {
+      checkMenuPresentation(client, backend, presentations, hasNoise);
+    } else {
+      checkWorldPresentation(client, backend, presentations);
+    }
+  }
+
+  private void checkMenuPresentation(
+      Minecraft client, String backend, long presentations, boolean hasNoise) {
     switch (stage) {
       case 0 -> {
         checkFormat(client, GpuFormat.RGBA16_FLOAT);
@@ -116,6 +125,13 @@ public final class ForgeSmoke {
           return;
         }
       }
+      default -> throw new AssertionError("Unexpected Forge smoke stage " + stage);
+    }
+    stage++;
+  }
+
+  private void checkWorldPresentation(Minecraft client, String backend, long presentations) {
+    switch (stage) {
       case 3 -> {
         if (client.level == null
             || client.player == null

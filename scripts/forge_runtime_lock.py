@@ -59,10 +59,9 @@ def module_paths(command, relative, launcher, installer_profile):
             or any(arg.split('=', 1)[0] in ('-p', '--module-path') for arg in command)):
         name = 'Forge' if launcher == FORGE_BOOTSTRAP else 'NeoForge'
         raise ValueError(f'Unexpected modern {name} launcher command')
-    if launcher == FORGE_BOOTSTRAP:
-        if (command.count('--launchTarget') != 1
-                or command[command.index('--launchTarget') + 1:][:1] != [FORGE_CLIENT_TARGET]):
-            raise ValueError('Unexpected modern Forge client launch target')
+    if (launcher == FORGE_BOOTSTRAP and (command.count('--launchTarget') != 1
+            or command[command.index('--launchTarget') + 1:][:1] != [FORGE_CLIENT_TARGET])):
+        raise ValueError('Unexpected modern Forge client launch target')
     return []
 
 
