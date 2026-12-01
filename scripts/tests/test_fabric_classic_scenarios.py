@@ -712,6 +712,7 @@ class ClassicScenarioTests(unittest.TestCase):
                               classic_jvm_arguments('candidate.jar', scenario, 'opengl', 'sodium'))
                 config = classic_config('opengl', scenario)
                 self.assertEqual(config['pixelFormat'], 'RGBA32F')
+                (self.evidence / 'initial-cbbg.json').write_text(json.dumps(config))
                 final = self.evidence / 'final-cbbg.json'
                 final.write_text(json.dumps(dict(config, mode='DISABLED')))
                 log = ''.join(f'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format={name} size=803x601\n'
@@ -719,7 +720,7 @@ class ClassicScenarioTests(unittest.TestCase):
                               'falling back\n' for name in formats)
                 log += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format={pixel_format}\n'
                                for mode, pixel_format in (('demo', selected), ('enabled', selected), ('disabled', 32856)))
-                validate_opengl_allocation(log, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
+                classic_result(scenario, 'sodium', 'opengl', self.opengl_pixel_log() + log, self.evidence, 0)
                 for bad in (log.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED', 1),
                             log.replace(f'format={selected}', 'format=34836', 1),
                             log.replace('falling back', 'no fallback', 1)):
@@ -729,17 +730,9 @@ class ClassicScenarioTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'stored precision'):
                     validate_opengl_allocation(log, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
 
-    def test_opengl_pixel_oracle_requires_both_outputs_and_exact_draw_counts(self):
-        scenario = 'opengl-pixels'
-        validate_classic_choice(self.metadata, scenario, 'none', 'opengl')
-        validate_classic_choice(self.metadata, scenario, 'sodium', 'opengl')
-        with self.assertRaises(ValueError):
-            validate_classic_choice(self.metadata, scenario, 'vulkanmod', 'vulkan')
-        self.assertIn('-Dcbbg.test.openGlPixels=true',
-                      classic_jvm_arguments('candidate.jar', scenario, 'opengl', 'sodium'))
-        (self.evidence / 'initial-cbbg.json').write_text(json.dumps(classic_config('opengl', scenario)))
+    def opengl_pixel_log(self):
         tile = self.evidence / 'pixel-input'
-        tile.mkdir()
+        tile.mkdir(exist_ok=True)
         for name, contents in pixel_cache_files().items():
             (tile / name).write_bytes(contents)
         log = 'CBBG_CLASSIC_OPENGL Test GPU / 3.2 sodium=true\n'
@@ -751,6 +744,18 @@ class ClassicScenarioTests(unittest.TestCase):
                     f'CBBG_CLASSIC_OPENGL_PIXELS mode={mode} channels=1447809 screenshotMismatches=0 '
                     f'windowMismatches=0 topOriginMismatches={int(enabled)} alphaMismatches=0 '
                     f'changedChannels={int(enabled)}\n')
+        return log
+
+    def test_opengl_pixel_oracle_requires_both_outputs_and_exact_draw_counts(self):
+        scenario = 'opengl-pixels'
+        validate_classic_choice(self.metadata, scenario, 'none', 'opengl')
+        validate_classic_choice(self.metadata, scenario, 'sodium', 'opengl')
+        with self.assertRaises(ValueError):
+            validate_classic_choice(self.metadata, scenario, 'vulkanmod', 'vulkan')
+        self.assertIn('-Dcbbg.test.openGlPixels=true',
+                      classic_jvm_arguments('candidate.jar', scenario, 'opengl', 'sodium'))
+        (self.evidence / 'initial-cbbg.json').write_text(json.dumps(classic_config('opengl', scenario)))
+        log = self.opengl_pixel_log()
         classic_result(scenario, 'sodium', 'opengl', log, self.evidence, 0)
         for error in ('screenshotMismatches=0', 'windowMismatches=0', 'alphaMismatches=0', 'draws=0'):
             with self.assertRaisesRegex(ValueError, 'OpenGL pixel comparisons'):

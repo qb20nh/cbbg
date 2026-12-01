@@ -849,7 +849,7 @@ def _classic_opengl_captures(scenario, profile, log, evidence, config, width, he
     elif scenario in OPENGL_PIXEL_SCENARIOS:
         captures = opengl_pixel_captures(log, evidence, width, height)
         if scenario in OPENGL_ALLOCATION_CASES:
-            validate_opengl_allocation(log, evidence, scenario, config, width, height)
+            validate_opengl_allocation(log, evidence, OPENGL_ALLOCATION_CASES[scenario], config, width, height)
     elif scenario == OPENGL_LIFECYCLE:
         captures = opengl_lifecycle_captures(log, evidence, width, height)
     elif scenario == OPENGL_SHADER_RECOVERY:
