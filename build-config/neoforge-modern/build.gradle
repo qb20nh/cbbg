@@ -375,3 +375,14 @@ if (hasInstalledSmoke) {
         }
     }
 }
+
+// Export the checked package and its matching driver for the 26.2 validation run.
+if (!hasInstalledSmoke) {
+    def stageInstalledSmokeValidation = tasks.register('stageInstalledSmokeValidation', Copy) {
+        dependsOn tasks.named('optimizeReleaseJar')
+        from(releaseOptimization.outputJar)
+        from(tasks.named('parityDriverJar', Jar).flatMap { it.archiveFile })
+        into(layout.buildDirectory.dir('dev'))
+    }
+    tasks.named('dev') { dependsOn stageInstalledSmokeValidation }
+}

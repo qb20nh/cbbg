@@ -256,3 +256,14 @@ if (renderPearl) {
     ext.singleCandidateDriver = processedSmokeDriver
     apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
 }
+
+// Export the checked package and its matching driver for the 26.2 validation run.
+if (!renderPearl) {
+    def stageInstalledSmokeValidation = tasks.register('stageInstalledSmokeValidation', Copy) {
+        dependsOn tasks.named('optimizeReleaseJar')
+        from(releaseOptimization.outputJar)
+        from(processedSmokeDriver.flatMap { it.archiveFile })
+        into(layout.buildDirectory.dir('dev'))
+    }
+    tasks.named('dev') { dependsOn stageInstalledSmokeValidation }
+}
