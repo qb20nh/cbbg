@@ -2,6 +2,8 @@ plugins {
     id 'java'
     id 'net.minecraftforge.accesstransformers' version '5.0.3'
     id 'net.minecraftforge.gradle' version '7.0.17'
+    id 'net.minecraftforge.jarjar' version '0.2.3'
+    id 'cbbg.packaging'
     id 'cbbg.quality'
 }
 
@@ -20,7 +22,12 @@ group = modProperties.maven_group
 base.archivesName = 'cbbg'
 layout.buildDirectory = new File(repositoryRoot, "build/targets/${target.id}")
 java.toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
+java.withSourcesJar()
 tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
+tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
+
+ext.sharedProjects = [project(':core'), project(':core:rendering')]
+apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 def adapter = "adapters/forge/${target.minecraft}/src"
 def fabric = catalog.select("${target.minecraft}-fabric").first()
@@ -40,6 +47,14 @@ layoutSources.main.java += [
 layoutSources.main.resources << [path: adapter + '/main/resources']
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
 
+sourceSets {
+    packagedSmoke {
+        java.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/java'))
+        resources.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/resources'))
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
 repositories {
     minecraft.mavenizer(it)
     maven fg.forgeMaven
@@ -49,11 +64,20 @@ repositories {
 def forgeDependency = minecraft.dependency("net.minecraftforge:forge:${target.minecraft}-${target.dependencies.forge}") {
     accessTransformers.from(new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg'))
 }
+def utilitiesProperties = new Properties()
+new File(repositoryRoot, 'libraries/utilities/gradle.properties').withInputStream { utilitiesProperties.load(it) }
+def utilitiesVersion = providers.gradleProperty('library_version').getOrElse(utilitiesProperties.library_version)
+def embeddedUtilities = configurations.create('embeddedUtilities') {
+    canBeConsumed = false
+    transitive = false
+}
+def mixinExtras = 'io.github.llamalad7:mixinextras-forge:0.5.3'
+jarJar.register()
 dependencies {
     implementation forgeDependency
-    implementation project(':core')
-    implementation project(':core:rendering')
-    implementation 'io.github.llamalad7:mixinextras-forge:0.5.3'
+    implementation mixinExtras
+    jarJar mixinExtras
+    add(embeddedUtilities.name, "com.qb20nh:cbbg-utilities:${utilitiesVersion}")
     compileOnly 'org.jspecify:jspecify:1.0.1'
 }
 
@@ -92,10 +116,29 @@ tasks.named('processResources') {
 }
 
 tasks.named('jar') {
-    doFirst { throw new GradleException("${target.id}: packaged runtime acceptance is pending") }
+    destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
+    dependsOn embeddedUtilities
+    from({ zipTree(embeddedUtilities.singleFile) }) { exclude 'META-INF/MANIFEST.MF', 'LICENSE' }
+    from(new File(repositoryRoot, 'LICENSE'))
+    manifest.attributes('Automatic-Module-Name': 'cbbg', 'MixinConfigs': 'cbbg.renderpearl.mixins.json')
 }
 
+def installable = tasks.named('jarJar', Jar) {
+    archiveClassifier = 'dev'
+    destinationDirectory = layout.buildDirectory.dir('dev')
+}
+tasks.register('dev') {
+    group = 'build'
+    description = 'Assemble the local Forge JAR for installed-client testing.'
+    dependsOn installable
+}
+def smokeDriver = tasks.register('packagedSmokeJar', Jar) {
+    archiveClassifier = 'parity-driver'
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+    from(sourceSets.packagedSmoke.output)
+    manifest.attributes('MixinConfigs': 'cbbg.forge.smoke.mixins.json')
+}
 tasks.register('ciCheck') {
     group = 'verification'
-    dependsOn tasks.named('classes'), tasks.named('qualityCheck')
+    dependsOn tasks.named('classes'), tasks.named('qualityCheck'), smokeDriver
 }

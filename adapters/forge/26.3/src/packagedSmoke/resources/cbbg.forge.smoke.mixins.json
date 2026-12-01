@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "com.qb20nh.cbbg.smoke.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["SmokeFrameMixin"],
+  "injectors": {"defaultRequire": 1}
+}
