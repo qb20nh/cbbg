@@ -1,4 +1,4 @@
-package com.qb20nh.cbbg.math;
+package com.qb20nh.cbbg.noise;
 
 import static org.junit.jupiter.api.Assertions.*;
 

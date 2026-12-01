@@ -15,7 +15,8 @@ if (target.id != '1.20.1-forge' || target.buildProfile != 'forge-classic') {
 }
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
-version = cbbg.gradle.CandidateManifest.packageVersion('v' + modProperties.mod_version, target)
+version = cbbg.gradle.CandidateManifest.packageVersion(
+        'v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
 group = modProperties.maven_group
 base.archivesName = modProperties.archives_base_name
 layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
@@ -35,7 +36,7 @@ repositories {
     maven { url = 'https://maven.minecraftforge.net/' }
     maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
 }
-def mixinExtrasVersion = '0.5.3'
+def mixinExtrasVersion = target.dependencies.mixinExtras
 def utilitiesRoot = new File(repositoryRoot, 'libraries/utilities')
 def libraryProperties = new Properties()
 new File(utilitiesRoot, 'gradle.properties').withInputStream { libraryProperties.load(it) }
@@ -55,6 +56,7 @@ dependencies {
         transitive = false
     }
     add(embeddedUtilities.name, "com.qb20nh:cbbg-utilities:${utilitiesVersion}")
+    implementation files(embeddedUtilities)
     compileOnly "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
     annotationProcessor "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
     // The processor classifier bundles Guava classes that shadow Error Prone's Guava.
@@ -94,16 +96,10 @@ mixin {
 }
 
 tasks.named('processResources') {
-    def forgeVersion = target.dependencies.forge
-    def loaderMajor = forgeVersion.tokenize('.').first()
-    // Early NeoForge 1.20.1 also advertises the forge mod ID.
-    def forgeRange = "[${target.dependencies.earlyNeoForge}],[${forgeVersion},)"
-    def minecraftRange = "[${target.minecraft},1.20.2)"
-    inputs.properties version: project.version, forge_range: forgeRange,
-            minecraft_range: minecraftRange, loader_major: loaderMajor
+    def values = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
+    inputs.properties values
     filesMatching('META-INF/mods.toml') {
-        expand version: project.version, forge_range: forgeRange,
-                minecraft_range: minecraftRange, loader_major: loaderMajor
+        expand values
     }
     filesMatching('cbbg.mixins.json') {
         filter { line -> line.replace('"required": true,', '"required": true,\n  "refmap": "cbbg.refmap.json",') }
@@ -191,8 +187,12 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     sharedSources.from(new File(utilitiesRoot, 'src/main/java'))
     javaVersion.set(target.java as int)
     doLast {
+        File mixinExtras = jarJarDependencies.singleFile
+        if (cbbg.gradle.CandidateFiles.sha256(mixinExtras) != target.dependencies.mixinExtrasSha256) {
+            throw new GradleException('Resolved Forge MixinExtras differs from the catalog checksum')
+        }
         cbbg.gradle.PackageChecks.verifyForgeMetadata(artifact.get().asFile, processedResources.get(),
-                javaVersion.get(), jarJarDependencies.singleFile, mixinExtrasVersion)
+                javaVersion.get(), mixinExtras, mixinExtrasVersion)
         cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile,
                 cbbg.gradle.CandidateFiles.read(sourceInventory.get().asFile) as Map, repositoryRoot)
     }
@@ -238,3 +238,7 @@ tasks.register('ciCheck') {
     description = 'Check the Forge mod and build the separate installed-client smoke driver.'
     dependsOn tasks.named('check'), tasks.named('reobfPackagedSmokeJar')
 }
+
+ext.candidateTargetId = targetId
+ext.singleCandidateDriver = tasks.named('packagedSmokeJar', Jar)
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')

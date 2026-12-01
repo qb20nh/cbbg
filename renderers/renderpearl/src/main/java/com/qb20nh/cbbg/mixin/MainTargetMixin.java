@@ -10,18 +10,11 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MainTarget.class)
 @NullMarked
 public abstract class MainTargetMixin {
-  @Inject(method = "<init>", at = @At("RETURN"))
-  private void cbbg$trackTarget(int width, int height, CallbackInfo ci) {
-    MainTargets.track((MainTarget) (Object) this);
-  }
-
   @Redirect(
       method = "allocateColorAttachment",
       at =
@@ -38,7 +31,11 @@ public abstract class MainTargetMixin {
       int height,
       int layers,
       int mips) {
-    return FloatAttachments.createMainOrOriginal(
-        true, device, label, usage, format, width, height, layers, mips);
+    GpuTexture texture =
+        FloatAttachments.createMainOrOriginal(
+            true, device, label, usage, format, width, height, layers, mips);
+    // NeoForge can construct a main target through an overload of the vanilla constructor.
+    MainTargets.track((MainTarget) (Object) this);
+    return texture;
   }
 }

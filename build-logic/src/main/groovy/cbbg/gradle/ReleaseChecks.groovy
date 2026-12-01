@@ -98,11 +98,12 @@ class ReleaseChecks {
         if (!(results instanceof Map) || results.keySet() != selected.toSet()) {
             throw new IllegalArgumentException('Result indexes must cover exactly the selected targets. Required: ' +
                     selected.join(', ') + '; supplied: ' + results?.keySet()?.join(', ') +
-                    '. Pass one -Presults.<target-id>=<index.json> for each selected runtime, including aliases that share a JAR.')
+                    '. Pass -Presults.<target-id>=<index.json> for each Fabric runtime, including aliases, ' +
+                    'and -Presults.<target-id>=<directory> for Forge and NeoForge.')
         }
         List<File> indexes = selected.collect { id -> new File(results[id].toString()).canonicalFile }
         if (indexes.toSet().size() != indexes.size()) {
-            throw new IllegalArgumentException('Each runtime target needs its own result index. Run packaged acceptance separately for each selected loader and Minecraft version, then pass its index with -Presults.<target-id>=<index.json>.')
+            throw new IllegalArgumentException('Each runtime target needs its own result path. Run packaged acceptance separately for each selected loader and Minecraft version.')
         }
         String hash = CandidateFiles.sha256(candidate.file)
         Map expected = [manifest_sha256: hash, source_commit: candidate.data.commit,
@@ -112,15 +113,22 @@ class ReleaseChecks {
         selected.each { id ->
             Map packageReport = packages[id] as Map
             identity(packageReport, expected, id)
-            String result = run(['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
-                    '--candidate', candidate.file.absolutePath, '--target', id,
-                    '--results', indexes[selected.indexOf(id)].absolutePath], sourceRoot) as String
+            File resultsPath = indexes[selected.indexOf(id)]
+            String loader = candidate.specifications[id].loader
+            List<String> command = runtimeCommand(loader, candidate.identity.product, candidate.file, id, resultsPath, sourceRoot)
+            String result = run(command, sourceRoot) as String
             Object parsed = CandidateFiles.parse(new StringReader(result))
             if (!(parsed instanceof Map)) {
                 throw new IllegalArgumentException('Invalid runtime validation result')
             }
             Map runtime = (Map) parsed
             identity(runtime, expected, id)
+            if (loader == 'forge' && runtime.candidateMatrixComplete != true) {
+                throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
+            }
+            if (loader == 'neoforge') {
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
+            }
             targets[id] = [package: packageReport, runtime: runtime]
         }
         Map attestation = provenance(candidate.file, bundle, repo, run)
@@ -132,6 +140,53 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Candidate manifest changed during validation')
         }
         expected + [targets: targets, provenance: attestation, releaseAcceptance: false]
+    }
+
+    private static String neoForgeRunner(String product) {
+        product == 'lib' ? 'scripts/neoforge_library_smoke.py' : 'scripts/neoforge_smoke.py'
+    }
+
+    private static List<String> runtimeCommand(String loader, String product, File manifest, String target,
+                                               File results, File root) {
+        switch (loader) {
+            case 'forge':
+                return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
+            case 'neoforge':
+                return ['python3', new File(root, neoForgeRunner(product)).absolutePath,
+                        '--candidate', manifest.absolutePath, '--results', results.absolutePath, 'verify']
+            default:
+                return ['python3', new File(root, 'scripts/fabric_acceptance.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath]
+        }
+    }
+
+    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg') {
+        Map tests = record.client_tests as Map
+        String contractRoot = product == 'lib' ? 'runtime-locks/lib' : 'runtime-locks'
+        File contract = new File(root, "${contractRoot}/${record.id}-scenarios.json")
+        String contractHash = CandidateFiles.sha256(contract)
+        if (tests.contract.sha256 != contractHash) {
+            throw new IllegalArgumentException('NeoForge candidate runtime contract differs from source')
+        }
+        identity(runtime, [candidate_sha256: record.artifact.sha256,
+                           driver_sha256: tests.drivers.ordinary.sha256,
+                           runner_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner(product))),
+                           contract_sha256: contractHash,
+                           runtime_lock_sha256: tests.runtime_lock.sha256,
+                           dependency_lock_sha256: tests.dependency_lock.sha256])
+        if (product == 'lib') {
+            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg')))])
+        }
+        Map scenarios = contract.withReader(UTF8) { CandidateFiles.parse(it) } as Map
+        List expected = scenarios.profiles.collectMany { profile, settings ->
+            settings.backends.collect { backend -> [backend, profile] }
+        }
+        if (runtime.smokeComplete != true || runtime.releaseAcceptance != false || !expected ||
+                !(runtime.runs instanceof List) || runtime.runs.size() != expected.size() ||
+                runtime.runs.collect { [it.backend, it.profile] }.toSet() != expected.toSet()) {
+            throw new IllegalArgumentException('NeoForge candidate runtime matrix is incomplete')
+        }
     }
 
     static Map finalizeCandidate(File manifest, Map results, File sourceRoot, String repo, String tag,
@@ -233,6 +288,7 @@ class ReleaseChecks {
             return [:]
         }
         Map reports = [:]
+        Map<File, Map> pendingEvidence = [:]
         candidate.records.each { id, record ->
             if (!record.containsKey(LIBRARY)) {
                 return
@@ -307,14 +363,16 @@ class ReleaseChecks {
                 }
                 if (saveEvidence) {
                     File saved = new File(candidate.file.parentFile, 'cbbg-lib-' + library.version + '-provenance.jsonl')
-                    if (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash) {
+                    Map pending = pendingEvidence[saved]
+                    if ((pending != null && pending.sha256 != provenanceHash) ||
+                            (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash)) {
                         throw new GradleException('Conflicting library provenance file: ' + saved.name)
                     }
-                    if (!saved.exists()) {
-                        Files.copy(bundle.toPath(), saved.toPath())
+                    if (pending == null) {
+                        pending = [bytes: bundle.bytes, sha256: provenanceHash, targets: []]
+                        pendingEvidence[saved] = pending
                     }
-                    record.library_provenance = CandidateFiles.reference(candidate.file.parentFile, saved.name)
-                    record.library_source_commit = commit
+                    pending.targets.add(id)
                 }
                 reports[id] = [release: library.tag, source_commit: commit,
                                artifact: record.library, sources: record.library_sources,
@@ -322,6 +380,33 @@ class ReleaseChecks {
                                provenance_sha256: provenanceHash]
             } finally {
                 removeTree(download)
+            }
+        }
+        // Keep the candidate retryable if any target rejects the library release.
+        Map<File, Map> references = pendingEvidence.collectEntries { File saved, Map pending ->
+            if (!saved.exists()) {
+                def staged = Files.createTempFile(saved.parentFile.toPath(), '.library-provenance-', '.jsonl')
+                try {
+                    Files.write(staged, pending.bytes as byte[])
+                    if (CandidateFiles.sha256(staged.toFile()) != pending.sha256) {
+                        throw new GradleException('Library provenance changed during verification: ' + saved.name)
+                    }
+                    Files.move(staged, saved.toPath())
+                } finally {
+                    Files.deleteIfExists(staged)
+                }
+            }
+            Map reference = CandidateFiles.reference(candidate.file.parentFile, saved.name)
+            if (reference.sha256 != pending.sha256) {
+                throw new GradleException('Conflicting library provenance file: ' + saved.name)
+            }
+            [(saved): reference]
+        }
+        pendingEvidence.each { saved, pending ->
+            pending.targets.each { id ->
+                Map record = candidate.records[id] as Map
+                record.library_provenance = new LinkedHashMap(references[saved])
+                record.library_source_commit = reports[id].source_commit
             }
         }
         reports

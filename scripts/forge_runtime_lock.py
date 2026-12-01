@@ -1,4 +1,4 @@
-"""Record and verify the libraries and profiles of an installed Forge client."""
+"""Record and verify an installed Forge or NeoForge client."""
 
 import argparse
 import hashlib
@@ -11,6 +11,9 @@ from zipfile import BadZipFile, ZipFile
 
 from fabric_runtime_lock import fabric_command as minecraft_command, installed_profiles
 from parity_evidence import digest, read_json
+
+
+NEOFORGE_CLIENT = 'net.neoforged.fml.startup.Client'
 
 
 def absolute_launcher_paths(command, option, relative):
@@ -47,42 +50,60 @@ def profile_digests(runtime, metadata, profile_json):
     return digests
 
 
+def module_paths(command, relative, modern_neoforge, installer_profile):
+    if not modern_neoforge:
+        return absolute_launcher_paths(command, '-p', relative)
+    if (installer_profile.get('mainClass') != NEOFORGE_CLIENT or command.count(NEOFORGE_CLIENT) != 1
+            or any(arg.split('=', 1)[0] in ('-p', '--module-path') for arg in command)):
+        raise ValueError('Unexpected modern NeoForge launcher command')
+    return []
+
+
+def profile_classpath(runtime, profile, classpath, module_path, installed, modern_neoforge):
+    # Inherited versions have a synthetic profile JAR. Record its absence.
+    # Modern NeoForge omits that nonexistent entry from its effective launch.
+    profile_jar = f'versions/{profile}/{profile}.jar'
+    inherited = modern_neoforge and installed.get('inheritsFrom') and 'downloads' not in installed
+    if profile_jar in module_path or (profile_jar not in classpath and not inherited):
+        return classpath, []
+    path = runtime / profile_jar
+    if path.exists() or path.is_symlink():
+        return classpath, []
+    effective = [name for name in classpath if name != profile_jar] if inherited else classpath
+    return effective, [profile_jar]
+
+
 def capture_runtime(runtime, profile, command, installer):
     runtime = Path(os.path.abspath(runtime))
     profiles, metadata = installed_profiles(runtime, profile)
     profile_json = f'versions/{profile}/{profile}.json'
+    installed_profile = metadata[profile_json]
     with ZipFile(installer) as archive:
         installer_profile = json.loads(archive.read('version.json'))
     if (installer_profile.get('id') != profile
-            or installer_profile.get('inheritsFrom') != metadata[profile_json].get('inheritsFrom')):
+            or installer_profile.get('inheritsFrom') != installed_profile.get('inheritsFrom')):
         raise ValueError('Installer and installed profile differ')
 
     def relative(path):
         return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
 
     classpath = absolute_launcher_paths(command, '-cp', relative)
-    module_path = absolute_launcher_paths(command, '-p', relative)
+    modern_neoforge = installed_profile.get('mainClass') == NEOFORGE_CLIENT
+    module_path = module_paths(command, relative, modern_neoforge, installer_profile)
     library_directories = [relative(arg.split('=', 1)[1]) for arg in command
                            if arg.startswith('-DlibraryDirectory=')]
     libraries = runtime / 'libraries'
     if library_directories != ['libraries'] or not libraries.is_dir():
         raise ValueError('Expected the installed libraries directory')
 
-    files = set(classpath) | set(module_path)
-    # The launcher adds a synthetic profile JAR for inherited versions. Forge
-    # supplies its patched client in libraries instead of creating this file.
-    profile_jar = f'versions/{profile}/{profile}.jar'
-    absent = []
-    if profile_jar in classpath and profile_jar not in module_path:
-        path = runtime / profile_jar
-        if not path.exists() and not path.is_symlink():
-            files.remove(profile_jar)
-            absent.append(profile_jar)
+    classpath, absent = profile_classpath(runtime, profile, classpath, module_path, installed_profile, modern_neoforge)
+    files = (set(classpath) | set(module_path)) - set(absent)
 
     files.update(installed_library_paths(libraries, relative))
     digests = {name: digest(runtime / name) for name in sorted(files)}
     digests.update(profile_digests(runtime, metadata, profile_json))
-    return {'schemaVersion': 1, 'scope': 'forge-installed-libraries',
+    scope = 'neoforge-installed-libraries' if modern_neoforge else 'forge-installed-libraries'
+    return {'schemaVersion': 1, 'scope': scope,
             'platform': f'{sys.platform}-{platform.machine()}',
             'installerSha256': digest(installer), 'profile': profile, 'profiles': profiles,
             'classpath': classpath, 'modulePath': module_path, 'absentClasspathEntries': absent,
@@ -91,7 +112,7 @@ def capture_runtime(runtime, profile, command, installer):
 
 def verify_runtime(runtime, profile, command, installer, expected):
     if capture_runtime(runtime, profile, command, installer) != expected:
-        raise ValueError('Forge runtime inputs differ from the recorded lock')
+        raise ValueError('Runtime inputs differ from the recorded lock')
 
 
 def main():
@@ -106,13 +127,16 @@ def main():
         installed_profiles(args.runtime, args.profile)
         command = minecraft_command(args.runtime, args.profile)
         if args.verify:
-            verify_runtime(args.runtime, args.profile, command, args.installer, read_json(args.lock))
-            print('Forge runtime lock verified')
+            expected = read_json(args.lock)
+            verify_runtime(args.runtime, args.profile, command, args.installer, expected)
+            loader = 'NeoForge' if expected['scope'] == 'neoforge-installed-libraries' else 'Forge'
+            print(f'{loader} runtime lock verified')
         else:
             lock = capture_runtime(args.runtime, args.profile, command, args.installer)
             with args.lock.open('x', encoding='utf-8') as stream:
                 stream.write(json.dumps(lock, indent=2) + '\n')
-            print(f'Recorded {len(lock["files"])} Forge runtime inputs')
+            loader = 'NeoForge' if lock['scope'] == 'neoforge-installed-libraries' else 'Forge'
+            print(f'Recorded {len(lock["files"])} {loader} runtime inputs')
     except (BadZipFile, KeyError, OSError, ValueError) as error:
         parser.error(str(error))
 

@@ -1,0 +1,13 @@
+license = "MIT"
+
+[[mods]]
+modId = "cbbg_neoforge_library_consumer"
+version = "1.0.0"
+displayName = "CBBG NeoForge Library Test Consumer"
+
+[[dependencies.cbbg_neoforge_library_consumer]]
+modId = "cbbg_lib"
+type = "required"
+versionRange = "[${libraryVersion}]"
+ordering = "AFTER"
+side = "CLIENT"

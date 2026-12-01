@@ -112,8 +112,6 @@ abstract class BundleCandidate extends DefaultTask {
         Map owner = target.artifactOf ? selected[target.artifactOf] : target
         File outputsFile = multipleInputs ? CandidateFiles.relativeFile(root, (identity.product == 'lib' ? 'build/libraries/' : 'build/targets/') + owner.id + '/candidate-build-outputs.json') : buildOutputs.get().asFile
         File contractFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + (identity.product == 'lib' ? 'lib/' : '') + target.id + '-scenarios.json') : contract.get().asFile
-        File runtimeFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-linux-x86_64.json') : runtimeLock.get().asFile
-        File dependencyFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-mods.json') : dependencyLock.get().asFile
         Map built = CandidateFiles.read(outputsFile)
         if (!(built.schema instanceof Integer) || built.schema != 2 || built.source_commit != commit || built.source_dirty != false) {
             throw new GradleException("Build outputs do not identify the current clean source: ${outputsFile} records commit ${built.source_commit}, dirty=${built.source_dirty}, schema=${built.schema}; expected commit ${commit}, dirty=false, schema=2. Rerun candidateBuildOutputs with -Ptarget=${owner.id} from the committed source.")
@@ -133,7 +131,6 @@ abstract class BundleCandidate extends DefaultTask {
         if ((scenarios.product ?: 'cbbg') != identity.product) {
             throw new GradleException("Scenario contract ${contractFile} belongs to '${scenarios.product ?: 'cbbg'}'; expected '${identity.product}'. Build and run the product's own acceptance driver.")
         }
-        File metadata = CandidateFiles.relativeFile(root, scenarios.ordinaryMetadata)
         List suites = ['ordinary'] + scenarios.additionalRuns.collect { it.suite }
         if (suites.any { !(it instanceof String) || !it } || suites.toSet().size() != suites.size() ||
                 !(built.drivers instanceof Map) || !built.drivers.keySet().containsAll(suites)) {
@@ -174,24 +171,44 @@ abstract class BundleCandidate extends DefaultTask {
             record[kind] = add(name, CandidateFiles.checked(root, built[kind]))
         }
         String prefix = multipleInputs ? target.id + '-' : ''
-        Map metadataReference = records.values().find {
-            files[it.client_tests.ordinary_metadata.path].file.canonicalFile == metadata.canonicalFile
-        }?.client_tests?.ordinary_metadata
         record.client_tests = [catalog: catalogReference,
                                contract: add(prefix + (identity.product == 'lib' ? 'lib-contract.json' : 'contract.json'), contractFile),
-                               ordinary_metadata: metadataReference ?: add(prefix + 'ordinary-metadata.json', metadata),
-                               runtime_lock: add(prefix + 'runtime-lock.json', runtimeFile),
-                               dependency_lock: add(prefix + 'dependency-lock.json', dependencyFile),
                                drivers: suites.sort().collectEntries { suite ->
                                    [(suite): target.artifactOf && records[owner.id].client_tests.drivers.containsKey(suite) ?
                                            records[owner.id].client_tests.drivers[suite] :
                                            addDriver(prefix + built.drivers[suite].filename, built.drivers[suite] as Map)]
                                }]
-        File dependencies = new File(outputsFile.parentFile, target.id + '-test-dependencies.json')
-        ReproducibleText.writeJson(dependencies, suites.collectEntries { suite ->
-            [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]))]
-        })
-        record.client_tests.test_dependencies = add(prefix + 'test-dependencies.json', dependencies)
+        if (target.loader == 'forge') {
+            if (runtimeLock.present || dependencyLock.present) {
+                throw new GradleException('Forge uses the catalog and both checked-in loader runtime locks')
+            }
+            record.client_tests.runtime_locks = CandidateManifest.FORGE_LOADERS.collectEntries { loader ->
+                String lockPath = "${RUNTIME_LOCKS_PATH}${target.minecraft}-${loader}-linux-x86_64.json"
+                File lock = CandidateFiles.relativeFile(root, lockPath)
+                [(loader): add(prefix + loader + '-runtime-lock.json', lock)]
+            }
+        } else {
+            File metadata = CandidateFiles.relativeFile(root, scenarios.ordinaryMetadata)
+            Map metadataReference = records.values().collect { it.client_tests.ordinary_metadata }.find {
+                it && files[it.path].file.canonicalFile == metadata.canonicalFile
+            }
+            File runtimeFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-linux-x86_64.json') : runtimeLock.get().asFile
+            File dependencyFile = multipleInputs ? CandidateFiles.relativeFile(root, RUNTIME_LOCKS_PATH + target.id + '-mods.json') : dependencyLock.get().asFile
+            boolean neoForge = target.loader == 'neoforge'
+            String metadataAsset = neoForge ? 'ordinary-metadata.toml' : 'ordinary-metadata.json'
+            record.client_tests.putAll(
+                    ordinary_metadata: metadataReference ?: add(prefix + metadataAsset, metadata),
+                    runtime_lock: add(prefix + 'runtime-lock.json', runtimeFile),
+                    dependency_lock: add(prefix + 'dependency-lock.json', dependencyFile))
+            File dependencies = new File(outputsFile.parentFile, target.id + '-test-dependencies.json')
+            File neoForgeMetadata = neoForge ? metadata : null
+            String neoForgeLibraryVersion = neoForge && identity.product == 'lib' ? version : null
+            ReproducibleText.writeJson(dependencies, suites.collectEntries { suite ->
+                [(suite): DriverDependencies.inventory(CandidateFiles.checked(root, built.drivers[suite]),
+                        neoForgeMetadata, neoForgeLibraryVersion)]
+            })
+            record.client_tests.test_dependencies = add(prefix + 'test-dependencies.json', dependencies)
+        }
         records[target.id] = record
         }
         if (!output.isDirectory() && !output.mkdirs()) {

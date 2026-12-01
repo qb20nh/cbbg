@@ -134,8 +134,22 @@ class ReleaseChecksTest {
         candidate.records.remove('26.1.1-fabric')
         draftLibrary = true
         assertThrows(Exception) { ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run) }
+        Map first = candidate.records[fixture.target.id]
+        candidate.records['26.1-fabric'] = first + [id: '26.1-fabric',
+                library_sources: first.library_sources + [sha256: '0' * 64]]
+        assertTrue(assertThrows(GradleException) {
+            ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
+        }.message.contains('Changed or invalid candidate file'))
+        assertFalse(new File(fixture.bundle, 'cbbg-lib-1.0.0-provenance.jsonl').exists())
+        assertFalse(first.containsKey('library_provenance'))
+
+        // A corrected draft may carry a different attestation on the next attempt.
+        new File(fixture.bundle, 'provenance.jsonl').text = '{"corrected":true}\n'
+        candidate.records['26.1-fabric'].library_sources = first.library_sources
         Map draftReport = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
         Map bound = candidate.records[fixture.target.id]
+        assertEquals(bound.library_provenance, candidate.records['26.1-fabric'].library_provenance)
+        candidate.records.remove('26.1-fabric')
         assertEquals(CandidateFiles.sha256(new File(fixture.bundle, bound.library_provenance.path)),
                 draftReport[fixture.target.id].provenance_sha256)
         assertEquals(dependency.commit, bound.library_source_commit)
@@ -324,6 +338,53 @@ class ReleaseChecksTest {
         assertThrows(IllegalArgumentException) {
             ReleaseChecks.verify(fixture.file, [(fixture.target.id): index],
                     new File(fixture.bundle, 'provenance.jsonl'), fixture.root, 'owner/repo', wrongTarget)
+        }
+    }
+
+    @Test
+    void requiresTheExactNeoForgeRuntimeMatrixAndItsCandidateIdentities() {
+        File root = new File(directory, 'neoforge-source')
+        File contract = new File(root, 'runtime-locks/26.3-neoforge-scenarios.json')
+        contract.parentFile.mkdirs()
+        contract.text = JsonOutput.toJson([profiles: [none: [backends: ['opengl', 'vulkan']]]])
+        File runner = new File(root, 'scripts/neoforge_smoke.py')
+        runner.parentFile.mkdirs()
+        runner.text = '# synthetic runner identity\n'
+        String contractHash = CandidateFiles.sha256(contract)
+        Map record = [id: '26.3-neoforge', artifact: [sha256: 'a' * 64], client_tests: [
+                contract: [sha256: contractHash], drivers: [ordinary: [sha256: 'b' * 64]],
+                dependency_lock: [sha256: 'c' * 64], runtime_lock: [sha256: 'd' * 64]]]
+        Map report = [smokeComplete: true, releaseAcceptance: false, candidate_sha256: 'a' * 64,
+                      driver_sha256: 'b' * 64, dependency_lock_sha256: 'c' * 64, runtime_lock_sha256: 'd' * 64,
+                      contract_sha256: contractHash, runner_sha256: CandidateFiles.sha256(runner),
+                      runs: [[backend: 'opengl', profile: 'none'], [backend: 'vulkan', profile: 'none']]]
+        ReleaseChecks.verifyNeoForgeRuntime(report, record, root)
+        List mutations = [[smokeComplete: false], [runs: report.runs.take(1)], [runs: [report.runs[0], report.runs[0]]],
+                          [releaseAcceptance: true], [candidate_sha256: 'f' * 64], [runner_sha256: 'f' * 64]]
+        mutations.each { mutation ->
+            assertThrows(IllegalArgumentException) {
+                ReleaseChecks.verifyNeoForgeRuntime(report + mutation, record, root)
+            }
+        }
+        contract.append('\n')
+        assertThrows(IllegalArgumentException) { ReleaseChecks.verifyNeoForgeRuntime(report, record, root) }
+
+        File libraryContract = new File(root, 'runtime-locks/lib/26.3-neoforge-scenarios.json')
+        libraryContract.parentFile.mkdirs()
+        libraryContract.text = contract.text
+        File libraryRunner = new File(root, 'scripts/neoforge_library_smoke.py')
+        libraryRunner.text = '# standalone library runner identity\n'
+        String libraryContractHash = CandidateFiles.sha256(libraryContract)
+        Map libraryRecord = record + [client_tests: record.client_tests + [contract: [sha256: libraryContractHash]]]
+        Map libraryReport = report + [contract_sha256: libraryContractHash,
+                                      runner_sha256: CandidateFiles.sha256(libraryRunner),
+                                      launcher_sha256: CandidateFiles.sha256(runner)]
+        ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root, 'lib')
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport + [launcher_sha256: 'e' * 64], libraryRecord, root, 'lib')
+        }
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root)
         }
     }
 

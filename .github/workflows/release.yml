@@ -58,30 +58,56 @@ jobs:
           product="$(jq -er '.product' build/release-identity.json)"
           ./gradlew --no-daemon "-Ptarget=$REQUESTED_TARGET" \
             -PrequireImplemented=true -Poutput=build/release-selection.json targetMatrix
-          while IFS=$'\t' read -r target profile java; do
+          build_rows="$(jq -er '.include[] | [.id, .buildProfile, .loader] | @tsv' build/release-selection.json)"
+          runtime_rows="$(jq -er '.include[] | .buildProfile as $profile | .runtimeTargets[] | [., $profile] | @tsv' build/release-selection.json)"
+          : > build/release-builds.tsv
+          while IFS=$'\t' read -r target profile loader; do
             build_file="build-config/$profile/build.gradle"
-            if [[ "$product" == 'lib' ]]; then build_file='libraries/fabric/build.gradle'; fi
+            build_project='.'
+            build_task='candidateBuildOutputs'
+            if [[ "$product" == 'lib' ]]; then
+              case "$loader" in
+                fabric)
+                  build_project='libraries/fabric'
+                  ;;
+                neoforge)
+                  build_project="build-config/$profile"
+                  build_task='libraryCandidateBuildOutputs'
+                  ;;
+                *)
+                  error "CBBG Lib has no candidate builder for target $target ($loader)."
+                  exit 1
+                  ;;
+              esac
+              build_file="$build_project/build.gradle"
+            fi
             if [[ ! -f "$build_file" ]]; then
               error "Missing $build_file for target $target. Check its buildProfile in targets.json and commit the profile before creating a candidate."
               exit 1
             fi
-          done < <(jq -r '.include[] | [.id, .buildProfile, .java] | @tsv' build/release-selection.json)
-          IFS=',' read -ra targets <<< "$REQUESTED_TARGET"
-          for target in "${targets[@]}"; do
-            for suffix in scenarios mods linux-x86_64; do
-              lock="runtime-locks/$target-$suffix.json"
-              if [[ "$product" == 'lib' && "$suffix" == 'scenarios' ]]; then lock="runtime-locks/lib/$target-$suffix.json"; fi
+            printf '%s\t%s\t%s\n' "$target" "$build_project" "$build_task" >> build/release-builds.tsv
+          done <<< "$build_rows"
+          while IFS=$'\t' read -r target profile; do
+            contract="runtime-locks/$target-scenarios.json"
+            if [[ "$product" == 'lib' ]]; then contract="runtime-locks/lib/$target-scenarios.json"; fi
+            locks=("$contract" "runtime-locks/$target-linux-x86_64.json")
+            if [[ "$profile" == 'forge-classic' ]]; then
+              locks+=("runtime-locks/${target%-forge}-early-neoforge-linux-x86_64.json")
+            else
+              locks+=("runtime-locks/$target-mods.json")
+            fi
+            for lock in "${locks[@]}"; do
               if [[ ! -f "$lock" ]]; then
                 error "Missing $lock. Add and commit the target's test contract and dependency/runtime locks before creating a candidate."
                 exit 1
               fi
             done
-          done
+          done <<< "$runtime_rows"
           printf 'product=%s\n' "$product" >> "$GITHUB_OUTPUT"
           printf 'targets=%s\n' "$REQUESTED_TARGET" >> "$GITHUB_OUTPUT"
           echo 'java<<JAVA_VERSIONS' >> "$GITHUB_OUTPUT"
           jq -r --slurpfile catalog targets.json \
-            '([25] + [.include[] | .java, (.id as $id | $catalog[0].targets[] | select(.id == $id) | (.buildJava // 25))]) | unique | (map(select(. != 25)) + [25]) | .[]' \
+            '([8, 25] + [.include[] | .java, (.id as $id | $catalog[0].targets[] | select(.id == $id) | (.buildJava // 25))]) | unique | (map(select(. != 25)) + [25]) | .[] | if . == 8 then "8.0.512+9" else . end' \
             build/release-selection.json >> "$GITHUB_OUTPUT"
           echo 'JAVA_VERSIONS' >> "$GITHUB_OUTPUT"
 
@@ -108,6 +134,11 @@ jobs:
           java-version: ${{ steps.selection.outputs.java }}
           distribution: temurin
 
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+
       - name: Test candidate tooling
         run: |
           ./gradlew -p build-logic --no-daemon --build-cache test
@@ -121,15 +152,15 @@ jobs:
           PRODUCT: ${{ steps.selection.outputs.product }}
         run: |
           export JAVA_HOME="$JAVA_HOME_25_X64"
-          while IFS= read -r target; do
-            if [[ "$PRODUCT" == 'lib' ]]; then
-              version="$(jq -er '.version' build/release-identity.json)"
-              ./gradlew --no-daemon --console=plain -p libraries/fabric \
-                "-Ptarget=${target}" "-Plibrary_version=${version}" candidateBuildOutputs
-            else
-              ./gradlew --no-daemon --console=plain "-Ptarget=${target}" candidateBuildOutputs
-            fi
-          done < <(jq -r '.include[].id' build/release-selection.json)
+          version_args=()
+          if [[ "$PRODUCT" == 'lib' ]]; then
+            version="$(jq -er '.version' build/release-identity.json)"
+            version_args+=("-Plibrary_version=$version")
+          fi
+          while IFS=$'\t' read -r target build_project build_task; do
+            ./gradlew --no-daemon --console=plain -p "$build_project" \
+              "-Ptarget=$target" "${version_args[@]}" "$build_task"
+          done < build/release-builds.tsv
           ./gradlew --no-daemon --console=plain \
             "-Ptargets=${TARGETS}" \
             -Poutput=build/release-candidate "-Prelease=${GITHUB_REF_NAME}" \
