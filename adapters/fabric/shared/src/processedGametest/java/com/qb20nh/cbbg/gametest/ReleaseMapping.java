@@ -24,7 +24,7 @@ public final class ReleaseMapping {
     throw new AssertionError("Missing CBBG class mapping: " + original);
   }
 
-  static String memberName(String owner, String original) {
+  public static String memberName(String owner, String original) {
     String heading = owner + " -> " + className(owner) + ":";
     boolean inClass = false;
     for (String line : LINES) {

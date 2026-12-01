@@ -27,9 +27,9 @@ class LegacyFabricAcceptanceTests(unittest.TestCase):
         config.write_text(json.dumps(LEGACY_CONFIG))
         options.write_text(LEGACY_OPTIONS)
 
-    def result(self, log='', exit_code=0):
+    def result(self, log='', exit_code=0, expected=('legacy-presentation',)):
         self.report_name.write_text(json.dumps(self.report))
-        return legacy_result(self.directory, log, exit_code, self.java)
+        return legacy_result(self.directory, log, exit_code, self.java, profile='none', expected=expected)
 
     def test_real_legacy_contracts_select_the_ordinary_opengl_driver(self):
         for minecraft in ('1.12.2', '1.7.10'):
@@ -37,14 +37,37 @@ class LegacyFabricAcceptanceTests(unittest.TestCase):
                 target_id = minecraft + '-legacy-fabric'
                 target = select_targets(load_catalog(), target_id)[0]
                 contract = read_json(ROOT / 'runtime-locks' / (target_id + '-scenarios.json'))
+                entrypoints = ['legacy-presentation']
+                if minecraft == '1.7.10':
+                    entrypoints.append('legacy-pause-menu')
                 self.assertEqual(required_runs(target, contract), [
-                    dict(suite='ordinary', profile='none', backend='opengl', restart=False,
-                         entrypoints=['legacy-presentation'], startupMode=None)])
+                    dict(suite='ordinary', profile=profile, backend='opengl', restart=False,
+                         entrypoints=entrypoints, startupMode=None)
+                    for profile in ('none', 'fpsplus')])
 
     def test_accepts_complete_raw_phases(self):
         scenarios, graphics = self.result()
         self.assertEqual(scenarios, ['legacy-presentation'])
         self.assertEqual(graphics, dict(backend='opengl', renderer='Test GPU', javaVersion='1.8.0_514'))
+
+    def test_pause_menu_requires_success_from_the_installed_driver(self):
+        expected = ['legacy-presentation', 'legacy-pause-menu']
+        with self.assertRaisesRegex(EvidenceError, 'pause-menu settings'):
+            self.result(expected=expected)
+        self.report['pauseMenuOpened'] = True
+        scenarios, _ = self.result(expected=expected)
+        self.assertEqual(scenarios, expected)
+
+    def test_fpsplus_profile_requires_the_active_math_hook(self):
+        self.report_name.write_text(json.dumps(self.report))
+        loader_log = '\n\t- fpsplus Ver-D-LF\n'
+        with self.assertRaisesRegex(EvidenceError, 'FPSPlusLF was not active'):
+            legacy_result(self.directory, loader_log, 0, self.java, profile='fpsplus',
+                          expected=['legacy-presentation'])
+        log = loader_log + '[FPSPlus Ver-D] Rewriting cos & sin with LIBGDX in MathHelper'
+        scenarios, _ = legacy_result(self.directory, log, 0, self.java, profile='fpsplus',
+                                     expected=['legacy-presentation'])
+        self.assertEqual(scenarios, ['legacy-presentation'])
 
     def test_rejects_incomplete_or_wrong_pixel_results(self):
         phase = self.report['phases'].pop('RESTORED')

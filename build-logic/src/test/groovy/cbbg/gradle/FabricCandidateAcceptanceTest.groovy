@@ -30,6 +30,24 @@ class FabricCandidateAcceptanceTest {
         }
     }
 
+    @Test void selectsOnlyAnUnambiguousLockedDependencyJar() {
+        URI source = new URI('https://api.modrinth.com/v2/version/Zh2JLFek')
+        Map sole = [filename: 'fpsplus-Ver-D.jar', primary: false,
+                    url: 'https://cdn.modrinth.com/data/GAqJA6ia/versions/Zh2JLFek/fpsplus-Ver-D.jar']
+        Map other = [filename: 'other.jar', primary: false,
+                     url: 'https://cdn.modrinth.com/data/GAqJA6ia/versions/Zh2JLFek/other.jar']
+        assertEquals(sole.url, FabricCandidateAcceptance.dependencyJarUrl([files: [sole]], source))
+        assertEquals(other.url, FabricCandidateAcceptance.dependencyJarUrl(
+            [files: [sole, other + [primary: true]]], source))
+        assertThrows(GradleException) {
+            FabricCandidateAcceptance.dependencyJarUrl([files: [sole, other]], source)
+        }
+        assertThrows(GradleException) {
+            FabricCandidateAcceptance.dependencyJarUrl(
+                [files: [sole + [primary: true], other + [primary: true]]], source)
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ['generation', 'maximum-noise-cache', 'generating-shutdown'])
     void memoryIntensiveScenarioFinishesBeforeTheNextWorkerStarts(String suite) {

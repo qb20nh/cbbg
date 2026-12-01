@@ -8,9 +8,14 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.gui.screen.GameMenuScreen;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.TranslatableText;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.level.LevelGeneratorType;
 import net.minecraft.world.level.LevelInfo;
@@ -29,6 +34,7 @@ public final class OptimizedLegacySmoke {
   private static final OptimizedLegacySmoke SMOKE = new OptimizedLegacySmoke();
   private final Map<String, Object> results = new LinkedHashMap<>();
   private boolean startedWorld;
+  private boolean pauseMenuOpened;
   private Phase phase;
   private long phaseStarted;
   private PresentedFrame presented;
@@ -58,6 +64,10 @@ public final class OptimizedLegacySmoke {
     }
     if (client.world == null || client.currentScreen != null || !client.isInSingleplayer()) return;
     if (phase == null) {
+      if (requiresPauseMenu()) {
+        checkPauseMenu(client);
+        pauseMenuOpened = true;
+      }
       CommandRoutingParity.send("/cbbg mode set disabled");
       begin(Phase.DISABLED);
       return;
@@ -106,12 +116,51 @@ public final class OptimizedLegacySmoke {
     presented = null;
   }
 
+  private static boolean requiresPauseMenu() {
+    return FabricLoader.getInstance()
+        .getModContainer("cbbg_optimized_smoke")
+        .orElseThrow(IllegalStateException::new)
+        .getMetadata()
+        .containsCustomValue("cbbg:legacy-pause-menu");
+  }
+
+  private static void checkPauseMenu(MinecraftClient client) {
+    PauseMenu menu = new PauseMenu();
+    try {
+      client.setScreen(menu);
+      menu.init(client, 320, 240);
+      menu.clickSettings();
+      Screen settings = client.currentScreen;
+      if (settings == null || !settings.getClass().getName().startsWith("com.qb20nh.cbbg.")) {
+        throw new AssertionError("The installed pause menu did not open CBBG settings");
+      }
+      settings.render(-1, -1, 0);
+    } finally {
+      client.setScreen(null);
+    }
+  }
+
+  private static final class PauseMenu extends GameMenuScreen {
+    void clickSettings() {
+      String label = new TranslatableText("cbbg.config.title").asFormattedString();
+      for (Object entry : buttons) {
+        ButtonWidget button = (ButtonWidget) entry;
+        if (label.equals(button.message)) {
+          mouseClicked(button.x + button.getWidth() / 2, button.y + 10, 0);
+          return;
+        }
+      }
+      throw new AssertionError("The installed pause menu is missing CBBG settings");
+    }
+  }
+
   private void persistReport() throws IOException {
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("passed", true);
     result.put("renderer", GL11.glGetString(GL11.GL_RENDERER));
     result.put("javaVersion", System.getProperty("java.version"));
     result.put("phases", results);
+    if (pauseMenuOpened) result.put("pauseMenuOpened", true);
     Files.write(
         Paths.get(System.getProperty("cbbg.test.optimizedReport")),
         (new Gson().toJson(result) + "\n").getBytes(StandardCharsets.UTF_8));

@@ -7,6 +7,11 @@
       "pin": "1.13.5+1.12.2",
       "sha256": "cc6cba3fad2b0ac78cf5247d4f2fa444c1d4fc4e31f085a24615a265ba36c343",
       "source": "https://api.modrinth.com/v2/version/Znk9CSGQ"
+    },
+    "fpsplus": {
+      "pin": "Zh2JLFek",
+      "sha256": "66c64986b4b525a2ffefc2cf567b26530f7cbee3aab356894641699091a73b41",
+      "source": "https://api.modrinth.com/v2/version/Zh2JLFek"
     }
   }
 }

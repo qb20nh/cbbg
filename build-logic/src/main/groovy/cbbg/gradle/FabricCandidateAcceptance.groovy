@@ -699,15 +699,21 @@ print(json.dumps(reuse_arguments(json.loads(sys.argv[1]),Path(sys.argv[2]),json.
             throw new GradleException('Unexpected locked dependency source: ' + source)
         }
         Map version = parse(readUrl(source.toURL()))
-        List<Map> jars = version.files?.findAll { it.primary == true && it.filename?.endsWith('.jar') } ?: []
-        if (jars.size() != 1) {
-            throw new GradleException('Expected one primary locked dependency jar: ' + source)
+        download(directory, entry.sha256 as String, dependencyJarUrl(version, source))
+    }
+
+    static String dependencyJarUrl(Map version, URI source) {
+        List<Map> files = version.files?.findAll { it.filename?.endsWith('.jar') } ?: []
+        List<Map> primaryJars = files.findAll { it.primary == true }
+        List<Map> selected = primaryJars.empty && files.size() == 1 ? files : primaryJars
+        if (selected.size() != 1) {
+            throw new GradleException('Expected an unambiguous locked dependency jar: ' + source)
         }
-        URI url = new URI(jars[0].url as String)
+        URI url = new URI(selected[0].url as String)
         if (url.scheme != 'https' || url.host != 'cdn.modrinth.com') {
             throw new GradleException('Unexpected dependency download: ' + url)
         }
-        download(directory, entry.sha256 as String, url.toString())
+        url.toString()
     }
 
     private static String readUrl(URL url) {

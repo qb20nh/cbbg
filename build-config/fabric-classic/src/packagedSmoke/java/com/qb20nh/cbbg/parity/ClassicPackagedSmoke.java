@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GL30;
 
 /** Tests the packaged mod through its public behavior and the live OpenGL pipeline. */
 public final class ClassicPackagedSmoke implements ClientModInitializer {
+  static final int TIMEOUT_TICKS = 1200;
   private static final String WORLD = "cbbg-smoke";
 
   private enum Phase {
@@ -92,7 +93,9 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
 
   private void tick(Minecraft client) {
     try {
-      if (++ticks > 1200) throw new AssertionError("Timed out at smoke phase " + phase);
+      if (++ticks > TIMEOUT_TICKS && phase != Phase.LOCALES && phase != Phase.DONE) {
+        throw new AssertionError("Timed out at smoke phase " + phase);
+      }
       switch (phase) {
         case TITLE -> openWorldWhenReady(client);
         case OPENING_WORLD -> startScenarioWhenReady(client);
@@ -124,8 +127,13 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     phase = Phase.OPENING_WORLD;
   }
 
+  private static boolean scenarioReady(Minecraft client) throws Exception {
+    if (client.player == null || client.screen != null) return false;
+    return !Boolean.getBoolean("cbbg.test.embeddium") || reportEmbeddiumRenderer();
+  }
+
   private void startScenarioWhenReady(Minecraft client) throws Exception {
-    if (client.player == null || client.screen != null) return;
+    if (!scenarioReady(client)) return;
     enabledStart = presentations;
     disabledSince = ticks;
     if (reference) {
@@ -142,7 +150,13 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     } else if (renderScale) {
       renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
       phase = Phase.RENDER_SCALE;
-    } else if (pixels) {
+    } else {
+      startPresentationScenario(client);
+    }
+  }
+
+  private void startPresentationScenario(Minecraft client) throws Exception {
+    if (pixels) {
       phase = Phase.PIXELS;
     } else if (lifecycle) {
       lifecycleSmoke = new ClassicOpenGlLifecycle(client);
@@ -197,7 +211,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
           case PIXELS -> ClassicOpenGlPixels.tick(client, ticks);
           case LIFECYCLE -> lifecycleSmoke.tick(client);
           case LOCALES -> localesSmoke.tick(client);
-          case SHADER_RECOVERY -> shaderSmoke.tick(client, ticks);
+          case SHADER_RECOVERY -> shaderSmoke.tick(client);
           default -> throw new AssertionError("Unexpected scenario phase " + phase);
         };
     if (passed) finish(client);
@@ -315,6 +329,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     if (sodium != Boolean.getBoolean("cbbg.test.sodium")) {
       throw new AssertionError("Unexpected Sodium presence");
     }
+    requireMod(loader, "embeddium", Boolean.getBoolean("cbbg.test.embeddium"));
     String compatProfile = System.getProperty("cbbg.test.compatProfile");
     if (compatProfile != null) {
       Set<String> expected = Set.of(compatProfile.split("\\+"));
@@ -351,6 +366,27 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
         throw new AssertionError("Missing OpenGL context mod: " + changer);
       reportContext(client, changer);
     }
+  }
+
+  private static boolean reportEmbeddiumRenderer() throws Exception {
+    Class<?> type = Class.forName("me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer");
+    Object renderer = type.getMethod("instance").invoke(null);
+    if (renderer == null) return false;
+    int chunks = (int) type.getMethod("getVisibleChunkCount").invoke(renderer);
+    if (chunks <= 0) return false;
+
+    var origin =
+        FabricLoader.getInstance()
+            .getModContainer("embeddium")
+            .orElseThrow()
+            .getOrigin()
+            .getPaths();
+    var source = type.getProtectionDomain().getCodeSource().getLocation();
+    if (origin.size() != 1 || !Files.isSameFile(Path.of(source.toURI()), origin.get(0))) {
+      throw new AssertionError("Visible world renderer is not supplied by Embeddium");
+    }
+    System.out.println("CBBG_CLASSIC_EMBEDDIUM chunks=" + chunks);
+    return true;
   }
 
   private static void requireMod(FabricLoader loader, String id, boolean expected) {

@@ -19,7 +19,7 @@ final class ClassicOpenGlShaderSmoke {
   private final List<String> originalPacks;
   private Stage stage = Stage.BEFORE;
   private CompletableFuture<Void> reload = CompletableFuture.completedFuture(null);
-  private int readyAt = -1;
+  private long readyAt = -1;
   private long baseline;
 
   ClassicOpenGlShaderSmoke(Minecraft client) {
@@ -31,7 +31,7 @@ final class ClassicOpenGlShaderSmoke {
     }
   }
 
-  boolean tick(Minecraft client, int ticks) throws Exception {
+  boolean tick(Minecraft client) throws Exception {
     if (!reload.isDone()
         || client.getOverlay() != null
         || client.player == null
@@ -42,17 +42,15 @@ final class ClassicOpenGlShaderSmoke {
     if (packs.getSelectedIds().contains(BROKEN) != (stage == Stage.BROKEN)) {
       throw new AssertionError("The broken shader resource pack was discarded before fallback");
     }
+    long swaps = ClassicWindowCapture.swapCount();
     long count = ClassicPackagedSmoke.presentationCount();
     if (readyAt < 0) {
-      readyAt = ticks + 8;
+      readyAt = swaps + 8;
       baseline = count;
       return false;
     }
-    if (ticks < readyAt) return false;
     long draws = count - baseline;
-    if (stage == Stage.BROKEN ? draws != 0 : draws < 6) {
-      throw new AssertionError("Unexpected dither draws during " + stage + ": " + draws);
-    }
+    if (swaps < readyAt || !hasExpectedDraws(draws)) return false;
     ClassicPackagedSmoke.requireFormat(client, GL30.GL_RGBA16F);
     String name = stage.name().toLowerCase(java.util.Locale.ROOT);
     ClassicPackagedSmoke.capture(client, "opengl-shader-" + name + ".png");
@@ -70,5 +68,13 @@ final class ClassicOpenGlShaderSmoke {
     reload = client.reloadResourcePacks();
     readyAt = -1;
     return false;
+  }
+
+  private boolean hasExpectedDraws(long draws) {
+    if (stage != Stage.BROKEN) return draws >= 6;
+    if (draws != 0) {
+      throw new AssertionError("Unexpected dither draws during " + stage + ": " + draws);
+    }
+    return true;
   }
 }

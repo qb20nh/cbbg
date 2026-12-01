@@ -17,6 +17,7 @@ final class ClassicLocalesSmoke {
   private CompletableFuture<Void> reload;
   private Screen settings;
   private long openedAt;
+  private int ticksSinceReload;
 
   ClassicLocalesSmoke(Minecraft client) throws Exception {
     originalLocale = client.getLanguageManager().getSelected();
@@ -50,6 +51,10 @@ final class ClassicLocalesSmoke {
   }
 
   boolean tick(Minecraft client) throws Exception {
+    if (++ticksSinceReload > ClassicPackagedSmoke.TIMEOUT_TICKS) {
+      String locale = current == null ? originalLocale : current.getKey();
+      throw new AssertionError("Timed out checking CBBG locale: " + locale);
+    }
     if (!reload.isDone() || client.getOverlay() != null) return false;
     reload.join();
     if (current == null) {
@@ -63,17 +68,7 @@ final class ClassicLocalesSmoke {
     }
     String locale = current.getKey();
     if (settings == null) {
-      if (!locale.equals(client.getLanguageManager().getSelected())) {
-        throw new AssertionError("Minecraft did not select " + locale);
-      }
-      for (var entry : current.getValue().entrySet()) {
-        if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
-          throw new AssertionError(
-              "Incorrect active translation: " + locale + "/" + entry.getKey());
-        }
-      }
-      settings = ClassicVulkanSettings.open(client);
-      openedAt = ClassicPackagedSmoke.presentationCount();
+      openLocalizedSettings(client, locale);
       return false;
     }
     if (ClassicPackagedSmoke.presentationCount() <= openedAt) return false;
@@ -89,7 +84,21 @@ final class ClassicLocalesSmoke {
     return false;
   }
 
+  private void openLocalizedSettings(Minecraft client, String locale) throws Exception {
+    if (!locale.equals(client.getLanguageManager().getSelected())) {
+      throw new AssertionError("Minecraft did not select " + locale);
+    }
+    for (var entry : current.getValue().entrySet()) {
+      if (!entry.getValue().equals(Language.getInstance().getOrDefault(entry.getKey()))) {
+        throw new AssertionError("Incorrect active translation: " + locale + "/" + entry.getKey());
+      }
+    }
+    settings = ClassicVulkanSettings.open(client);
+    openedAt = ClassicPackagedSmoke.presentationCount();
+  }
+
   private void next(Minecraft client) {
+    ticksSinceReload = 0;
     current = remaining.hasNext() ? remaining.next() : null;
     String requested = current == null ? originalLocale : current.getKey();
     if (client.getLanguageManager().getSelected().equals(requested)) {

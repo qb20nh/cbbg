@@ -519,7 +519,9 @@ def _retain_classic_outputs(args, game, evidence, probe_agent):
 def _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent,
                           *, legacy=False):
     if legacy:
-        scenarios, receipt['graphics'] = legacy_result(evidence, log_text, result.returncode, receipt['java'])
+        scenarios, receipt['graphics'] = legacy_result(
+            evidence, log_text, result.returncode, receipt['java'], profile=args.compat,
+            expected=expected)
     elif classic:
         _retain_classic_outputs(args, game, evidence, probe_agent)
         scenarios, receipt['graphics'] = classic_result(
