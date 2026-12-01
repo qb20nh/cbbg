@@ -393,6 +393,7 @@ def run_case(args, inputs):
     config.parent.mkdir()
     config.write_text('{"strength":2.0}\n', encoding='utf-8')
     (game / 'options.txt').write_text(
+        'onboardAccessibility:false\n'
         'renderDistance:6\nsimulationDistance:5\nenableVsync:false\nmaxFps:90\nfullscreen:false\nlang:en_us\n',
         encoding='utf-8')
     env = {key: value for key, value in os.environ.items()
