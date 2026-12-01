@@ -6,9 +6,12 @@ import com.qb20nh.cbbg.gametest.ReleaseDebugState;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.debug.DebugEntryNoop;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
+import net.minecraft.client.gui.components.debug.DebugScreenProfile;
 import net.minecraft.resources.Identifier;
+import net.neoforged.neoforge.client.event.RegisterDebugEntriesEvent;
 import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 
@@ -17,16 +20,28 @@ import org.slf4j.Logger;
 final class DebugSmoke {
   private static final Logger LOGGER = LogUtils.getLogger();
   private static final Identifier ID = Identifier.fromNamespaceAndPath("cbbg", "cbbg");
+  private static final Identifier PROBE =
+      Identifier.fromNamespaceAndPath("cbbg_neoforge_parity", "probe");
   private static final Pattern NOISE = Pattern.compile(" stbn=(\\d+)/(\\d+)");
   private static final Pattern GL_FRAMEBUFFER = Pattern.compile(" fb=(SRGB|LIN) srgb=[01]");
 
   private DebugSmoke() {}
+
+  static void registerProbe(RegisterDebugEntriesEvent event) {
+    event.register(PROBE, new DebugEntryNoop());
+    event.includeInProfile(PROBE, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY);
+    event.includeInProfile(PROBE, DebugScreenProfile.PERFORMANCE, DebugScreenEntryStatus.IN_OVERLAY);
+  }
 
   static void checkProfiles() {
     if (DebugScreenEntries.PROFILES.isEmpty()
         || DebugScreenEntries.PROFILES.values().stream()
             .anyMatch(profile -> profile.get(ID) != DebugScreenEntryStatus.IN_OVERLAY)) {
       throw new AssertionError("CBBG is absent from a default debug profile");
+    }
+    if (DebugScreenEntries.PROFILES.values().stream()
+        .anyMatch(profile -> profile.get(PROBE) != DebugScreenEntryStatus.IN_OVERLAY)) {
+      throw new AssertionError("CBBG prevented another mod from updating the debug profiles");
     }
   }
 

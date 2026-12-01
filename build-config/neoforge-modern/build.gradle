@@ -54,7 +54,7 @@ def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabric)
 def excludedJava = [
         'CbbgClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
         'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
-        'render/HudPlatform', 'render/WindowRenderPass'
+        'render/HudPlatform', 'render/WindowRenderPass', 'mixin/DebugScreenEntriesMixin'
 ].collect { "com/qb20nh/cbbg/${it}.java".toString() }
 layoutSources.main.java.each { it.excludes += excludedJava }
 layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
@@ -124,6 +124,12 @@ tasks.named('processResources') {
     inputs.properties(metadata)
     cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+    doLast {
+        File descriptor = new File(destinationDir, 'cbbg.renderpearl.mixins.json')
+        Map config = new JsonSlurper().parse(descriptor)
+        config.client.remove('DebugScreenEntriesMixin')
+        cbbg.gradle.ReproducibleText.writeJson(descriptor, config)
+    }
 }
 tasks.named('processLibraryResources') {
     inputs.properties(metadata)

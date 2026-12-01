@@ -17,6 +17,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -53,7 +54,8 @@ public final class PackagedSmoke {
   private @Nullable ShaderFailureSmoke shaderFailure;
   private @Nullable LocaleSmoke locales;
 
-  public PackagedSmoke() {
+  public PackagedSmoke(IEventBus modBus) {
+    modBus.addListener(DebugSmoke::registerProbe);
     NeoForge.EVENT_BUS.addListener(this::tick);
     NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post event) -> renderedFrames++);
   }
