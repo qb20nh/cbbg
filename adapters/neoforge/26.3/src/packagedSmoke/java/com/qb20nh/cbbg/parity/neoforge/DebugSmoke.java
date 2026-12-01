@@ -30,7 +30,8 @@ final class DebugSmoke {
   static void registerProbe(RegisterDebugEntriesEvent event) {
     event.register(PROBE, new DebugEntryNoop());
     event.includeInProfile(PROBE, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY);
-    event.includeInProfile(PROBE, DebugScreenProfile.PERFORMANCE, DebugScreenEntryStatus.IN_OVERLAY);
+    event.includeInProfile(
+        PROBE, DebugScreenProfile.PERFORMANCE, DebugScreenEntryStatus.IN_OVERLAY);
   }
 
   static void checkProfiles() {
