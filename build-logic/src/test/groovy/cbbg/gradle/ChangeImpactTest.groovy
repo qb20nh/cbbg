@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir
 import static org.junit.jupiter.api.Assertions.*
 
 class ChangeImpactTest {
+    private static final List<String> UNDECLARED_LOADER_BUILDS = ['26.3-forge', '26.3-neoforge']
+
     @TempDir File root
 
     private static Map target(String loader, String group, String owner = null) {
@@ -68,15 +70,15 @@ class ChangeImpactTest {
     }
 
     @Test
-    void selectsOnlyCiBuildsConsumingVersionSpecificSources() {
+    void selectsVersionSpecificCiBuildsAndUndeclaredLoaderBuilds() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
-        assertEquals(['26.3-fabric'], ChangeImpact.ci(catalog,
+        assertEquals(['26.3-fabric'] + UNDECLARED_LOADER_BUILDS, ChangeImpact.ci(catalog,
                 ChangeImpact.select(catalog, ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java'], true))
                 .matrix.include*.id)
-        assertEquals(['26.2-fabric'], ChangeImpact.ci(catalog,
+        assertEquals(['26.2-fabric'] + UNDECLARED_LOADER_BUILDS, ChangeImpact.ci(catalog,
                 ChangeImpact.select(catalog, ['adapters/fabric/26.2/src/main/java/com/qb20nh/cbbg/mixin/ScreenshotMixin.java'], true))
                 .matrix.include*.id)
-        assertEquals(['26.1-fabric'], ChangeImpact.ci(catalog,
+        assertEquals(['26.1-fabric'] + UNDECLARED_LOADER_BUILDS, ChangeImpact.ci(catalog,
                 ChangeImpact.select(catalog, ['adapters/minecraft/26.1/src/main/java/com/qb20nh/cbbg/mixin/ScreenshotMixin.java'], true))
                 .matrix.include*.id)
     }
@@ -96,12 +98,13 @@ class ChangeImpactTest {
                 'libraries/fabric/src/gpu/resources/assets/cbbg/shaders/core/cbbg_dither.fsh': ['1.21.11-fabric', '26.1-fabric'],
                 'libraries/fabric/src/blaze-gpu-format/resources/assets/cbbg/shaders/core/cbbg_dither.fsh': ['26.2-fabric', '26.3-fabric']
         ]
-        cases.each { String path, List<String> ids ->
-            assertEquals(ids, ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
+        cases.each { String path, List<String> fabricIds ->
+            assertEquals(fabricIds + UNDECLARED_LOADER_BUILDS,
+                    ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
         }
-        assertEquals(['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'], ChangeImpact.ci(catalog,
-                ChangeImpact.select(catalog, ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java']))
-                .matrix.include*.id)
+        assertEquals(['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'] + UNDECLARED_LOADER_BUILDS,
+                ChangeImpact.ci(catalog, ChangeImpact.select(catalog,
+                        ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java'])).matrix.include*.id)
     }
 
     @Test
@@ -117,7 +120,8 @@ class ChangeImpactTest {
         for (String path : ['.github/workflows/gradle.yml', 'gradle.properties', 'build-config/shared-code.gradle',
                 'build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy', 'unknown/file',
                 '.github/new-build-config.gradle', 'scripts/generated-shader.py']) {
-            assertEquals(['1.20.1-fabric', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'],
+            assertEquals(['1.20.1-fabric', '1.20.1-forge', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric',
+                          '26.2-fabric', '26.3-fabric'] + UNDECLARED_LOADER_BUILDS,
                     ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
         }
     }
