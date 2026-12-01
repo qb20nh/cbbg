@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "target": "26.3-forge",
+  "ordinaryMetadata": "adapters/forge/26.3/src/packagedSmoke/resources/META-INF/mods.toml",
+  "scope": "installed-smoke",
+  "profiles": {
+    "none": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": []
+    }
+  },
+  "additionalRuns": []
+}

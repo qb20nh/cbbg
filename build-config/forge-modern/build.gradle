@@ -217,3 +217,7 @@ tasks.register('ciCheck') {
     group = 'verification'
     dependsOn tasks.named('check'), smokeDriver, processedSmokeDriver
 }
+
+ext.candidateTargetId = target.id
+ext.singleCandidateDriver = processedSmokeDriver
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
