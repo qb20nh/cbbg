@@ -67,7 +67,9 @@ def command_for(args, target, lock, game):
         'nativesDirectory': str(game / 'natives'), 'customResolution': True,
         'resolutionWidth': '800', 'resolutionHeight': '540',
         'jvmArguments': ['-Xms512m', '-Xmx2G', '-XX:ActiveProcessorCount=4',
-                         '-XX:-CreateCoredumpOnCrash', f'-Dcbbg.test.backend={args.backend}'],
+                         '-XX:-CreateCoredumpOnCrash', f'-Dcbbg.test.backend={args.backend}',
+                         '-DMC_DEBUG_ENABLED=true',
+                         '-DMC_DEBUG_PREFER_WAYLAND=' + str(bool(args.wayland_display)).lower()],
     })
     verify_runtime(runtime, profile, command, args.installer, lock)
     command[command.index('-cp') + 1] = os.pathsep.join(
@@ -82,15 +84,32 @@ def command_for(args, target, lock, game):
     return command + ['--graphicsBackend', args.backend], java
 
 
+def launch_environment(args):
+    env = {key: val for key, val in os.environ.items()
+           if key not in ('DISPLAY', 'WAYLAND_DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS',
+                          '_JAVA_OPTIONS', 'LD_PRELOAD')}
+    env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir.resolve()), ALSOFT_DRIVERS='null',
+               DISABLE_MANGOHUD='1', DISABLE_VKBASALT='1', DISABLE_GAMESCOPE_WSI='1')
+    if args.wayland_display:
+        if Path(args.wayland_display).name != args.wayland_display:
+            raise ValueError('Specify the Wayland socket name')
+        if not (args.xdg_runtime_dir / args.wayland_display).is_socket():
+            raise ValueError('The requested Wayland socket is unavailable')
+        env.update(WAYLAND_DISPLAY=args.wayland_display, XDG_SESSION_TYPE='wayland', SDL_VIDEODRIVER='wayland')
+    else:
+        display = re.fullmatch(r':(\d+)(?:\.\d+)?', args.x_display or '')
+        if display is None or not Path('/tmp/.X11-unix', 'X' + display[1]).is_socket():
+            raise ValueError('Specify an available local X11 display')
+        env.update(DISPLAY=args.x_display, XDG_SESSION_TYPE='x11', SDL_VIDEODRIVER='x11')
+    return env
+
+
 def run(args):
     target, = select_targets(load_catalog(), args.target)
     game = args.results.resolve()
     if game.exists() or args.results.is_symlink():
         raise ValueError('Choose a new smoke result directory')
-    if not args.wayland_display or Path(args.wayland_display).name != args.wayland_display:
-        raise ValueError('Specify the Wayland socket name')
-    if not (args.xdg_runtime_dir / args.wayland_display).is_socket():
-        raise ValueError('The requested Wayland socket is unavailable')
+    env = launch_environment(args)
     with ZipFile(args.driver) as driver:
         if DRIVER_CLASS not in driver.namelist() or driver.getinfo('cbbg-test.map').file_size == 0:
             raise ValueError('Use the 26.2 smoke driver packaged with its optimized mapping')
@@ -118,11 +137,6 @@ def run(args):
     config.parent.mkdir()
     config.write_text(json.dumps(CONFIG) + '\n', encoding='utf-8')
     config_hash = digest(config)
-    env = {key: val for key, val in os.environ.items()
-           if key not in ('DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'LD_PRELOAD')}
-    env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir.resolve()), WAYLAND_DISPLAY=args.wayland_display,
-               XDG_SESSION_TYPE='wayland', ALSOFT_DRIVERS='null', DISABLE_MANGOHUD='1',
-               DISABLE_VKBASALT='1', DISABLE_GAMESCOPE_WSI='1')
     log = game / 'client.log'
     with log.open('x', encoding='utf-8') as stream:
         result = subprocess.run(command, cwd=game, env=env, stdout=stream, stderr=subprocess.STDOUT,
@@ -150,7 +164,9 @@ def main():
     for option in ('runtime', 'runtime-lock', 'installer', 'java', 'assets', 'world', 'mod', 'driver',
                    'results', 'xdg-runtime-dir'):
         parser.add_argument('--' + option, type=Path, required=True)
-    parser.add_argument('--wayland-display', required=True)
+    display = parser.add_mutually_exclusive_group(required=True)
+    display.add_argument('--wayland-display')
+    display.add_argument('--x-display')
     try:
         report = run(parser.parse_args())
     except (BadZipFile, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
