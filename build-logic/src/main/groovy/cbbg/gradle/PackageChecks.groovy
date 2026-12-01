@@ -288,7 +288,7 @@ class PackageChecks {
     }
 
     static void verifyForgeMetadata(File artifact, File resources, int javaVersion,
-                                    File mixinExtras, String mixinExtrasVersion) {
+                                    File mixinExtras, String mixinExtrasVersion, boolean modern = false) {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             String mods = 'META-INF/mods.toml'
@@ -301,12 +301,15 @@ class PackageChecks {
                     throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
                 }
             }
-            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras))
+            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras), modern)
         }
     }
 
     static Map forgeMetadataValues(Map target, String version) {
         String forge = target.dependencies.forge
+        if (target.buildProfile == 'forge-modern') {
+            return [version: version, forge_version: forge, minecraft_version: target.minecraft]
+        }
         // Early NeoForge 1.20.1 also advertises the forge mod ID.
         [version: version, loader_major: forge.tokenize('.').first(),
          forge_range: "[${target.dependencies.earlyNeoForge}],[${forge},)".toString(),
@@ -314,17 +317,24 @@ class PackageChecks {
     }
 
     private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
-                                          String mixinExtrasVersion, String dependencyHash) {
+                                          String mixinExtrasVersion, String dependencyHash, boolean modern) {
         Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
-        String mixin = 'cbbg.mixins.json'
+        String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
         if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
             throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
         }
         Map config = jsonResource(zip, present, mixin)
-        if (config.refmap != 'cbbg.refmap.json') {
-            throw new GradleException('Missing Forge Mixin refmap declaration')
+        if (modern) {
+            if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'cbbg' ||
+                    !present.contains('META-INF/accesstransformer.cfg') || config.containsKey('refmap')) {
+                throw new GradleException('Invalid modern Forge module, access transformer or named Mixin metadata')
+            }
+            checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
+        } else if (config.refmap != 'cbbg.refmap.json') {
+            throw new GradleException('Missing classic Forge Mixin refmap declaration')
         }
-        int mixins = verifyMixinConfiguration(zip, present, mixin, config, javaVersion)
+        // Modern Forge still runs Mixin 0.8.7 with a Java 21 compatibility label.
+        int mixins = verifyMixinConfiguration(zip, present, mixin, config, modern ? 21 : javaVersion)
 
         String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
         Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
@@ -358,7 +368,8 @@ class PackageChecks {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
             verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,
-                    target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String)
+                    target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String,
+                    target.buildProfile == 'forge-modern')
         }
     }
 

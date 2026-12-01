@@ -54,6 +54,14 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     }
 }
+def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'Optimized test driver mappings')
+releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
+releaseMappingReader.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java'
+sourceSets.packagedSmoke.java.source(releaseMappingReader)
+def readbackFixture = objects.sourceDirectorySet('readbackFixture', 'Shared RenderPearl pixel fixture')
+readbackFixture.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
+readbackFixture.include 'com/qb20nh/cbbg/gametest/PackagedReadback.java'
+sourceSets.packagedSmoke.java.source(readbackFixture)
 
 repositories {
     minecraft.mavenizer(it)
@@ -67,11 +75,11 @@ def forgeDependency = minecraft.dependency("net.minecraftforge:forge:${target.mi
 def utilitiesProperties = new Properties()
 new File(repositoryRoot, 'libraries/utilities/gradle.properties').withInputStream { utilitiesProperties.load(it) }
 def utilitiesVersion = providers.gradleProperty('library_version').getOrElse(utilitiesProperties.library_version)
-def embeddedUtilities = configurations.create('embeddedUtilities') {
+def embeddedUtilities = configurations.create('utilitiesRaw') {
     canBeConsumed = false
     transitive = false
 }
-def mixinExtras = 'io.github.llamalad7:mixinextras-forge:0.5.3'
+def mixinExtras = "io.github.llamalad7:mixinextras-forge:${target.dependencies.mixinExtras}"
 jarJar.register()
 dependencies {
     implementation forgeDependency
@@ -108,7 +116,7 @@ tasks.named('processResources') {
     from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
         into 'assets/cbbg/shaders/include'
     }
-    def metadata = [version: project.version, minecraft_version: target.minecraft, forge_version: target.dependencies.forge]
+    def metadata = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
     inputs.properties(metadata)
     filesMatching('META-INF/mods.toml') { expand(metadata) }
     // Forge's Mixin compatibility enum ends at Java 21. The game and compiler use Java 25.
@@ -127,6 +135,65 @@ def installable = tasks.named('jarJar', Jar) {
     archiveClassifier = 'dev'
     destinationDirectory = layout.buildDirectory.dir('dev')
 }
+
+def utilitiesRoot = new File(repositoryRoot, 'libraries/utilities')
+def utilitiesJava = new File(utilitiesRoot, 'src/main/java')
+ext.additionalInventorySources = [fileTree(utilitiesJava)]
+apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
+tasks.named('sourcesJar') {
+    dependsOn tasks.named('sourceInventory')
+    from(utilitiesJava)
+    from(new File(utilitiesRoot, 'src/main/resources'))
+}
+
+releaseOptimization {
+    targetJdk(javaToolchains, target.java as int)
+    inputJar.set(installable.flatMap { it.archiveFile })
+    outputJar.set(layout.buildDirectory.file("libs/${base.archivesName.get()}-${project.version}.jar"))
+    mappingFile.set(layout.buildDirectory.file("mapping/${base.archivesName.get()}-${project.version}.map"))
+    rulesFile.set(file('proguard-release.pro'))
+    libraryJars.from(providers.provider {
+        def embedded = (sharedProjects.collect { it.layout.buildDirectory.get().asFile } +
+                [new File(utilitiesRoot, 'build')]).collect { it.canonicalPath + File.separator }
+        sourceSets.main.compileClasspath.files.findAll { file ->
+            !embedded.any { file.canonicalPath.startsWith(it) }
+        }
+    })
+}
+tasks.named('minifyReleaseJar') {
+    dependsOn installable
+    inputs.file(new File(repositoryRoot, 'build-config/proguard-release.pro'))
+    dontskipnonpubliclibraryclassmembers()
+}
+
+tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
+    dependsOn 'releaseSourcesJar', 'sourceInventory'
+    def resources = tasks.named('processResources').map { it.destinationDir }
+    def inventory = layout.buildDirectory.file('source-inventory.json')
+    def jarJarDependencies = configurations.jarJarClasspath
+    inputs.dir(resources)
+    inputs.file(inventory)
+    inputs.files(jarJarDependencies)
+    artifact.set(releaseOptimization.outputJar)
+    sources.set(layout.buildDirectory.file("libs/${base.archivesName.get()}-${project.version}-sources.jar"))
+    mapping.set(releaseOptimization.mappingFile)
+    sbom.set(releaseSbomFile)
+    coreSources.set(project(':core').layout.projectDirectory.dir('src/main/java'))
+    sharedSources.from(utilitiesJava)
+    javaVersion.set(target.java as int)
+    doLast {
+        File dependency = jarJarDependencies.singleFile
+        if (cbbg.gradle.CandidateFiles.sha256(dependency) != target.dependencies.mixinExtrasSha256) {
+            throw new GradleException('Resolved Forge MixinExtras differs from the catalog checksum')
+        }
+        cbbg.gradle.PackageChecks.verifyForgeMetadata(artifact.get().asFile, resources.get(),
+                javaVersion.get(), dependency, target.dependencies.mixinExtras as String, true)
+        cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile,
+                cbbg.gradle.CandidateFiles.read(inventory.get().asFile) as Map, repositoryRoot)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('checkPackages') }
+
 tasks.register('dev') {
     group = 'build'
     description = 'Assemble the local Forge JAR for installed-client testing.'
@@ -138,7 +205,15 @@ def smokeDriver = tasks.register('packagedSmokeJar', Jar) {
     from(sourceSets.packagedSmoke.output)
     manifest.attributes('MixinConfigs': 'cbbg.forge.smoke.mixins.json')
 }
+def processedSmokeDriver = tasks.register('processedSmokeDriverJar', Jar) {
+    dependsOn tasks.named('optimizeReleaseJar')
+    archiveClassifier = 'processed-parity-driver'
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+    from(sourceSets.packagedSmoke.output)
+    from(releaseOptimization.mappingFile) { rename { 'cbbg-test.map' } }
+    manifest.attributes('MixinConfigs': 'cbbg.forge.smoke.mixins.json')
+}
 tasks.register('ciCheck') {
     group = 'verification'
-    dependsOn tasks.named('classes'), tasks.named('qualityCheck'), smokeDriver
+    dependsOn tasks.named('check'), smokeDriver, processedSmokeDriver
 }
