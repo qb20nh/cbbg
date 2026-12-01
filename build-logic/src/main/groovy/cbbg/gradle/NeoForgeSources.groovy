@@ -19,7 +19,7 @@ final class NeoForgeSources {
 
     static List<String> mixinConfigs(Map target) {
         List<String> configs = [mixinConfig(target)]
-        if (target.renderer == 'blaze-texture-format') {
+        if (target.minecraft == '26.1.2') {
             configs.add('cbbg.world-clear.mixins.json')
         }
         configs
@@ -28,6 +28,7 @@ final class NeoForgeSources {
     static Map layout(Map target, Map fabric, Map owner = fabric) {
         boolean nativeGpuFormat = target.renderer == 'blaze-gpu-format'
         boolean textureFormat = target.renderer == 'blaze-texture-format'
+        boolean validationTextures = target.minecraft == '1.21.11'
         Map result = FabricSources.layout(fabric, owner)
         List<String> loaderServices = ['command/CommandPlatform.java', 'platform/LoaderPlatform.java']
                 .collect { PACKAGE + it }
@@ -40,6 +41,9 @@ final class NeoForgeSources {
         if (!textureFormat) {
             excluded << PACKAGE + 'render/WindowRenderPass.java'
         }
+        if (validationTextures) {
+            excluded << PACKAGE + 'render/TextureAccess.java'
+        }
         result.main.java.each { it.excludes += excluded }
         result.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
         String adapter = "adapters/neoforge/${target.minecraft}/src/main"
@@ -49,8 +53,11 @@ final class NeoForgeSources {
         // The shader pipeline classes share the mod's render package.
         result.main.java << [path: "libraries/fabric/src/${target.renderer}/java".toString()]
         if (textureFormat) {
-            result.main.java << [path: EXISTING_ADAPTER + '/main/java',
-                                 includes: loaderServices + [PACKAGE + 'CbbgClient.java']]
+            List<String> sharedLoader = loaderServices + [PACKAGE + 'CbbgClient.java']
+            if (!validationTextures) {
+                sharedLoader << PACKAGE + 'render/NeoForgeHudText.java'
+            }
+            result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: sharedLoader]
             result.main.java << [path: "libraries/fabric/src/${owner.minecraft}/java".toString()]
         } else if (nativeGpuFormat) {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: loaderServices]

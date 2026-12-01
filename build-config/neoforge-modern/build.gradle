@@ -13,11 +13,11 @@ def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
 def target = catalog.select(targetId).first()
-if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['26.1.2', '26.2', '26.3'])) {
+if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.11', '26.1.2', '26.2', '26.3'])) {
     throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
 }
 boolean hasInstalledSmoke = target.minecraft == '26.3'
-boolean hasNativeWindowSmoke = target.minecraft in ['26.1.2', '26.2']
+boolean hasNativeWindowSmoke = target.minecraft in ['1.21.11', '26.1.2', '26.2']
 boolean textureFormat = target.renderer == 'blaze-texture-format'
 String mixinConfig = NeoForgeSources.mixinConfig(target)
 
@@ -100,10 +100,10 @@ if (hasInstalledSmoke) {
             'com/qb20nh/cbbg/reference/DitherReference.java'
     sourceSets.packagedSmoke.java.source(renderFixtureSources)
 } else if (hasNativeWindowSmoke) {
-    String minecraftSmoke = textureFormat ? fabricOwner.minecraft : target.minecraft
+    String windowDriver = target.minecraft == '1.21.11' ? adapter : "adapters/minecraft/${fabricOwner.minecraft}/src"
     sourceSets.packagedSmoke.java.srcDirs(
             new File(repositoryRoot, 'adapters/minecraft/native-window/src/packagedSmoke/java'),
-            new File(repositoryRoot, "adapters/minecraft/${minecraftSmoke}/src/packagedSmoke/java"))
+            new File(repositoryRoot, windowDriver + '/packagedSmoke/java'))
 }
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'
@@ -130,6 +130,7 @@ tasks.named('processResources') {
         File descriptor = new File(destinationDir, mixinConfig)
         Map config = new JsonSlurper().parse(descriptor)
         config.client.remove('DebugScreenEntriesMixin')
+        config.compatibilityLevel = "JAVA_${target.java}"
         cbbg.gradle.ReproducibleText.writeJson(descriptor, config)
     }
 }

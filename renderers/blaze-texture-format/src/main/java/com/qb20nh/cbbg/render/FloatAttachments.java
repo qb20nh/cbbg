@@ -68,7 +68,7 @@ public final class FloatAttachments {
   }
 
   private static boolean renderable(GpuTexture texture) {
-    if (!(texture instanceof GlTexture gl)) return false;
+    if (!(TextureAccess.nativeTexture(texture) instanceof GlTexture gl)) return false;
     int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
     int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
     int framebuffer = GL30.glGenFramebuffers();
@@ -85,7 +85,7 @@ public final class FloatAttachments {
   }
 
   public static int internalFormat(GpuTexture texture) {
-    if (!(texture instanceof GlTexture gl)) return GL11.GL_RGBA8;
+    if (!(TextureAccess.nativeTexture(texture) instanceof GlTexture gl)) return GL11.GL_RGBA8;
     int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
     try {
       GL11.glBindTexture(GL11.GL_TEXTURE_2D, gl.glId());

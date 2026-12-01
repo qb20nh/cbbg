@@ -258,13 +258,15 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['26.1.2', '26.2', '26.3'])
+    @ValueSource(strings = ['1.21.11', '26.1.2', '26.2', '26.3'])
     void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
-        boolean textureFormat = minecraft == '26.1.2'
-        Map loaders = ['26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118']
+        boolean worldClear = minecraft == '26.1.2'
+        boolean textureFormat = worldClear || minecraft == '1.21.11'
+        int java = minecraft == '1.21.11' ? 21 : 25
+        Map loaders = ['1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118']
         String loader = loaders[minecraft]
-        Map target = [loader: 'neoforge', minecraft: minecraft, java: 25, dependencies: [loader: loader],
+        Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],
                       renderer: textureFormat ? 'blaze-texture-format' : null]
         String mixinConfig = NeoForgeSources.mixinConfig(target)
         String worldClearConfig = 'cbbg.world-clear.mixins.json'
@@ -304,14 +306,15 @@ class PackageChecksTest {
                 (metadata): ('modVersion="' + version + '"\nminecraft="' + minecraft + '"\nneoforge="' + loader +
                         '"\nlibrary="' + libraryVersion + '"\n').getBytes('UTF-8'),
                 (transformer): 'public example.Target\n'.bytes,
-                (mixinConfig): json(s.mixin)
+                (mixinConfig): json(s.mixin + [compatibilityLevel: 'JAVA_' + java]),
+                'example/Client.class': header(java + 44), 'example/mixin/RenderMixin.class': header(java + 44)
         ] + shared
-        if (textureFormat) {
+        if (worldClear) {
             entries[worldClearConfig] = json(s.mixin + [client: ['WorldClearMixin']])
             entries['example/mixin/WorldClearMixin.class'] = header(69)
         }
         def verify = { Map binary, String libraryClass, boolean corruptBinding = false, Map extraLibrary = [:] ->
-            archive(library, libraryEntries + [(libraryClass): header(69)] + extraLibrary)
+            archive(library, libraryEntries + [(libraryClass): header(java + 44)] + extraLibrary)
             String label = MessageDigest.getInstance('MD5').digest(library.bytes).encodeHex().toString()
             if (corruptBinding) {
                 label = '0' * 32
@@ -323,12 +326,14 @@ class PackageChecksTest {
                     source_inventory: reference(s.inventoryFile), library: reference(library),
                     library_release: 'lib/v1.0.0-beta.2'], target, version, root)
         }
-        int mixinCount = textureFormat ? 2 : 1
+        int mixinCount = worldClear ? 2 : 1
         assertEquals([declared_classes: mixinCount, mixin_configs: mixinCount], verify(entries, 'library/Lib.class').metadata)
-        if (textureFormat) {
+        if (worldClear) {
             fails('Missing or invalid resource: ' + worldClearConfig) {
                 verify(entries.findAll { it.key != worldClearConfig }, 'library/Lib.class')
             }
+        }
+        if (textureFormat) {
             fails('Packaged NeoForge shader differs from source: ' + demoShader) {
                 verify(entries, 'library/Lib.class', false, [(demoShader): '#version 330\n'.bytes])
             }
