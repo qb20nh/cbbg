@@ -288,7 +288,8 @@ class PackageChecks {
     }
 
     static void verifyForgeMetadata(File artifact, File resources, int javaVersion,
-                                    File mixinExtras, String mixinExtrasVersion, boolean modern = false) {
+                                    File mixinExtras, String mixinExtrasVersion, boolean modern = false,
+                                    String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json') {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             String mods = 'META-INF/mods.toml'
@@ -301,8 +302,12 @@ class PackageChecks {
                     throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
                 }
             }
-            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras), modern)
+            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras), modern, mixin)
         }
+    }
+
+    static String forgeMixinConfig(Map target) {
+        target.renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
     }
 
     static Map forgeMetadataValues(Map target, String version) {
@@ -317,9 +322,9 @@ class PackageChecks {
     }
 
     private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
-                                          String mixinExtrasVersion, String dependencyHash, boolean modern) {
+                                          String mixinExtrasVersion, String dependencyHash, boolean modern,
+                                          String mixin) {
         Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
-        String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
         if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
             throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
         }
@@ -369,13 +374,13 @@ class PackageChecks {
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
             verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,
                     target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String,
-                    target.buildProfile == 'forge-modern')
+                    target.buildProfile == 'forge-modern', forgeMixinConfig(target))
         }
     }
 
     static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/neoforge.mods.toml'
-        File template = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/library/resources/${entry}")
+        File template = new File(sourceRoot, "${NeoForgeSources.librarySourceRoot()}/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, [libraryVersion: version])
             Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
@@ -406,7 +411,7 @@ class PackageChecks {
             if (!Arrays.equals(read(zip, transformer), new File(resources, transformer).bytes)) {
                 throw new GradleException('Packaged NeoForge access transformer differs from source')
             }
-            String config = 'cbbg.renderpearl.mixins.json'
+            String config = NeoForgeSources.mixinConfig(target)
             int mixins = verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config),
                     target.java as int)
             String nested = 'META-INF/jarjar/' + library.name

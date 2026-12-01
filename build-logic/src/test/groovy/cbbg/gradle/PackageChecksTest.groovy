@@ -4,6 +4,8 @@ import groovy.json.JsonOutput
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -76,6 +78,45 @@ class PackageChecksTest {
         fails('differs from the resolved dependency') { verify() }
         archive(packaged, entries + ['META-INF/jarjar/extra.jar': dependency.bytes])
         fails('Unexpected Forge nested JARs') { verify() }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ['blaze-gpu-format', 'renderpearl'])
+    void modernForgeChecksTheRendererMixinConfig(String renderer) {
+        String expected = renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+        Map target = [renderer: renderer, buildProfile: 'forge-modern']
+        assertEquals(expected, PackageChecks.forgeMixinConfig(target))
+        File packaged = new File(root, 'modern-forge.jar')
+        File processed = new File(root, 'resources')
+        File dependency = new File(root, 'mixinextras-forge-0.5.3.jar')
+        archive(dependency, ['example/Extra.class': header(52)])
+        String nested = 'META-INF/jarjar/' + dependency.name
+        Map resources = ['META-INF/mods.toml': 'modLoader="javafml"'.bytes,
+                         'META-INF/accesstransformer.cfg': 'public example.Target'.bytes,
+                         (expected): json([required: true, compatibilityLevel: 'JAVA_21',
+                                           package: 'example.mixin', client: ['Renderer']])]
+        resources.each { name, contents ->
+            File file = new File(processed, name)
+            file.parentFile.mkdirs()
+            file.bytes = contents
+        }
+        Map metadata = [jars: [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                                version: [range: '[0.5.3,)', artifactVersion: '0.5.3'],
+                                path: nested, isObfuscated: false]]]
+        def manifest = { config ->
+            "Manifest-Version: 1.0\nAutomatic-Module-Name: cbbg\nMixinConfigs: ${config}\n\n".bytes
+        }
+        Map entries = resources + ['META-INF/MANIFEST.MF': manifest(expected),
+                                   'example/mixin/Renderer.class': header(69),
+                                   'com/qb20nh/cbbg/CbbgForge.class': header(69),
+                                   'META-INF/jarjar/metadata.json': json(metadata), (nested): dependency.bytes]
+        def verify = { PackageChecks.verifyForgeMetadata(packaged, processed, 25, dependency, '0.5.3',
+                true, PackageChecks.forgeMixinConfig(target)) }
+        archive(packaged, entries)
+        verify()
+        String wrong = expected == 'cbbg.mixins.json' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+        archive(packaged, entries + ['META-INF/MANIFEST.MF': manifest(wrong)])
+        fails('Unexpected Forge MixinConfigs') { verify() }
     }
 
     @Test void nestedLibraryMatchesStandaloneAndRejectsDuplicateClasses() {
@@ -204,13 +245,16 @@ class PackageChecksTest {
         fails('Packaged MixinExtras differs') { verify(entries + [(nested): 'changed dependency'.bytes]) }
     }
 
-    @Test void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages() {
+    @ParameterizedTest
+    @ValueSource(strings = ['26.2', '26.3'])
+    void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
-        Map target = [loader: 'neoforge', minecraft: '26.3', java: 25,
-                      dependencies: [loader: '26.3.0.118']]
+        String loader = minecraft == '26.2' ? '26.2.0.88' : '26.3.0.118'
+        String mixinConfig = minecraft == '26.2' ? 'cbbg.mixins.json' : 'cbbg.renderpearl.mixins.json'
+        Map target = [loader: 'neoforge', minecraft: minecraft, java: 25, dependencies: [loader: loader]]
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
-        String main = 'adapters/neoforge/26.3/src/main'
+        String main = "adapters/neoforge/${minecraft}/src/main"
         String english = 'assets/cbbg/lang/en_us.json'
         String korean = 'assets/cbbg/lang/ko_kr.json'
         String icon = 'assets/cbbg/icon.png'
@@ -224,18 +268,18 @@ class PackageChecksTest {
                 'modVersion="${modVersion}"\nminecraft="${minecraft}"\nneoforge="${neoforge}"\nlibrary="${libraryVersion}"\n')
         metadataTemplate(main, transformer, 'public example.Target\n')
         metadataTemplate('adapters/neoforge/26.3/src/library', metadata, 'version="${libraryVersion}"\n')
-        String libraryVersion = '1.0.0-beta.2+mc26.3-neoforge'
-        String version = '1.5.1+mc26.3-neoforge'
+        String libraryVersion = "1.0.0-beta.2+mc${minecraft}-neoforge"
+        String version = "1.5.1+mc${minecraft}-neoforge"
         File library = new File(root, 'cbbg-lib-' + libraryVersion + '.jar')
         Map libraryEntries = [(metadata): ('version="' + libraryVersion + '"\n').getBytes('UTF-8'),
                               'META-INF/MANIFEST.MF': ('Manifest-Version: 1.0\n' +
                                       'Automatic-Module-Name: com.qb20nh.cbbg.lib\n\n').bytes]
         String nested = 'META-INF/jarjar/' + library.name
         Map entries = s.binary.findAll { !(it.key in ['fabric.mod.json', 'cbbg.mixins.json']) } + [
-                (metadata): ('modVersion="' + version + '"\nminecraft="26.3"\nneoforge="26.3.0.118"\n' +
-                        'library="' + libraryVersion + '"\n').getBytes('UTF-8'),
+                (metadata): ('modVersion="' + version + '"\nminecraft="' + minecraft + '"\nneoforge="' + loader +
+                        '"\nlibrary="' + libraryVersion + '"\n').getBytes('UTF-8'),
                 (transformer): 'public example.Target\n'.bytes,
-                'cbbg.renderpearl.mixins.json': json(s.mixin)
+                (mixinConfig): json(s.mixin)
         ] + shared
         def verify = { Map binary, String libraryClass, boolean corruptBinding = false ->
             archive(library, libraryEntries + [(libraryClass): header(69)])
@@ -257,6 +301,9 @@ class PackageChecksTest {
         }
         fails('Missing archive entry: ' + icon) { verify(entries.findAll { it.key != icon }, 'library/Lib.class') }
         fails('access transformer differs') { verify(entries + [(transformer): 'different\n'.bytes], 'library/Lib.class') }
+        fails('Missing or invalid resource: ' + mixinConfig) {
+            verify(entries.findAll { it.key != mixinConfig }, 'library/Lib.class')
+        }
         fails('Unexpected NeoForge JarJar') { verify(entries, 'library/Lib.class', true) }
         fails('split packages') { verify(entries, 'example/Lib.class') }
     }
