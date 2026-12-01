@@ -239,6 +239,13 @@ def rawJar = tasks.named('jar', Jar) {
     destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
     from(new File(repositoryRoot, 'LICENSE'))
 }
+tasks.register('dev', Copy) {
+    group = 'build'
+    description = 'Assemble the local NeoForge JAR for installed-client testing.'
+    from(rawJar.flatMap { it.archiveFile })
+    into(layout.buildDirectory.dir('dev'))
+    rename { name -> name.replaceFirst(/\.jar$/, '-dev.jar') }
+}
 releaseOptimization {
     targetJdk(javaToolchains, target.java as int)
     inputJar.set(rawJar.flatMap { it.archiveFile })
