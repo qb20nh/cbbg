@@ -1,5 +1,7 @@
 -include proguard-release.pro
 
+-keep class com.qb20nh.cbbg.CbbgNeoForgeClient { *; }
+
 # ProGuard fails to remap local-variable type annotations when it reuses or removes slots.
 -optimizations !code/allocation/variable,!code/removal/variable
 

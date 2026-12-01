@@ -1,3 +1,4 @@
+import cbbg.gradle.NeoForgeSources
 import groovy.json.JsonSlurper
 import java.util.zip.ZipFile
 
@@ -12,9 +13,11 @@ def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
 def target = catalog.select(targetId).first()
-if (target.buildProfile != 'neoforge-modern' || target.minecraft != '26.3') {
+if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['26.2', '26.3'])) {
     throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
 }
+boolean hasInstalledSmoke = target.minecraft == '26.3'
+String mixinConfig = NeoForgeSources.mixinConfig(target)
 
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
@@ -48,30 +51,16 @@ java {
 tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
 tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
 
-// RenderPearl and the Minecraft client sources are the same in both loader profiles.
 def fabric = catalog.select("${target.minecraft}-fabric").first()
-def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabric)
-def excludedJava = [
-        'CbbgClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
-        'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
-        'render/HudPlatform', 'render/WindowRenderPass', 'mixin/DebugScreenEntriesMixin'
-].collect { "com/qb20nh/cbbg/${it}.java".toString() }
-layoutSources.main.java.each { it.excludes += excludedJava }
-layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
+def layoutSources = NeoForgeSources.layout(target, fabric)
 def adapter = "adapters/neoforge/${target.minecraft}/src"
-layoutSources.main.java += [
-        [path: adapter + '/main/java'],
-        // Its public class shares the main mod's render package. Keep that package in one module.
-        [path: 'libraries/fabric/src/renderpearl/java'],
-        [path: 'libraries/fabric/src/renderpearl-single-pass/java']
-]
-layoutSources.main.resources << [path: adapter + '/main/resources']
+def librarySourceRoot = NeoForgeSources.librarySourceRoot()
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
 
 sourceSets {
     library {
-        java.srcDir new File(repositoryRoot, adapter + '/library/java')
-        resources.srcDir new File(repositoryRoot, adapter + '/library/resources')
+        java.srcDir new File(repositoryRoot, librarySourceRoot + '/java')
+        resources.srcDir new File(repositoryRoot, librarySourceRoot + '/resources')
     }
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
@@ -93,23 +82,29 @@ def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'O
 releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
 releaseMappingReader.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java'
 sourceSets.packagedSmoke.java.source(releaseMappingReader)
-def irisSmokeSources = objects.sourceDirectorySet('irisSmokeSources', 'Shared Iris fixture')
-irisSmokeSources.srcDir new File(repositoryRoot, 'renderers/modern/src/gametest/java')
-irisSmokeSources.include 'com/qb20nh/cbbg/gametest/IrisFixture.java', 'com/qb20nh/cbbg/gametest/IrisImagePixels.java'
-sourceSets.packagedSmoke.java.source(irisSmokeSources)
-def renderFixtureSources = objects.sourceDirectorySet('renderFixtureSources', 'Shared RenderPearl fixtures')
-renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
-renderFixtureSources.srcDir new File(repositoryRoot, 'core/src/testSupport/java')
-renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
-        'com/qb20nh/cbbg/gametest/PackagedReadback.java',
-        'com/qb20nh/cbbg/gametest/PackagedShaderFailure.java', 'com/qb20nh/cbbg/gametest/ReleaseDebugState.java',
-        'com/qb20nh/cbbg/reference/DitherReference.java'
-sourceSets.packagedSmoke.java.source(renderFixtureSources)
+if (hasInstalledSmoke) {
+    def irisSmokeSources = objects.sourceDirectorySet('irisSmokeSources', 'Shared Iris fixture')
+    irisSmokeSources.srcDir new File(repositoryRoot, 'renderers/modern/src/gametest/java')
+    irisSmokeSources.include 'com/qb20nh/cbbg/gametest/IrisFixture.java', 'com/qb20nh/cbbg/gametest/IrisImagePixels.java'
+    sourceSets.packagedSmoke.java.source(irisSmokeSources)
+    def renderFixtureSources = objects.sourceDirectorySet('renderFixtureSources', 'Shared RenderPearl fixtures')
+    renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
+    renderFixtureSources.srcDir new File(repositoryRoot, 'core/src/testSupport/java')
+    renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
+            'com/qb20nh/cbbg/gametest/PackagedReadback.java',
+            'com/qb20nh/cbbg/gametest/PackagedShaderFailure.java', 'com/qb20nh/cbbg/gametest/ReleaseDebugState.java',
+            'com/qb20nh/cbbg/reference/DitherReference.java'
+    sourceSets.packagedSmoke.java.source(renderFixtureSources)
+} else {
+    sourceSets.packagedSmoke.java.srcDir new File(repositoryRoot, 'adapters/minecraft/26.2/src/packagedSmoke/java')
+}
 tasks.named('processPackagedSmokeResources') {
     dependsOn 'optimizeReleaseJar'
     from(releaseOptimization.mappingFile) { rename { 'cbbg-test.map' } }
-    from(new File(repositoryRoot, 'renderers/modern/src/gametest/resources')) {
-        include 'cbbg-iris-fixture/**'
+    if (hasInstalledSmoke) {
+        from(new File(repositoryRoot, 'renderers/modern/src/gametest/resources')) {
+            include 'cbbg-iris-fixture/**'
+        }
     }
 }
 tasks.register('parityDriverJar', Jar) {
@@ -125,7 +120,7 @@ tasks.named('processResources') {
     cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
     doLast {
-        File descriptor = new File(destinationDir, 'cbbg.renderpearl.mixins.json')
+        File descriptor = new File(destinationDir, mixinConfig)
         Map config = new JsonSlurper().parse(descriptor)
         config.client.remove('DebugScreenEntriesMixin')
         cbbg.gradle.ReproducibleText.writeJson(descriptor, config)
@@ -135,7 +130,20 @@ tasks.named('processLibraryResources') {
     inputs.properties(metadata)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
     from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
-    from(new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources'))
+    def gpuFormatShaders = new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources')
+    from(gpuFormatShaders)
+    if (target.renderer == 'blaze-gpu-format') {
+        def shaderImports = { line -> line.replace('#include <', '#moj_import <') }
+        from(new File(gpuFormatShaders, 'assets/cbbg/shaders/core/cbbg_dither.fsh')) {
+            into 'assets/cbbg/shaders/core'
+            rename { 'cbbg_demo.fsh' }
+            filter(shaderImports)
+            filter { line -> line.startsWith('#version ') ? line + '\n#define CBBG_DEMO' : line }
+        }
+        filesMatching('assets/cbbg/shaders/core/*.fsh') {
+            filter(shaderImports)
+        }
+    }
     from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
         into 'assets/cbbg/shaders/include'
     }
@@ -276,7 +284,7 @@ tasks.named('checkPackages') {
         new ZipFile(clientJar.get().asFile).withCloseable { raw ->
             new ZipFile(artifact.get().asFile).withCloseable { release ->
                 ['LICENSE', 'META-INF/neoforge.mods.toml', 'META-INF/accesstransformer.cfg',
-                 'cbbg.renderpearl.mixins.json', 'META-INF/jarjar/metadata.json'].each { name ->
+                 mixinConfig, 'META-INF/jarjar/metadata.json'].each { name ->
                     def entry = release.getEntry(name)
                     if (entry == null || !Arrays.equals(raw.getInputStream(raw.getEntry(name)).bytes,
                                                        release.getInputStream(entry).bytes)) {
@@ -322,7 +330,10 @@ neoForge {
 tasks.register('ciCheck') {
     group = 'verification'
     dependsOn tasks.named('check'), tasks.named('checkPackages'), tasks.named('parityDriverJar'),
-            tasks.named('libraryConsumerJar'), 'checkLibraryPackages', utilitiesBuild.task(':check')
+            'checkLibraryPackages', utilitiesBuild.task(':check')
+    if (hasInstalledSmoke) {
+        dependsOn tasks.named('libraryConsumerJar')
+    }
 }
 ext.candidateTargetId = targetId
 apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
@@ -341,17 +352,19 @@ def checkLibraryPackages = tasks.register('checkLibraryPackages') {
         cbbg.gradle.PackageChecks.verifyNeoForgeLibrary(libraryArchive, target, libraryModVersion, repositoryRoot)
     }
 }
-apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
-tasks.register('libraryCandidateBuildOutputs') {
-    group = 'distribution'
-    dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')
-    outputs.file(candidateBuildOutputFile('lib'))
-    outputs.upToDateWhen { false }
-    doLast {
-        writeCandidateBuildOutputs('lib', libraryModVersion,
-                [artifact: libraryArchive, sources: librarySourcesArchive, mapping: libraryMapping.get().asFile,
-                 sbom: librarySbom.get().asFile, source_inventory: libraryInventory.get().asFile,
-                 utilities: utilitiesArchive, utilities_sources: utilitiesSourcesArchive],
-                [ordinary: libraryConsumerJar.get().archiveFile.get().asFile], [:])
+if (hasInstalledSmoke) {
+    apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
+    tasks.register('libraryCandidateBuildOutputs') {
+        group = 'distribution'
+        dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')
+        outputs.file(candidateBuildOutputFile('lib'))
+        outputs.upToDateWhen { false }
+        doLast {
+            writeCandidateBuildOutputs('lib', libraryModVersion,
+                    [artifact: libraryArchive, sources: librarySourcesArchive, mapping: libraryMapping.get().asFile,
+                     sbom: librarySbom.get().asFile, source_inventory: libraryInventory.get().asFile,
+                     utilities: utilitiesArchive, utilities_sources: utilitiesSourcesArchive],
+                    [ordinary: libraryConsumerJar.get().archiveFile.get().asFile], [:])
+        }
     }
 }

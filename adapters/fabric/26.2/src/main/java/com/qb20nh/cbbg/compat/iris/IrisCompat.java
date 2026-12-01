@@ -1,15 +1,15 @@
 package com.qb20nh.cbbg.compat.iris;
 
 import com.qb20nh.cbbg.Cbbg;
+import com.qb20nh.cbbg.platform.LoaderPlatform;
 import java.lang.reflect.Method;
-import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public final class IrisCompat {
 
-  private static final boolean IRIS_LOADED = FabricLoader.getInstance().isModLoaded("iris");
+  private static final boolean IRIS_LOADED = LoaderPlatform.isModLoaded("iris");
   private static volatile boolean loggedReflectionFailure = false;
 
   private IrisCompat() {}
@@ -71,7 +71,8 @@ public final class IrisCompat {
 
     if (t == null) {
       Cbbg.LOGGER.warn(
-          "Iris detected but shaderpack state could not be determined (unknown API). Disabling cbbg for safety.");
+          "Iris detected but shaderpack state could not be determined (unknown API). Disabling cbbg"
+              + " for safety.");
       return;
     }
 
