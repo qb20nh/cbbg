@@ -1,0 +1,101 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.accesstransformers' version '5.0.3'
+    id 'net.minecraftforge.gradle' version '7.0.17'
+    id 'cbbg.quality'
+}
+
+def repositoryRoot = file('../..')
+def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
+def target = catalog.select(providers.gradleProperty('target').getOrElse('26.3-forge')).first()
+if (target.buildProfile != 'forge-modern' || target.minecraft != '26.3') {
+    throw new GradleException("Target ${target.id} is not configured for this Forge profile")
+}
+
+def modProperties = new Properties()
+new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
+version = cbbg.gradle.CandidateManifest.packageVersion(
+        'v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
+group = modProperties.maven_group
+base.archivesName = 'cbbg'
+layout.buildDirectory = new File(repositoryRoot, "build/targets/${target.id}")
+java.toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
+tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
+
+def adapter = "adapters/forge/${target.minecraft}/src"
+def fabric = catalog.select("${target.minecraft}-fabric").first()
+def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabric)
+def excludedJava = [
+        'CbbgClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter', 'command/CommandPlatform',
+        'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
+        'render/HudPlatform'
+].collect { "com/qb20nh/cbbg/${it}.java".toString() }
+layoutSources.main.java.each { it.excludes += excludedJava }
+layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
+layoutSources.main.java += [
+        [path: adapter + '/main/java'],
+        [path: 'libraries/fabric/src/renderpearl/java'],
+        [path: 'libraries/fabric/src/renderpearl-single-pass/java']
+]
+layoutSources.main.resources << [path: adapter + '/main/resources']
+cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+def forgeDependency = minecraft.dependency("net.minecraftforge:forge:${target.minecraft}-${target.dependencies.forge}") {
+    accessTransformers.from(new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg'))
+}
+dependencies {
+    implementation forgeDependency
+    implementation project(':core')
+    implementation project(':core:rendering')
+    implementation 'io.github.llamalad7:mixinextras-forge:0.5.3'
+    compileOnly 'org.jspecify:jspecify:1.0.1'
+}
+
+def minecraftSources = configurations.create('minecraftSources') {
+    canBeConsumed = false
+    transitive = false
+}
+dependencies.add('minecraftSources', forgeDependency.asProvider().map { dependency ->
+    def sources = dependency.copy()
+    sources.artifact {
+        classifier = 'sources'
+        extension = 'jar'
+        type = 'jar'
+    }
+    sources
+})
+tasks.register('genSources', Sync) {
+    group = 'ide'
+    description = 'Collect the patched Minecraft and Forge sources.'
+    from(minecraftSources)
+    into(layout.buildDirectory.dir('minecraft-sources'))
+}
+
+tasks.named('processResources') {
+    cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
+    from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
+    from(new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources'))
+    from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
+        into 'assets/cbbg/shaders/include'
+    }
+    def metadata = [version: project.version, minecraft_version: target.minecraft, forge_version: target.dependencies.forge]
+    inputs.properties(metadata)
+    filesMatching('META-INF/mods.toml') { expand(metadata) }
+    // Forge's Mixin compatibility enum ends at Java 21. The game and compiler use Java 25.
+    filesMatching('cbbg.renderpearl.mixins.json') { filter { line -> line.replace('JAVA_25', 'JAVA_21') } }
+}
+
+tasks.named('jar') {
+    doFirst { throw new GradleException("${target.id}: packaged runtime acceptance is pending") }
+}
+
+tasks.register('ciCheck') {
+    group = 'verification'
+    dependsOn tasks.named('classes'), tasks.named('qualityCheck')
+}
