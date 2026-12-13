@@ -166,14 +166,6 @@ tasks.named('sourcesJar') {
     from(new File(utilitiesRoot, 'src/main/resources'))
 }
 
-if (gl2) {
-    tasks.named('jar') {
-        manifest { attributes 'MixinConfigs': 'cbbg.mixins.json' }
-        finalizedBy 'reobfJar'
-    }
-    return
-}
-
 releaseOptimization {
     targetJdk(javaToolchains, target.java as int)
     inputJar.set(tasks.named('jar', Jar).flatMap { it.archiveFile })
@@ -194,7 +186,8 @@ tasks.named('minifyReleaseJar') {
     inputs.file(new File(repositoryRoot, 'build-config/fabric-classic/proguard-release.pro'))
     dontskipnonpubliclibraryclassmembers()
 }
-def releaseJar = tasks.named('jarJar', Jar) {
+def releaseJar = gl2 ? tasks.register('gl2Jar', Jar) : tasks.named('jarJar', Jar)
+releaseJar.configure {
     dependsOn tasks.named('minifyReleaseJar')
     // MixinGradle adds the refmap and registers the shadow mappings for this JAR.
     from({ zipTree(releaseOptimization.optimizedJar.get().asFile) }) {
@@ -205,22 +198,26 @@ def releaseJar = tasks.named('jarJar', Jar) {
     duplicatesStrategy = DuplicatesStrategy.FAIL
     manifest { attributes 'MixinConfigs': 'cbbg.mixins.json' }
 }
-reobf { jarJar {} }
+reobf {
+    if (gl2) gl2Jar {}
+    else jarJar {}
+}
+def reobfTask = gl2 ? 'reobfGl2Jar' : 'reobfJarJar'
 tasks.matching { it.name == 'reobfJar' }.configureEach { enabled = false }
-tasks.matching { it.name == 'configureReobfTaskForReobfJarJar' }.configureEach {
+tasks.matching { it.name == 'configureReobfTaskFor' + reobfTask.capitalize() }.configureEach {
     // MixinGradle looks for the annotation processor's mapping file during this task.
     dependsOn tasks.named('compileJava')
 }
-tasks.named('reobfJarJar') {
+tasks.named(reobfTask) {
     doLast { cbbg.gradle.ReproducibleJar.normalize(input.get().asFile) }
 }
 releaseOptimization.outputJar.set(releaseJar.flatMap { it.archiveFile })
-tasks.named('optimizeReleaseJar') { dependsOn tasks.named('reobfJarJar') }
+tasks.named('optimizeReleaseJar') { dependsOn tasks.named(reobfTask) }
 tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     dependsOn 'releaseSourcesJar', 'sourceInventory'
     def processedResources = tasks.named('processResources').map { it.destinationDir }
     def sourceInventory = layout.buildDirectory.file('source-inventory.json')
-    def jarJarDependencies = configurations.jarJar
+    def jarJarDependencies = gl2 ? files() : configurations.jarJar
     inputs.dir(processedResources)
     inputs.file(sourceInventory)
     inputs.files(jarJarDependencies)
@@ -232,8 +229,8 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     sharedSources.from(new File(utilitiesRoot, 'src/main/java'))
     javaVersion.set(target.java as int)
     doLast {
-        File mixinExtras = jarJarDependencies.singleFile
-        if (cbbg.gradle.CandidateFiles.sha256(mixinExtras) != target.dependencies.mixinExtrasSha256) {
+        File mixinExtras = gl2 ? null : jarJarDependencies.singleFile
+        if (!gl2 && cbbg.gradle.CandidateFiles.sha256(mixinExtras) != target.dependencies.mixinExtrasSha256) {
             throw new GradleException('Resolved Forge MixinExtras differs from the catalog checksum')
         }
         cbbg.gradle.PackageChecks.verifyForgeMetadata(artifact.get().asFile, processedResources.get(),
@@ -243,6 +240,11 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     }
 }
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
+
+if (gl2) {
+    tasks.register('ciCheck') { dependsOn tasks.named('check') }
+    return
+}
 
 sourceSets.create('packagedSmoke') {
     java.srcDir("src/${legacyForge ? 'legacySmoke' : 'modernSmoke'}/java")

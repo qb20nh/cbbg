@@ -241,6 +241,34 @@ class PackageChecksTest {
                 PackageChecks.forgeMetadataValues(target, '1.5.1'))
     }
 
+    @Test void forge1165RequiresStandaloneJava8ModAndRefmap() {
+        Map s = specimen()
+        Map target = [loader: 'forge', minecraft: '1.16.5', java: 8, buildProfile: 'forge-classic',
+                      dependencies: [forge: '36.2.42']]
+        String version = '1.5.1+mc1.16.5-forge'
+        String metadata = 'META-INF/mods.toml'
+        metadataTemplate('adapters/forge/classic/src/main', metadata, 'forge="${forge_range}"\nminecraft="${minecraft_range}"')
+        Map entries = [
+                (metadata): 'forge="[36.2.42,)"\nminecraft="[1.16.5]"'.bytes,
+                'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nMixinConfigs: cbbg.mixins.json\n\n'.bytes,
+                'example/Core.class': header(52), 'example/mixin/RenderMixin.class': header(52),
+                'com/qb20nh/cbbg/CbbgForge.class': header(52),
+                'com/qb20nh/cbbg/render/ForgeDither.class': header(52),
+                'cbbg.mixins.json': json(s.mixin + [compatibilityLevel: 'JAVA_8']),
+                'cbbg.refmap.json': json([mappings: ['example/mixin/RenderMixin': [render: 'func_123_a']]])
+        ]
+        def verify = { Map binary ->
+            archive(s.artifact, binary)
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact),
+                    sources: reference(s.sources), source_inventory: reference(s.inventoryFile)], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
+        fails('Unexpected Forge nested JARs') { verify(entries + ['extras.jar': new byte[0]]) }
+        fails('Unexpected Forge nested JARs') { verify(entries + ['META-INF/jarjar/metadata.json': json([:])]) }
+        fails('Missing or invalid resource') { verify(entries.findAll { it.key != 'cbbg.refmap.json' }) }
+        fails('Missing Forge Mixin mappings') { verify(entries + ['cbbg.refmap.json': json([mappings: [:]])]) }
+    }
+
     @Test void forgeCandidateChecksLoaderMetadataAndPinnedMixinExtras() {
         Map s = specimen()
         File extras = new File(root, 'mixinextras-forge-0.5.3.jar')

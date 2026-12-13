@@ -302,7 +302,8 @@ class PackageChecks {
                     throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
                 }
             }
-            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras), modern, mixin)
+            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion,
+                    mixinExtras == null ? null : CandidateFiles.sha256(mixinExtras), modern, mixin)
         }
     }
 
@@ -360,6 +361,18 @@ class PackageChecks {
 
         String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
         Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
+        if (!modern && javaVersion == 8 && mixinExtrasVersion == null && dependencyHash == null) {
+            if (nestedJars || present.contains('META-INF/jarjar/metadata.json')) {
+                throw new GradleException('Unexpected Forge nested JARs')
+            }
+            checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
+            checkClass(present, 'com.qb20nh.cbbg.render.ForgeDither')
+            Map refmap = jsonResource(zip, present, 'cbbg.refmap.json')
+            if (!(refmap.mappings instanceof Map) || !refmap.mappings) {
+                throw new GradleException('Missing Forge Mixin mappings')
+            }
+            return [declared_classes: mixins, mixin_configs: configs.size()]
+        }
         if (nestedJars != ([nested] as Set)) {
             throw new GradleException('Unexpected Forge nested JARs')
         }
