@@ -30,6 +30,12 @@ class NativeWindowSmokeTests(unittest.TestCase):
             'enabled_advances': 24, 'reenabled_advances': 25,
         })
 
+    def test_rejects_invalid_cbbg_pack_metadata_even_when_stages_pass(self):
+        for mod in ('cbbg', 'cbbg_smoke'):
+            error = f"Couldn't load mod:{mod} pack metadata: missing supported_formats"
+            with self.subTest(mod=mod), self.assertRaisesRegex(ValueError, 'pack metadata'):
+                observe(formatted([error, *LOG]), 'opengl')
+
     def test_rejects_missing_repeated_reordered_or_wrong_backend_stages(self):
         for log in (LOG[:-1], LOG + LOG[-1:], [*LOG[:2], LOG[3], LOG[2], LOG[4]]):
             with self.subTest(log=log), self.assertRaisesRegex(ValueError, 'smoke stages'):
@@ -62,9 +68,12 @@ class NativeWindowSmokeTests(unittest.TestCase):
             launch_environment(args)
 
     def test_command_selects_the_right_assets_and_backend_switch(self):
+        self.assertIn('1.21.11-forge', TARGETS)
         self.assertIn('1.21.11-neoforge', TARGETS)
         self.assertIn('26.1.2-forge', TARGETS)
         for minecraft, loader, renderer, backend, dependencies, profile in (
+                ('1.21.11', 'forge', 'blaze-texture-format', 'opengl', {'forge': '61.2.1'},
+                 '1.21.11-forge-61.2.1'),
                 ('1.21.11', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '21.11.45'},
                  'neoforge-21.11.45'),
                 ('26.1.2', 'forge', 'blaze-texture-format', 'opengl', {'forge': '64.1.3'},

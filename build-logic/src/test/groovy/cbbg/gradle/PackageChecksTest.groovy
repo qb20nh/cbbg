@@ -80,6 +80,11 @@ class PackageChecksTest {
         fails('Unexpected Forge nested JARs') { verify() }
     }
 
+    @Test void forge12111UsesOnlyTheTextureFormatMixin() {
+        Map target = [minecraft: '1.21.11', renderer: 'blaze-texture-format', buildProfile: 'forge-modern']
+        assertEquals('cbbg.blaze-texture-format.mixins.json', PackageChecks.forgeMixinConfig(target))
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ['blaze-texture-format', 'blaze-gpu-format', 'renderpearl'])
     void modernForgeChecksTheRendererMixinConfig(String renderer) {
