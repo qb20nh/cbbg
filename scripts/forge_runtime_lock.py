@@ -79,6 +79,20 @@ def profile_classpath(runtime, profile, classpath, module_path, installed, moder
     return effective, [profile_jar]
 
 
+def neoforge_bootstrap(installer_profile, launcher, command):
+    # NeoForge 21.1 shares BootstrapLauncher with Forge and still needs its module path.
+    if '--fml.neoForgeVersion' not in installer_profile.get('arguments', {}).get('game', []):
+        return False
+    if (launcher != 'cpw.mods.bootstraplauncher.BootstrapLauncher'
+            or installer_profile.get('mainClass') != launcher or command.count(launcher) != 1):
+        raise ValueError('Unexpected NeoForge bootstrap launcher')
+    version = installer_profile['id'].removeprefix('neoforge-')
+    for option, value in (('--fml.neoForgeVersion', version), ('--launchTarget', 'forgeclient')):
+        if command.count(option) != 1 or command[command.index(option) + 1:][:1] != [value]:
+            raise ValueError(f'Unexpected NeoForge bootstrap argument: {option}')
+    return True
+
+
 def capture_runtime(runtime, profile, command, installer):
     runtime = Path(os.path.abspath(runtime))
     profiles, metadata = installed_profiles(runtime, profile)
@@ -110,7 +124,8 @@ def capture_runtime(runtime, profile, command, installer):
     files.update(installed_library_paths(libraries, relative))
     digests = {name: digest(runtime / name) for name in sorted(files)}
     digests.update(profile_digests(runtime, metadata, profile_json))
-    scope = 'neoforge-installed-libraries' if modern_neoforge else 'forge-installed-libraries'
+    neoforge = modern_neoforge or neoforge_bootstrap(installer_profile, launcher, command)
+    scope = 'neoforge-installed-libraries' if neoforge else 'forge-installed-libraries'
     return {'schemaVersion': 1, 'scope': scope,
             'platform': f'{sys.platform}-{platform.machine()}',
             'installerSha256': digest(installer), 'profile': profile, 'profiles': profiles,
