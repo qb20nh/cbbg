@@ -17,7 +17,7 @@ from forge_runtime_lock import verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
-TARGETS = ('26.1.2-forge', '26.1.2-neoforge', '26.2-forge', '26.2-neoforge')
+TARGETS = ('1.21.11-neoforge', '26.1.2-forge', '26.1.2-neoforge', '26.2-forge', '26.2-neoforge')
 BACKENDS = ('opengl', 'vulkan')
 STAGES = ('SETTINGS_OK', 'BACKEND', 'WORLD_OK', 'DISABLED_OK', 'REENABLED_OK')
 DRIVER_CLASS = 'com/qb20nh/cbbg/parity/NativeWindowSmoke.class'
@@ -55,8 +55,9 @@ def command_for(args, target, lock, game):
     from minecraft_launcher_lib.command import get_minecraft_command
 
     java = java_identity(args.java)
-    if not re.search(r'version "25(?:\.|\")', java['versionOutput']):
-        raise ValueError('The installed window smoke test requires Java 25')
+    java_version = target['java']
+    if not re.search(rf'version "{java_version}(?:\.|\")', java['versionOutput']):
+        raise ValueError(f'The installed window smoke test requires Java {java_version}')
     minecraft = target['minecraft']
     loader = target['loader']
     profile = (f"{minecraft}-forge-{target['dependencies']['forge']}" if loader == 'forge'
