@@ -62,6 +62,7 @@ OPENGL_BROKEN_SHADER = {
 }
 CLASSIC_LOCALES = 'locales'
 CLASSIC_STACK_PROFILES = (
+    'modmenu+sodium+satin+immediatelyfast+chatpatches+iris',
     'modmenu+sodium+satin+immediatelyfast+chatpatches+renderscale',
     'modmenu+sodium+satin+immediatelyfast+chatpatches+iris+renderscale',
 )
@@ -208,6 +209,8 @@ def _opengl_jvm_arguments(scenario, profile, restart_phase):
         arguments.append('-Dcbbg.test.' + OPENGL_SCENARIO_FLAGS[scenario] + '=true')
     elif scenario == 'stack':
         arguments.append('-Dcbbg.test.stack=true')
+        if 'renderscale' in profile.split('+'):
+            arguments.append('-Dcbbg.test.renderScale=true')
         if 'iris' in profile.split('+'):
             arguments += ['-Dcbbg.test.iris=true', '-Dcbbg.test.irisCycle=true']
     elif scenario == 'iris':
@@ -429,13 +432,16 @@ def classic_stack_captures(log, evidence, profile, config, width, height):
     iris = 'iris' in profile.split('+')
     sequence = re.findall(r'CBBG_CLASSIC_(STACK_\w+_PASS|SATIN_PASS|RENDERSCALE_PASS|IRIS_CYCLE_PASS)\b', log)
     expected = ['STACK_IMMEDIATELYFAST_PASS', 'STACK_MODMENU_PASS', 'STACK_CHAT_PASS',
-                'SATIN_PASS', 'RENDERSCALE_PASS']
+                'SATIN_PASS']
+    render_scale = 'renderscale' in profile.split('+')
+    if render_scale:
+        expected.append('RENDERSCALE_PASS')
     if iris:
         expected.append('IRIS_CYCLE_PASS')
     if sequence != expected:
         raise ValueError('Incomplete or unordered combined compatibility checks')
     validate_satin(log, width, height)
-    captures = renderscale_captures(log, width, height)
+    captures = renderscale_captures(log, width, height) if render_scale else {}
     if iris:
         before_iris = 'stack-before-iris.json'
         if json.loads((evidence / before_iris).read_text()) != config:
