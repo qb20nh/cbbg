@@ -101,6 +101,30 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inputs differ'):
             self.verify()
 
+    def test_forge_1165_uses_the_installed_classpath_and_client_arguments(self):
+        launcher = 'cpw.mods.modlauncher.Launcher'
+        profile = '1.16.5-forge-36.2.42'
+        game = ['--launchTarget', 'fmlclient', '--fml.forgeVersion', '36.2.42',
+                '--fml.mcVersion', '1.16.5', '--fml.forgeGroup', 'net.minecraftforge',
+                '--fml.mcpVersion', '20210115.111550']
+        metadata = {'id': profile, 'inheritsFrom': '1.16.5', 'mainClass': launcher, 'arguments': {'game': game}}
+        self.write('versions/1.16.5/1.16.5.json', json.dumps({'id': '1.16.5'}))
+        self.write(f'versions/{profile}/{profile}.json', json.dumps(metadata))
+        with ZipFile(self.installer, 'w') as archive:
+            archive.writestr('version.json', json.dumps(metadata))
+        command = ['java', '-cp', self.paths('libraries/bootstrap.jar'), launcher, *game]
+        lock = capture_runtime(self.runtime, profile, command, self.installer)
+        self.assertEqual(lock['modulePath'], [])
+        self.assertEqual(lock['scope'], 'forge-installed-libraries')
+        self.assertIn('libraries/patched-client.jar', lock['files'])
+        verify_runtime(self.runtime, profile, command, self.installer, lock)
+        for invalid in (command + ['--module-path=extra'], command + [self.command[5]],
+                        command + ['--launchTarget', 'fmlclient'], command + ['--launchTarget=fmlserver'],
+                        command[:-1] + ['wrong'],
+                        command[:5] + ['fmlserver'] + command[6:], command + [launcher]):
+            with self.subTest(command=invalid), self.assertRaises(ValueError):
+                verify_runtime(self.runtime, profile, invalid, self.installer, lock)
+
     def test_modern_forge_locks_classpath_bootstrap_and_client_target(self):
         metadata = dict(self.metadata, mainClass=FORGE_BOOTSTRAP)
         self.write(self.profile_json, json.dumps(metadata))

@@ -16,6 +16,7 @@ from parity_evidence import digest, read_json
 NEOFORGE_CLIENT = 'net.neoforged.fml.startup.Client'
 FORGE_BOOTSTRAP = 'net.minecraftforge.bootstrap.ForgeBootstrap'
 FORGE_CLIENT_TARGET = 'forge_client'
+FORGE_MODLAUNCHER = 'cpw.mods.modlauncher.Launcher'
 
 
 def absolute_launcher_paths(command, option, relative):
@@ -52,13 +53,29 @@ def profile_digests(runtime, metadata, profile_json):
     return digests
 
 
+def verify_forge_1165(command, installer_profile):
+    arguments = installer_profile.get('arguments', {}).get('game', [])
+    if (installer_profile.get('inheritsFrom') != '1.16.5' or arguments[:2] != ['--launchTarget', 'fmlclient']
+            or len(arguments) % 2):
+        raise ValueError('Unexpected Forge 1.16.5 installer profile')
+    game = command[command.index(FORGE_MODLAUNCHER) + 1:]
+    for option, value in zip(arguments[::2], arguments[1::2]):
+        if game.count(option) != 1 or game[game.index(option) + 1:][:1] != [value]:
+            raise ValueError(f'Unexpected Forge 1.16.5 launch argument: {option}')
+        if any(arg.startswith(option + '=') for arg in game):
+            raise ValueError(f'Duplicate Forge 1.16.5 launch argument: {option}')
+
+
 def module_paths(command, relative, launcher, installer_profile):
-    if launcher not in (FORGE_BOOTSTRAP, NEOFORGE_CLIENT):
+    if launcher not in (FORGE_BOOTSTRAP, NEOFORGE_CLIENT, FORGE_MODLAUNCHER):
         return absolute_launcher_paths(command, '-p', relative)
     if (installer_profile.get('mainClass') != launcher or command.count(launcher) != 1
             or any(arg.split('=', 1)[0] in ('-p', '--module-path') for arg in command)):
-        name = 'Forge' if launcher == FORGE_BOOTSTRAP else 'NeoForge'
-        raise ValueError(f'Unexpected modern {name} launcher command')
+        name = {FORGE_BOOTSTRAP: 'modern Forge', NEOFORGE_CLIENT: 'modern NeoForge',
+                FORGE_MODLAUNCHER: 'Forge 1.16.5'}[launcher]
+        raise ValueError(f'Unexpected {name} launcher command')
+    if launcher == FORGE_MODLAUNCHER:
+        verify_forge_1165(command, installer_profile)
     if (launcher == FORGE_BOOTSTRAP and (command.count('--launchTarget') != 1
             or command[command.index('--launchTarget') + 1:][:1] != [FORGE_CLIENT_TARGET])):
         raise ValueError('Unexpected modern Forge client launch target')
@@ -113,7 +130,7 @@ def capture_runtime(runtime, profile, command, installer):
     library_directories = [relative(arg.split('=', 1)[1]) for arg in command
                            if arg.startswith('-DlibraryDirectory=')]
     libraries = runtime / 'libraries'
-    expected_directories = [] if launcher == FORGE_BOOTSTRAP else ['libraries']
+    expected_directories = [] if launcher in (FORGE_BOOTSTRAP, FORGE_MODLAUNCHER) else ['libraries']
     if library_directories != expected_directories or not libraries.is_dir():
         raise ValueError('Expected the installed libraries directory')
 
