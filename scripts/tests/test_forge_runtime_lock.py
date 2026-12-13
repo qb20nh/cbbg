@@ -55,6 +55,28 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inputs differ'):
             self.verify()
 
+    def test_neoforge_bootstrap_preserves_module_paths_and_identifies_the_loader(self):
+        profile = 'neoforge-21.1.268'
+        launcher = 'cpw.mods.bootstraplauncher.BootstrapLauncher'
+        game = ['--fml.neoForgeVersion', '21.1.268', '--launchTarget', 'forgeclient']
+        metadata = dict(id=profile, inheritsFrom='1.21.1', mainClass=launcher, arguments={'game': game})
+        self.write(f'versions/{profile}/{profile}.json', json.dumps(metadata))
+        self.write('versions/1.21.1/1.21.1.json', json.dumps({'id': '1.21.1'}))
+        with ZipFile(self.installer, 'w') as archive:
+            archive.writestr('version.json', json.dumps(metadata))
+        command = [*self.command[:6], launcher, *game]
+        command[2] = self.paths('libraries/bootstrap.jar', f'versions/{profile}/{profile}.jar')
+        lock = capture_runtime(self.runtime, profile, command, self.installer)
+        self.assertEqual(lock['scope'], 'neoforge-installed-libraries')
+        self.assertEqual(lock['modulePath'], self.lock['modulePath'])
+        self.assertEqual(lock['absentClasspathEntries'], [f'versions/{profile}/{profile}.jar'])
+        self.assertIn('libraries/patched-client.jar', lock['files'])
+        verify_runtime(self.runtime, profile, command, self.installer, lock)
+        for invalid in (command[:-1] + ['forgeserver'], command[:-1], command + game,
+                        command[:-3] + ['21.1.267', *game[-2:]], command[:6] + ['Main', *game]):
+            with self.subTest(command=invalid), self.assertRaisesRegex(ValueError, 'NeoForge'):
+                verify_runtime(self.runtime, profile, invalid, self.installer, lock)
+
     def test_neoforge_locks_its_classpath_and_rejects_bootstrap_changes(self):
         metadata = dict(self.metadata, mainClass=NEOFORGE_CLIENT)
         self.write(self.profile_json, json.dumps(metadata))
