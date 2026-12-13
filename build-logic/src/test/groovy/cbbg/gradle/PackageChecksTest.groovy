@@ -241,14 +241,18 @@ class PackageChecksTest {
                 PackageChecks.forgeMetadataValues(target, '1.5.1'))
     }
 
-    @Test void legacyForgeRequiresMcmodInfoCorePluginAndConfigFactory() {
+    @ParameterizedTest
+    @ValueSource(strings = ['1.7.10', '1.12.2'])
+    void legacyForgeRequiresMcmodInfoCorePluginAndConfigFactory(String minecraft) {
         Map s = specimen()
-        Map target = [loader: 'forge', minecraft: '1.12.2', java: 8, buildProfile: 'forge-legacy', dependencies: [:]]
-        String version = '1.5.1+mc1.12.2-forge'
+        Map target = [loader: 'forge', minecraft: minecraft, java: 8, buildProfile: 'forge-legacy', dependencies: [:]]
+        String version = '1.5.1+mc' + minecraft + '-forge'
         metadataTemplate('adapters/forge/legacy/common/src/main', 'mcmod.info',
                 '[{"version":"${modVersion}","mcversion":"${minecraftVersion}"}]')
         String manifest = 'Manifest-Version: 1.0\nMixinConfigs: cbbg.forge.mixins.json\n' +
                 'FMLCorePlugin: com.qb20nh.cbbg.loading.CbbgLoadingPlugin\nFMLCorePluginContainsFMLMod: true\n\n'
+        String config = 'MixinConfigs: cbbg.forge.mixins.json\n'
+        if (minecraft == '1.7.10') manifest = manifest.replace(config, '')
         String factory = 'com/qb20nh/cbbg/config/gui/ForgeConfigFactory.class'
         Map entries = [
                 'mcmod.info': json([[version: version, mcversion: target.minecraft]]),
@@ -268,6 +272,9 @@ class PackageChecksTest {
         assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
         fails('Packaged loader metadata') { verify(entries + ['mcmod.info': json([])]) }
         fails('Invalid legacy Forge') { verify(entries + ['META-INF/MANIFEST.MF': manifest.replace('true', 'false').bytes]) }
+        String wrongManifest = minecraft == '1.7.10' ? manifest.replace('FMLCorePlugin:', config + 'FMLCorePlugin:') :
+                manifest.replace(config, '')
+        fails('Unexpected Forge MixinConfigs') { verify(entries + ['META-INF/MANIFEST.MF': wrongManifest.bytes]) }
         fails('Missing declared class') { verify(entries.findAll { it.key != factory }) }
         fails('Unexpected Forge nested JARs') { verify(entries + ['extras.jar': new byte[0]]) }
     }

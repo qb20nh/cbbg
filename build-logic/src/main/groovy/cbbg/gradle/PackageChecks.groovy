@@ -290,7 +290,8 @@ class PackageChecks {
 
     static void verifyForgeMetadata(File artifact, File resources, int javaVersion,
                                     File mixinExtras, String mixinExtrasVersion, boolean modern = false,
-                                    String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json') {
+                                    String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json',
+                                    boolean earlyLoader = false) {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             String mods = mixin == LEGACY_FORGE_MIXIN ? 'mcmod.info' : 'META-INF/mods.toml'
@@ -304,7 +305,7 @@ class PackageChecks {
                 }
             }
             verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion,
-                    mixinExtras == null ? null : CandidateFiles.sha256(mixinExtras), modern, mixin)
+                    mixinExtras == null ? null : CandidateFiles.sha256(mixinExtras), modern, mixin, earlyLoader)
         }
     }
 
@@ -336,9 +337,10 @@ class PackageChecks {
 
     private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
                                           String mixinExtrasVersion, String dependencyHash, boolean modern,
-                                          String mixin) {
+                                          String mixin, boolean earlyLoader) {
         Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
-        if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
+        // UniMixins registers the config via IEarlyMixinLoader. Declaring it twice can apply hooks twice.
+        if (manifest.mainAttributes.getValue('MixinConfigs') != (earlyLoader ? null : mixin)) {
             throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
         }
         if (modern) {
@@ -422,7 +424,8 @@ class PackageChecks {
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
             verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,
                     target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String,
-                    target.buildProfile == 'forge-modern', forgeMixinConfig(target))
+                    target.buildProfile == 'forge-modern', forgeMixinConfig(target),
+                    target.buildProfile == 'forge-legacy' && target.minecraft == '1.7.10')
         }
     }
 
