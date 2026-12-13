@@ -16,15 +16,12 @@ import java.util.Arrays;
 import java.util.List;
 import javax.imageio.ImageIO;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.Display;
-import org.lwjgl.opengl.DisplayMode;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GLContext;
 
 /** Local GPU fixture only: no Minecraft startup or production entrypoint. */
 public final class Gl2AllocationParity {
@@ -45,10 +42,9 @@ public final class Gl2AllocationParity {
 
   private static void scenario(
       PixelFormat requested, boolean reject16, int expected, Integer... calls) throws Exception {
-    Display.setDisplayMode(new DisplayMode(64, 64));
-    Display.create();
+    Gl2TestWindow.open();
     try {
-      require(GLContext.getCapabilities().OpenGL30, "Fixture requires a core framebuffer context");
+      require(Gl2TestWindow.supportsFramebuffers(), "Fixture requires a core framebuffer context");
       final int read = GL30.glGenFramebuffers();
       final int draw = GL30.glGenFramebuffers();
       final int texture = GL11.glGenTextures();
@@ -91,7 +87,7 @@ public final class Gl2AllocationParity {
         GL11.glDeleteTextures(texture);
       }
     } finally {
-      Display.destroy();
+      Gl2TestWindow.close();
     }
   }
 
@@ -104,8 +100,7 @@ public final class Gl2AllocationParity {
   }
 
   private static void shaderScenario() throws Exception {
-    Display.setDisplayMode(new DisplayMode(64, 64));
-    Display.create();
+    Gl2TestWindow.open();
     int source = 0, noise = 0, output = 0, fbo = 0;
     try (Gl2DitherProgram shader = new Gl2DitherProgram()) {
       source = GL11.glGenTextures();
@@ -196,7 +191,7 @@ public final class Gl2AllocationParity {
       if (source != 0) GL11.glDeleteTextures(source);
       if (noise != 0) GL11.glDeleteTextures(noise);
       if (output != 0) GL11.glDeleteTextures(output);
-      Display.destroy();
+      Gl2TestWindow.close();
     }
   }
 
@@ -209,8 +204,7 @@ public final class Gl2AllocationParity {
     Path cache = Files.createTempDirectory(parent, "noise-cache-");
     Path imageFile = cache.resolve(String.format(NoiseCache.IMAGE_BASE_FMT, 2, 2, 1, 0) + ".png");
     Path manifest = cache.resolve(String.format(NoiseCache.HASH_FILE_FMT, 2, 2, 1));
-    Display.setDisplayMode(new DisplayMode(64, 64));
-    Display.create();
+    Gl2TestWindow.open();
     int originalTexture = GL11.glGenTextures();
     int unpack = GL15.glGenBuffers();
     try {
@@ -270,7 +264,7 @@ public final class Gl2AllocationParity {
       GL15.glDeleteBuffers(unpack);
       GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
       GL11.glDeleteTextures(originalTexture);
-      Display.destroy();
+      Gl2TestWindow.close();
       Files.deleteIfExists(imageFile);
       Files.deleteIfExists(manifest);
       Files.deleteIfExists(cache);
