@@ -10,7 +10,7 @@ plugins {
 def repositoryRoot = file('../..')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-forge')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (!(target.id in ['1.18.2-forge', '1.19.2-forge', '1.20.1-forge']) || target.buildProfile != 'forge-classic') {
+if (!(target.id in ['1.16.5-forge', '1.18.2-forge', '1.19.2-forge', '1.20.1-forge']) || target.buildProfile != 'forge-classic') {
     throw new GradleException("Unsupported classic Forge target: ${targetId}")
 }
 def modProperties = new Properties()
@@ -26,8 +26,11 @@ java.withSourcesJar()
 tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
 
 // Enabling JarJar realizes its task, so suppress the raw classes first.
-jarJar.disableDefaultSources()
-jarJar.enable()
+def gl2 = target.renderer == 'gl2'
+if (!gl2) {
+    jarJar.disableDefaultSources()
+    jarJar.enable()
+}
 minecraft {
     mappings channel: 'official', version: target.minecraft
 }
@@ -51,14 +54,18 @@ def embeddedUtilities = configurations.create('embeddedUtilities') {
 }
 dependencies {
     minecraft "net.minecraftforge:forge:${target.minecraft}-${target.dependencies.forge}"
-    implementation(jarJar("io.github.llamalad7:mixinextras-forge:${mixinExtrasVersion}")) {
-        jarJar.ranged(it, "[${mixinExtrasVersion},)")
-        transitive = false
+    if (!gl2) {
+        implementation(jarJar("io.github.llamalad7:mixinextras-forge:${mixinExtrasVersion}")) {
+            jarJar.ranged(it, "[${mixinExtrasVersion},)")
+            transitive = false
+        }
     }
     add(embeddedUtilities.name, "com.qb20nh:cbbg-utilities:${utilitiesVersion}")
     implementation files(embeddedUtilities)
-    compileOnly "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
-    annotationProcessor "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
+    if (!gl2) {
+        compileOnly "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
+        annotationProcessor "io.github.llamalad7:mixinextras-common:${mixinExtrasVersion}"
+    }
     // The processor classifier bundles Guava classes that shadow Error Prone's Guava.
     annotationProcessor 'org.spongepowered:mixin:0.8.5'
     annotationProcessor 'com.google.code.gson:gson:2.15.0'
@@ -66,43 +73,55 @@ dependencies {
     annotationProcessor 'org.ow2.asm:asm-util:9.9.1'
 }
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
+if (gl2) sharedProjects.add(project(':core:legacy'))
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 def legacyForge = target.minecraft == '1.18.2'
 sourceSets.main {
     java.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
-    java.srcDir(new File(repositoryRoot, "adapters/forge/classic/src/${legacyForge ? 'legacy' : 'modern'}/java"))
-    java.srcDir(new File(repositoryRoot, "renderers/classic-gl/src/${target.projectionApi}/java"))
+    if (gl2) {
+        java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/lwjgl3/java'))
+    } else {
+        java.srcDir(new File(repositoryRoot, "adapters/forge/classic/src/${legacyForge ? 'legacy' : 'modern'}/java"))
+        java.srcDir(new File(repositoryRoot, "renderers/classic-gl/src/${target.projectionApi}/java"))
+    }
     resources.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
 }
-def sharedClient = objects.sourceDirectorySet('sharedClient', 'Loader-independent client code')
-sharedClient.srcDir(new File(repositoryRoot, 'adapters/fabric/shared/src/main/java'))
-sharedClient.include 'com/qb20nh/cbbg/Cbbg.java',
-        'com/qb20nh/cbbg/command/CbbgClientCommands.java',
-        'com/qb20nh/cbbg/compat/iris/IrisCompat.java',
-        'com/qb20nh/cbbg/compat/renderscale/RenderScaleCompat.java',
-        'com/qb20nh/cbbg/config/gui/CbbgConfigWidgets.java',
-        'com/qb20nh/cbbg/platform/Text.java',
-        'com/qb20nh/cbbg/render/stbn/STBNCache.java',
-        'com/qb20nh/cbbg/render/stbn/STBNGenerator.java',
-        'com/qb20nh/cbbg/render/stbn/STBNLoader.java'
-if (legacyForge) sharedClient.exclude 'com/qb20nh/cbbg/platform/Text.java'
-sourceSets.main.java.source(sharedClient)
-def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
-notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
-notifications.include 'com/qb20nh/cbbg/render/GenerationNotifications.java'
-sourceSets.main.java.source(notifications)
+if (!gl2) {
+    def sharedClient = objects.sourceDirectorySet('sharedClient', 'Loader-independent client code')
+    sharedClient.srcDir(new File(repositoryRoot, 'adapters/fabric/shared/src/main/java'))
+    sharedClient.include 'com/qb20nh/cbbg/Cbbg.java',
+            'com/qb20nh/cbbg/command/CbbgClientCommands.java',
+            'com/qb20nh/cbbg/compat/iris/IrisCompat.java',
+            'com/qb20nh/cbbg/compat/renderscale/RenderScaleCompat.java',
+            'com/qb20nh/cbbg/config/gui/CbbgConfigWidgets.java',
+            'com/qb20nh/cbbg/platform/Text.java',
+            'com/qb20nh/cbbg/render/stbn/STBNCache.java',
+            'com/qb20nh/cbbg/render/stbn/STBNGenerator.java',
+            'com/qb20nh/cbbg/render/stbn/STBNLoader.java'
+    if (legacyForge) sharedClient.exclude 'com/qb20nh/cbbg/platform/Text.java'
+    sourceSets.main.java.source(sharedClient)
+    def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
+    notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
+    notifications.include 'com/qb20nh/cbbg/render/GenerationNotifications.java'
+    sourceSets.main.java.source(notifications)
+}
 
 mixin {
     add sourceSets.main, 'cbbg.refmap.json'
     config 'cbbg.mixins.json'
 }
 
-def packFormat = ['1.18.2': 8, '1.19.2': 9, '1.20.1': 15][target.minecraft]
+def packFormat = ['1.16.5': 6, '1.18.2': 8, '1.19.2': 9, '1.20.1': 15][target.minecraft]
 tasks.named('processResources') {
     def values = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
     inputs.properties values
     inputs.property 'packFormat', packFormat
+    if (gl2) {
+        from(new File(repositoryRoot, 'adapters/forge/classic/src/main/resources')) {
+            include 'META-INF/mods.toml', 'pack.mcmeta'
+        }
+    }
     filesMatching('pack.mcmeta') { expand(pack_format: packFormat) }
     filesMatching('META-INF/mods.toml') {
         expand values
@@ -145,6 +164,14 @@ tasks.named('sourcesJar') {
     dependsOn tasks.named('sourceInventory')
     from(new File(utilitiesRoot, 'src/main/java'))
     from(new File(utilitiesRoot, 'src/main/resources'))
+}
+
+if (gl2) {
+    tasks.named('jar') {
+        manifest { attributes 'MixinConfigs': 'cbbg.mixins.json' }
+        finalizedBy 'reobfJar'
+    }
+    return
 }
 
 releaseOptimization {

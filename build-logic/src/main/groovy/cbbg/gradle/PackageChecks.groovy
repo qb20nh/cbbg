@@ -320,7 +320,7 @@ class PackageChecks {
         if (target.buildProfile == 'forge-modern') {
             return [version: version, forge_version: forge, minecraft_version: target.minecraft]
         }
-        if (target.minecraft in ['1.18.2', '1.19.2']) {
+        if (target.minecraft in ['1.16.5', '1.18.2', '1.19.2']) {
             return [version: version, loader_major: forge.tokenize('.').first(),
                     forge_range: '[' + forge + ',)', minecraft_range: '[' + target.minecraft + ']']
         }
