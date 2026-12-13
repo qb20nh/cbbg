@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.util.EnumMap;
 import java.util.function.IntConsumer;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.ARBFramebufferObject;
 import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL11;
@@ -14,7 +15,7 @@ import org.lwjgl.opengl.GL30;
 public final class Gl2Framebuffers {
   private static final Logger LOGGER = Logger.getLogger("cbbg");
   private static final EnumMap<PixelFormat, Boolean> SUPPORTED = new EnumMap<>(PixelFormat.class);
-  private static Object context;
+  private static @Nullable Object context;
 
   private Gl2Framebuffers() {}
 

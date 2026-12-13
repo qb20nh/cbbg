@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.imageio.ImageIO;
+import org.jspecify.annotations.Nullable;
 
 /** CPU-only legacy PNG preparation; safe to call from the generation worker. */
 public final class Gl2NoiseImages {
@@ -53,7 +54,8 @@ public final class Gl2NoiseImages {
   }
 
   /** Returns the decoded frames, or null on a miss so callers can schedule regeneration. */
-  public static BufferedImage[] loadCache(Path directory, int size, int depth, long seed) {
+  public static BufferedImage @Nullable [] loadCache(
+      Path directory, int size, int depth, long seed) {
     NoiseCache cache =
         new NoiseCache(
             directory, (message, failure) -> LOGGER.log(Level.WARNING, message, failure));

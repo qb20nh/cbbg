@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
@@ -15,9 +16,9 @@ public final class Gl2Dither {
   private final IntConsumer activeTexture;
   private final IntConsumer bindTexture;
   private final Consumer<Boolean> generation;
-  private Gl2NoisePreparation preparation;
+  private @Nullable Gl2NoisePreparation preparation;
   private boolean active;
-  private Gl2DitherProgram program;
+  private @Nullable Gl2DitherProgram program;
   private boolean programFailed;
   private int nextFrame;
   private long presentations;
@@ -58,6 +59,7 @@ public final class Gl2Dither {
   }
 
   private void finishPreparation(boolean upload) {
+    if (preparation == null) return;
     boolean completed = preparation.tick(upload);
     if (notificationPending && (completed || preparation.hasFailed())) {
       notificationPending = false;
@@ -117,7 +119,7 @@ public final class Gl2Dither {
         return;
       }
     }
-    Gl2NoiseTextures noise = textures();
+    Gl2NoiseTextures noise = java.util.Objects.requireNonNull(textures());
     int frame = nextFrame % noise.depth();
     int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
     int previousUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
@@ -160,7 +162,7 @@ public final class Gl2Dither {
   }
 
   /** Exposes the current batch to the adapter, or {@code null} before upload. */
-  public Gl2NoiseTextures textures() {
+  public @Nullable Gl2NoiseTextures textures() {
     return preparation == null ? null : preparation.textures();
   }
 

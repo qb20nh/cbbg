@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.render;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
@@ -19,7 +20,8 @@ public final class Gl2NoiseTextures implements AutoCloseable {
   }
 
   /** Uploads verified cache frames on the current GL context. A cache miss returns {@code null}. */
-  public static Gl2NoiseTextures loadCache(Path directory, int size, int depth, long seed) {
+  public static @Nullable Gl2NoiseTextures loadCache(
+      Path directory, int size, int depth, long seed) {
     BufferedImage[] frames = Gl2NoiseImages.loadCache(directory, size, depth, seed);
     return frames == null ? null : upload(frames, size);
   }
