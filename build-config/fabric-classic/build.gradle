@@ -8,7 +8,7 @@ def repositoryRoot = file('../..')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-fabric')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.18.2-fabric', '1.20.1-fabric'])) {
+if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.18.2-fabric', '1.19.2-fabric', '1.20.1-fabric'])) {
     throw new GradleException("Unsupported classic Fabric target: ${targetId}")
 }
 def legacyFabric = target.minecraft == '1.18.2'
@@ -194,9 +194,10 @@ if (gl2) {
 }
 
 sourceSets.create('packagedSmoke') {
+    java.srcDir("src/${target.minecraft}/java")
     java.srcDir(legacyFabric ? 'src/legacySmoke/java' : 'src/modernSmoke/java')
+    if (!target.dependencies.vulkanMod) java.exclude '**/ClassicFormatWarningObservation.java'
     if (legacyFabric) {
-        java.exclude '**/ClassicFormatWarningObservation.java'
         java.srcDir(new File(repositoryRoot, 'adapters/minecraft/1.19.2/src/packagedSmoke/java'))
     } else {
         java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
@@ -216,16 +217,18 @@ tasks.named('compilePackagedSmokeJava', JavaCompile) {
 }
 tasks.named('processPackagedSmokeResources') {
     dependsOn tasks.named('optimizeReleaseJar')
-    if (legacyFabric) {
+    if (!target.dependencies.vulkanMod) {
         doLast {
             def mixins = new File(destinationDir, 'cbbg.classic-smoke.mixins.json')
             def config = new groovy.json.JsonSlurper().parse(mixins)
             config.client.removeAll(['ClassicFormatWarningObservation', 'ClassicVulkanObservation'])
+            if (target.minecraft == '1.19.2') config.client.add('ClassicHudBatchingMixin')
             mixins.setText(groovy.json.JsonOutput.toJson(config), 'UTF-8')
             def metadata = new File(destinationDir, 'fabric.mod.json')
             def driver = new groovy.json.JsonSlurper().parse(metadata)
             driver.custom['cbbg:scenarios'].retainAll {
-                it == 'world' || it == 'locales' || it.startsWith('opengl-') || it.startsWith('cache-')
+                it == 'world' || it == 'locales' || it.startsWith('opengl-') || it.startsWith('cache-') ||
+                        (target.dependencies.iris && it in ['iris', 'stack'])
             }
             metadata.setText(groovy.json.JsonOutput.toJson(driver), 'UTF-8')
         }

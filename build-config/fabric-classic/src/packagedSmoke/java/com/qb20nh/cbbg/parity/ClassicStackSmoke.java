@@ -16,7 +16,10 @@ final class ClassicStackSmoke {
   private boolean sentCommand;
 
   ClassicStackSmoke(Minecraft client) throws Exception {
-    checkSignAtlas(client);
+    if (!FabricSmokePlatform.CHECK_HUD_BATCHING) checkSignAtlas(client);
+    System.out.println(
+        "CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS "
+            + (FabricSmokePlatform.CHECK_HUD_BATCHING ? "hud" : "atlas"));
     settings =
         (Screen)
             Class.forName("com.terraformersmc.modmenu.ModMenu")
@@ -65,7 +68,6 @@ final class ClassicStackSmoke {
       ClassicPackagedSmoke.command(client, "cbbg mode set enabled");
       client.getMainRenderTarget().bindWrite(true);
     }
-    System.out.println("CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS");
   }
 
   private static void verifyChatPersistence(Minecraft client) throws Exception {

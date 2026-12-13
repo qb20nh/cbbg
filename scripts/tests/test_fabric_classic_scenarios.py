@@ -240,15 +240,22 @@ class ClassicScenarioTests(unittest.TestCase):
         final = self.evidence / 'final-cbbg.json'
         before_iris = self.evidence / 'stack-before-iris.json'
         before_iris.write_text(json.dumps(dict(config, strength=2.0), indent=2))
-        for profile in (iris_profile.replace('+iris', ''), iris_profile):
-            iris = profile == iris_profile
+        no_scale = iris_profile.removesuffix('+renderscale')
+        gpu_log = log.partition('CBBG_CLASSIC_RENDERSCALE_CASE')[0]
+        for profile in (iris_profile.replace('+iris', ''), iris_profile, no_scale):
+            iris = 'iris' in profile.split('+')
             with self.subTest(stack=profile):
                 validate_classic_choice(self.metadata, 'stack', profile, 'opengl')
                 flags = classic_jvm_arguments('candidate.jar', 'stack', 'opengl', profile)
                 self.assertIn('-Dcbbg.test.stack=true', flags)
                 self.assertEqual('-Dcbbg.test.irisCycle=true' in flags, iris)
                 final.write_text(before_iris.read_text() if iris else json.dumps(dict(config, mode='DISABLED')))
-                result_log = stages + log + (logs if iris else '')
+                self.assertEqual('-Dcbbg.test.renderScale=true' in flags, profile != no_scale)
+                result_log = stages + (log if profile != no_scale else gpu_log) + (logs if iris else '')
+                if iris:
+                    wrong_log = stages + (log if profile == no_scale else gpu_log) + logs
+                    with self.assertRaisesRegex(ValueError, 'compatibility checks'):
+                        classic_result('stack', profile, 'opengl', wrong_log, self.evidence, 0)
                 classic_result('stack', profile, 'opengl', result_log, self.evidence, 0)
                 with self.assertRaisesRegex(ValueError, 'compatibility checks'):
                     classic_result('stack', profile, 'opengl', result_log.replace('STACK_CHAT_PASS', ''),
