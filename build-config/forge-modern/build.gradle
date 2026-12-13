@@ -42,6 +42,9 @@ def excludedJava = [
         'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
         'render/HudPlatform'
 ].collect { "com/qb20nh/cbbg/${it}.java".toString() }
+if (textureFormat) {
+    excludedJava << 'com/qb20nh/cbbg/mixin/GlConstMixin.java'
+}
 layoutSources.main.java.each { it.excludes += excludedJava }
 layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
 layoutSources.main.java += [
