@@ -41,7 +41,7 @@ apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 repositories { mavenCentral() }
 configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
-def jspecify = "org.jspecify:jspecify:${target.minecraft == '1.21.11' ? '1.0.0' : '1.0.1'}"
+def jspecify = "org.jspecify:jspecify:${target.minecraft in ['1.21.11', '26.1.2'] ? '1.0.0' : '1.0.1'}"
 dependencies {
     compileOnly jspecify
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
