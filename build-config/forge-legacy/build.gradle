@@ -1,0 +1,217 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'java'
+    id 'cbbg.packaging'
+    id 'com.gtnewhorizons.retrofuturagradle' version '2.0.4'
+}
+
+def repositoryRoot = file('../..')
+apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
+def catalog = new JsonSlurper().parse(new File(repositoryRoot, 'targets.json'))
+def targetId = providers.gradleProperty('target').getOrElse('1.12.2-forge')
+def target = catalog.targets.find { it.id == targetId }
+if (target == null || target.minecraft != '1.12.2' || target.buildProfile != 'forge-legacy') {
+    throw new GradleException("Unsupported legacy Forge target: ${targetId}")
+}
+def modProperties = new Properties()
+new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
+version = "${providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version)}+mc${target.minecraft}-${target.loader}"
+group = modProperties.maven_group
+base.archivesName = modProperties.archives_base_name
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
+    withSourcesJar()
+}
+minecraft {
+    mcVersion.set(target.minecraft)
+    mcpMappingChannel.set('stable')
+    mcpMappingVersion.set(target.dependencies.mcp)
+    injectedTags.put('VERSION', project.version.toString())
+    if (target.dependencies.mixinBooter) injectedTags.put('MIXIN_BOOTER', target.dependencies.mixinBooter)
+}
+tasks.named('injectTags') { outputClassName.set('com.qb20nh.cbbg.BuildInfo') }
+// RFG fixes the patched Forge SDK by Minecraft version; fail if catalog and SDK drift.
+if (minecraft.forgeVersion.get() != target.dependencies.forgeSdk) {
+    throw new GradleException("RFG Forge SDK does not match ${targetId}")
+}
+def utilitiesRoot = new File(repositoryRoot, 'libraries/utilities')
+def utilitiesProperties = new Properties()
+new File(utilitiesRoot, 'gradle.properties').withInputStream { utilitiesProperties.load(it) }
+def utilities = "com.qb20nh:cbbg-utilities:${utilitiesProperties.library_version}"
+def embeddedUtilities = configurations.create('embeddedUtilities') {
+    canBeConsumed = false
+    transitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+    }
+}
+repositories { mavenCentral() }
+dependencies {
+    compileOnly 'org.jspecify:jspecify:1.0.1'
+    implementation files(embeddedUtilities)
+    add(embeddedUtilities.name, utilities)
+}
+ext.sharedProjects = [project(':core'), project(':core:rendering'), project(':core:legacy')]
+apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
+
+def sourceGroups = ['renderers/gl2', 'adapters/forge/legacy/common', "adapters/forge/legacy/${target.minecraft}"]
+sourceSets.main {
+    java.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
+    java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/lwjgl2/java'))
+    resources.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
+}
+tasks.named('processResources') {
+    inputs.property('modVersion', project.version)
+    inputs.property('minecraftVersion', target.minecraft)
+    filesMatching('mcmod.info') {
+        expand(modVersion: project.version, minecraftVersion: target.minecraft)
+    }
+    from(new File(utilitiesRoot, 'src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
+        into 'assets/cbbg/shaders/include'
+    }
+}
+tasks.named('jar') {
+    destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
+    archiveClassifier = 'raw'
+    dependsOn embeddedUtilities
+    from({ embeddedUtilities.collect { zipTree(it) } }) {
+        exclude 'META-INF/**', 'LICENSE'
+    }
+    from(new File(repositoryRoot, 'LICENSE'))
+}
+ext.additionalInventorySources = [fileTree(new File(utilitiesRoot, 'src/main/java'))]
+apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
+tasks.named('sourcesJar') {
+    dependsOn tasks.named('sourceInventory')
+    from(new File(utilitiesRoot, 'src/main/java'))
+    from(new File(utilitiesRoot, 'src/main/resources'))
+}
+
+ext.legacyLanguageMinecraft = target.minecraft
+ext.legacyLanguageParseEscapes = target.minecraft == '1.12.2'
+apply from: new File(repositoryRoot, 'build-config/legacy-languages.gradle')
+
+if (target.minecraft == '1.12.2') {
+    repositories {
+        maven { url = 'https://maven.cleanroommc.com'; content { includeGroup 'zone.rong' } }
+        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    }
+    configurations { mixinBooterArtifact }
+    def mixinBooter = "zone.rong:mixinbooter:${target.dependencies.mixinBooter}"
+    dependencies {
+        compileOnly(mixinBooter) { transitive = false }
+        runtimeOnly(mixinBooter) { transitive = false }
+        annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
+        annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+        annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+        annotationProcessor 'com.google.guava:guava:21.0'
+        annotationProcessor 'com.google.code.gson:gson:2.8.0'
+        mixinBooterArtifact(mixinBooter) { transitive = false }
+    }
+    def refmap = layout.buildDirectory.file('generated/mixins/cbbg.refmap.json')
+    tasks.named('compileJava') {
+        dependsOn 'generateForgeSrgMappings'
+        outputs.file(refmap)
+        doFirst {
+            def artifact = configurations.mixinBooterArtifact.singleFile
+            def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.bytes).encodeHex().toString()
+            if (hash != target.dependencies.mixinBooterSha256) {
+                throw new GradleException('MixinBooter checksum mismatch')
+            }
+            refmap.get().asFile.parentFile.mkdirs()
+            options.compilerArgs += [
+                    '-AreobfSrgFile=' + tasks.named('generateForgeSrgMappings').get().mcpToSrg.get().asFile.absolutePath,
+                    '-AoutRefMapFile=' + refmap.get().asFile.absolutePath]
+        }
+    }
+    def verifyRefmap = tasks.register('verifyRefmap') {
+        dependsOn 'compileJava'
+        inputs.file(refmap)
+        doLast {
+            def mappings = new JsonSlurper().parse(refmap.get().asFile).data.searge
+            [MinecraftMixin: ['init', 'runGameLoop', 'refreshResources', 'shutdownMinecraftApplet',
+                             'Lnet/minecraft/client/shader/Framebuffer;framebufferRender(II)V'],
+             FramebufferMixin: ['createFramebuffer',
+                 'Lnet/minecraft/client/renderer/GlStateManager;glTexImage2D(IIIIIIIILjava/nio/IntBuffer;)V'],
+             ShaderGroupMixin: ['addFramebuffer'],
+             ScreenshotMixin: ['createScreenshot',
+                 'Lnet/minecraft/client/renderer/GlStateManager;glGetTexImage(IIIILjava/nio/IntBuffer;)V']].each { mixin, methods ->
+                methods.each { method ->
+                    def mapped = mappings["com/qb20nh/cbbg/mixin/${mixin}"]?.get(method)
+                    if (mapped == null || !mapped.contains(';func_')) {
+                        throw new GradleException("Missing production mapping for ${mixin}.${method}")
+                    }
+                }
+            }
+        }
+    }
+    tasks.named('check') { dependsOn verifyRefmap }
+    tasks.withType(Jar).configureEach {
+        if (name == 'jar') {
+            dependsOn verifyRefmap
+            manifest.attributes(FMLCorePlugin: 'com.qb20nh.cbbg.loading.CbbgLoadingPlugin',
+                    FMLCorePluginContainsFMLMod: 'true', MixinConfigs: 'cbbg.forge.mixins.json')
+            from(files(refmap).builtBy('compileJava'))
+        }
+    }
+}
+
+releaseOptimization {
+    targetJdk(javaToolchains, target.java as int)
+    inputJar.set(tasks.named('jar', Jar).flatMap { it.archiveFile })
+    optimizedJar.set(layout.buildDirectory.file("intermediates/proguard/${base.archivesName.get()}-${project.version}-named.jar"))
+    mappingFile.set(layout.buildDirectory.file("mapping/${base.archivesName.get()}-${project.version}.map"))
+    rulesFile.set(file('proguard-release.pro'))
+    libraryJars.from(providers.provider {
+        def embedded = (sharedProjects.collect { it.layout.buildDirectory.get().asFile } +
+                [new File(utilitiesRoot, 'build')]).collect { it.canonicalPath + File.separator }
+        sourceSets.main.compileClasspath.files.findAll { file ->
+            !embedded.any { file.canonicalPath.startsWith(it) }
+        }
+    })
+}
+tasks.named('minifyReleaseJar') {
+    dependsOn tasks.named('jar')
+    inputs.file(new File(repositoryRoot, 'build-config/proguard-release.pro'))
+    inputs.file(new File(repositoryRoot, 'build-config/legacy-fabric/proguard-release.pro'))
+    dontskipnonpubliclibraryclassmembers()
+}
+def namedJar = tasks.register('optimizedJar', Jar) {
+    dependsOn 'minifyReleaseJar'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/optimized')
+    archiveClassifier = 'optimized'
+    manifest.from(tasks.named('jar', Jar).get().manifest)
+    from({ zipTree(releaseOptimization.optimizedJar.get().asFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+}
+def releaseJar = tasks.named('reobfOptimizedJar') {
+    archiveClassifier = ''
+    destinationDirectory = layout.buildDirectory.dir('libs')
+}
+releaseOptimization.outputJar.set(releaseJar.flatMap { it.archiveFile })
+tasks.named('optimizeReleaseJar') { dependsOn releaseJar }
+tasks.named('reobfJar') { enabled = false }
+tasks.named('assemble') { dependsOn releaseJar }
+
+tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
+    dependsOn 'releaseSourcesJar', 'sourceInventory'
+    def inventory = layout.buildDirectory.file('source-inventory.json')
+    inputs.file(inventory)
+    artifact.set(releaseOptimization.outputJar)
+    mapping.set(releaseOptimization.mappingFile)
+    sbom.set(releaseSbomFile)
+    sources.set(layout.buildDirectory.file("libs/${base.archivesName.get()}-${project.version}-sources.jar"))
+    coreSources.set(new File(repositoryRoot, 'core/src/main/java'))
+    sharedSources.from(new File(utilitiesRoot, 'src/main/java'))
+    javaVersion.set(target.java as int)
+    doLast {
+        cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile,
+                cbbg.gradle.CandidateFiles.read(inventory.get().asFile) as Map, repositoryRoot)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('checkPackages') }
+tasks.register('ciCheck') { dependsOn tasks.named('check') }

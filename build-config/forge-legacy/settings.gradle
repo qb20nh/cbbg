@@ -1,0 +1,28 @@
+pluginManagement {
+    includeBuild('../../build-logic')
+    repositories {
+        maven {
+            url = 'https://nexus.gtnewhorizons.com/repository/public/'
+            content { includeGroupByRegex('com\\.gtnewhorizons.*') }
+        }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'cbbg-forge-legacy'
+def targetId = providers.gradleProperty('target').getOrElse('1.12.2-forge')
+def catalog = new groovy.json.JsonSlurper().parse(file('../../targets.json'))
+if (!catalog.targets.any { it.id == targetId && it.buildProfile == 'forge-legacy' }) {
+    throw new GradleException("Unsupported legacy Forge target: ${targetId}")
+}
+def targetOutput = new File(settingsDir, "../../build/targets/${targetId}")
+// RFG resolves several output paths while applying its plugin, before build.gradle runs.
+gradle.beforeProject { project ->
+    if (project.path == ':') project.layout.buildDirectory = targetOutput
+}
+includeBuild('../../libraries/utilities') { name = 'cbbg-utilities' }
+include 'core', 'core:rendering', 'core:legacy'
+project(':core').projectDir = file('../../core')
+project(':core:rendering').projectDir = file('../../core/rendering')
+project(':core:legacy').projectDir = file('../../core/legacy')
