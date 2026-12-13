@@ -11,7 +11,7 @@ apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
 def catalog = new JsonSlurper().parse(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('1.12.2-forge')
 def target = catalog.targets.find { it.id == targetId }
-if (target == null || target.minecraft != '1.12.2' || target.buildProfile != 'forge-legacy') {
+if (target == null || !(target.minecraft in ['1.12.2', '1.7.10']) || target.buildProfile != 'forge-legacy') {
     throw new GradleException("Unsupported legacy Forge target: ${targetId}")
 }
 def modProperties = new Properties()
@@ -29,6 +29,7 @@ minecraft {
     mcpMappingChannel.set('stable')
     mcpMappingVersion.set(target.dependencies.mcp)
     injectedTags.put('VERSION', project.version.toString())
+    if (target.dependencies.unimixins) injectedTags.put('UNIMIXINS', target.dependencies.unimixins)
     if (target.dependencies.mixinBooter) injectedTags.put('MIXIN_BOOTER', target.dependencies.mixinBooter)
 }
 tasks.named('injectTags') { outputClassName.set('com.qb20nh.cbbg.BuildInfo') }
@@ -94,69 +95,83 @@ ext.legacyLanguageMinecraft = target.minecraft
 ext.legacyLanguageParseEscapes = target.minecraft == '1.12.2'
 apply from: new File(repositoryRoot, 'build-config/legacy-languages.gradle')
 
-if (target.minecraft == '1.12.2') {
-    repositories {
-        maven { url = 'https://maven.cleanroommc.com'; content { includeGroup 'zone.rong' } }
-        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+repositories {
+    ivy {
+        url = 'https://github.com/LegacyModdingMC/UniMixins/releases/download/'
+        patternLayout { artifact '[revision]/+unimixins-all-1.7.10-[revision](-[classifier]).[ext]' }
+        metadataSources { artifact() }
+        content { includeModule('legacymoddingmc', 'unimixins') }
     }
-    configurations { mixinBooterArtifact }
-    def mixinBooter = "zone.rong:mixinbooter:${target.dependencies.mixinBooter}"
-    dependencies {
-        compileOnly(mixinBooter) { transitive = false }
-        runtimeOnly(mixinBooter) { transitive = false }
-        annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
-        annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
-        annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
-        annotationProcessor 'com.google.guava:guava:21.0'
-        annotationProcessor 'com.google.code.gson:gson:2.8.0'
-        mixinBooterArtifact(mixinBooter) { transitive = false }
-    }
-    def refmap = layout.buildDirectory.file('generated/mixins/cbbg.refmap.json')
-    tasks.named('compileJava') {
-        dependsOn 'generateForgeSrgMappings'
-        outputs.file(refmap)
-        doFirst {
-            def artifact = configurations.mixinBooterArtifact.singleFile
-            def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.bytes).encodeHex().toString()
-            if (hash != target.dependencies.mixinBooterSha256) {
-                throw new GradleException('MixinBooter checksum mismatch')
-            }
-            refmap.get().asFile.parentFile.mkdirs()
-            options.compilerArgs += [
-                    '-AreobfSrgFile=' + tasks.named('generateForgeSrgMappings').get().mcpToSrg.get().asFile.absolutePath,
-                    '-AoutRefMapFile=' + refmap.get().asFile.absolutePath]
+    maven { url = 'https://maven.cleanroommc.com'; content { includeGroup 'zone.rong' } }
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+}
+configurations { mixinProviderArtifact }
+def earlyLoader = target.minecraft == '1.7.10'
+def mixinProvider = earlyLoader ? "legacymoddingmc:unimixins:${target.dependencies.unimixins}:dev" :
+        "zone.rong:mixinbooter:${target.dependencies.mixinBooter}"
+dependencies {
+    compileOnly(mixinProvider) { transitive = false }
+    runtimeOnly(mixinProvider) { transitive = false }
+    annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
+    annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
+    annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+    annotationProcessor 'com.google.guava:guava:21.0'
+    annotationProcessor 'com.google.code.gson:gson:2.8.0'
+    mixinProviderArtifact(mixinProvider) { transitive = false }
+}
+def refmap = layout.buildDirectory.file('generated/mixins/cbbg.refmap.json')
+tasks.named('compileJava') {
+    dependsOn 'generateForgeSrgMappings'
+    outputs.file(refmap)
+    doFirst {
+        def artifact = configurations.mixinProviderArtifact.singleFile
+        def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.bytes).encodeHex().toString()
+        if (hash != (earlyLoader ? target.dependencies.unimixinsDevSha256 : target.dependencies.mixinBooterSha256)) {
+            throw new GradleException('Mixin provider checksum mismatch')
         }
+        refmap.get().asFile.parentFile.mkdirs()
+        options.compilerArgs += [
+                '-AreobfSrgFile=' + tasks.named('generateForgeSrgMappings').get().mcpToSrg.get().asFile.absolutePath,
+                '-AoutRefMapFile=' + refmap.get().asFile.absolutePath]
     }
-    def verifyRefmap = tasks.register('verifyRefmap') {
-        dependsOn 'compileJava'
-        inputs.file(refmap)
-        doLast {
-            def mappings = new JsonSlurper().parse(refmap.get().asFile).data.searge
-            [MinecraftMixin: ['init', 'runGameLoop', 'refreshResources', 'shutdownMinecraftApplet',
-                             'Lnet/minecraft/client/shader/Framebuffer;framebufferRender(II)V'],
-             FramebufferMixin: ['createFramebuffer',
-                 'Lnet/minecraft/client/renderer/GlStateManager;glTexImage2D(IIIIIIIILjava/nio/IntBuffer;)V'],
-             ShaderGroupMixin: ['addFramebuffer'],
-             ScreenshotMixin: ['createScreenshot',
-                 'Lnet/minecraft/client/renderer/GlStateManager;glGetTexImage(IIIILjava/nio/IntBuffer;)V']].each { mixin, methods ->
-                methods.each { method ->
-                    def mapped = mappings["com/qb20nh/cbbg/mixin/${mixin}"]?.get(method)
-                    if (mapped == null || !mapped.contains(';func_')) {
-                        throw new GradleException("Missing production mapping for ${mixin}.${method}")
-                    }
+}
+def verifyRefmap = tasks.register('verifyRefmap') {
+    dependsOn 'compileJava'
+    inputs.file(refmap)
+    doLast {
+        def mappings = new JsonSlurper().parse(refmap.get().asFile).data.searge
+        def expected = [
+                MinecraftMixin: [earlyLoader ? 'startGame' : 'init', 'runGameLoop', 'refreshResources',
+                        'shutdownMinecraftApplet', 'Lnet/minecraft/client/shader/Framebuffer;framebufferRender(II)V'],
+                FramebufferMixin: ['createFramebuffer'],
+                ShaderGroupMixin: ['addFramebuffer']
+        ]
+        if (earlyLoader) {
+            expected.MinecraftMixin.add('Lnet/minecraft/client/renderer/EntityRenderer;updateCameraAndRender(F)V')
+            expected.LocaleMixin = ['loadLocaleDataFiles']
+            expected.ScreenshotMixin = ['saveScreenshot(Ljava/io/File;Ljava/lang/String;IILnet/minecraft/client/shader/Framebuffer;)Lnet/minecraft/util/IChatComponent;']
+        } else {
+            expected.FramebufferMixin.add('Lnet/minecraft/client/renderer/GlStateManager;glTexImage2D(IIIIIIIILjava/nio/IntBuffer;)V')
+            expected.ScreenshotMixin = ['createScreenshot',
+                    'Lnet/minecraft/client/renderer/GlStateManager;glGetTexImage(IIIILjava/nio/IntBuffer;)V']
+        }
+        expected.each { mixin, methods ->
+            methods.each { method ->
+                def mapped = mappings["com/qb20nh/cbbg/mixin/${mixin}"]?.get(method)
+                if (mapped == null || !mapped.contains(';func_')) {
+                    throw new GradleException("Missing production mapping for ${mixin}.${method}")
                 }
             }
         }
     }
-    tasks.named('check') { dependsOn verifyRefmap }
-    tasks.withType(Jar).configureEach {
-        if (name == 'jar') {
-            dependsOn verifyRefmap
-            manifest.attributes(FMLCorePlugin: 'com.qb20nh.cbbg.loading.CbbgLoadingPlugin',
-                    FMLCorePluginContainsFMLMod: 'true', MixinConfigs: 'cbbg.forge.mixins.json')
-            from(files(refmap).builtBy('compileJava'))
-        }
-    }
+}
+tasks.named('check') { dependsOn verifyRefmap }
+tasks.named('jar', Jar) {
+    dependsOn verifyRefmap
+    manifest.attributes(FMLCorePlugin: 'com.qb20nh.cbbg.loading.CbbgLoadingPlugin',
+            FMLCorePluginContainsFMLMod: 'true')
+    if (!earlyLoader) manifest.attributes(MixinConfigs: 'cbbg.forge.mixins.json')
+    from(files(refmap).builtBy('compileJava'))
 }
 
 releaseOptimization {
@@ -213,7 +228,7 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     javaVersion.set(target.java as int)
     doLast {
         cbbg.gradle.PackageChecks.verifyForgeMetadata(artifact.get().asFile, processedResources.get(),
-                javaVersion.get(), null, null, false, mixinConfig)
+                javaVersion.get(), null, null, false, mixinConfig, earlyLoader)
         cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile,
                 cbbg.gradle.CandidateFiles.read(inventory.get().asFile) as Map, repositoryRoot)
     }
