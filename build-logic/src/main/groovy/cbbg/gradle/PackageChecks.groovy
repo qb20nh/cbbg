@@ -308,6 +308,7 @@ class PackageChecks {
 
     static String forgeMixinConfig(Map target) {
         if (target.renderer == 'blaze-texture-format') {
+            if (target.minecraft == '1.21.11') return 'cbbg.blaze-texture-format.mixins.json'
             return 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
         }
         target.renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'

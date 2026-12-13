@@ -17,7 +17,8 @@ from forge_runtime_lock import verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
-TARGETS = ('1.21.11-neoforge', '26.1.2-forge', '26.1.2-neoforge', '26.2-forge', '26.2-neoforge')
+TARGETS = ('1.21.11-forge', '1.21.11-neoforge', '26.1.2-forge', '26.1.2-neoforge',
+           '26.2-forge', '26.2-neoforge')
 BACKENDS = ('opengl', 'vulkan')
 STAGES = ('SETTINGS_OK', 'BACKEND', 'WORLD_OK', 'DISABLED_OK', 'REENABLED_OK')
 DRIVER_CLASS = 'com/qb20nh/cbbg/parity/NativeWindowSmoke.class'
@@ -28,6 +29,8 @@ CONFIG = {'mode': 'ENABLED', 'pixelFormat': 'RGBA16F', 'stbnSize': 16, 'stbnDept
 
 
 def observe(log, backend):
+    if re.search(r"Couldn't load mod:cbbg(?:_smoke)? pack metadata:", log):
+        raise ValueError('Invalid CBBG pack metadata')
     markers = re.findall(r'\bCBBG_SMOKE_([A-Z_]+)([^\r\n]*)', log)
     if tuple(name for name, _ in markers) != STAGES:
         raise ValueError('Missing, repeated or out-of-order CBBG smoke stages')

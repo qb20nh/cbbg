@@ -10,10 +10,11 @@ plugins {
 def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def target = catalog.select(providers.gradleProperty('target').getOrElse('26.3-forge')).first()
-if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['26.1.2', '26.2', '26.3'])) {
+if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['1.21.11', '26.1.2', '26.2', '26.3'])) {
     throw new GradleException("Target ${target.id} is not configured for this Forge profile")
 }
 
+boolean forge61 = target.minecraft == '1.21.11'
 boolean renderPearl = target.renderer == 'renderpearl'
 boolean textureFormat = target.renderer == 'blaze-texture-format'
 String mixinConfig = cbbg.gradle.PackageChecks.forgeMixinConfig(target)
@@ -42,7 +43,7 @@ def excludedJava = [
         'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
         'render/HudPlatform'
 ].collect { "com/qb20nh/cbbg/${it}.java".toString() }
-if (textureFormat || target.minecraft == '26.2') {
+if (target.minecraft in ['26.1.2', '26.2']) {
     excludedJava << 'com/qb20nh/cbbg/mixin/GlConstMixin.java'
 }
 layoutSources.main.java.each { it.excludes += excludedJava }
@@ -55,9 +56,12 @@ if (renderPearl) {
     layoutSources.main.java << [path: 'libraries/fabric/src/renderpearl-single-pass/java']
 } else {
     def forgeClasses = [
-            'com/qb20nh/cbbg/command/CommandPlatform.java',
-            'com/qb20nh/cbbg/platform/LoaderPlatform.java'
+            'com/qb20nh/cbbg/command/CommandPlatform.java'
     ]
+    if (!forge61) {
+        forgeClasses << 'com/qb20nh/cbbg/platform/LoaderPlatform.java'
+        if (textureFormat) forgeClasses << 'com/qb20nh/cbbg/render/ForgeHudText.java'
+    }
     if (textureFormat) {
         forgeClasses += ['com/qb20nh/cbbg/CbbgClient.java', 'com/qb20nh/cbbg/CbbgForge.java']
         layoutSources.main.java << [path: "libraries/fabric/src/${fabricOwner.minecraft}/java".toString()]
@@ -69,7 +73,7 @@ cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'mai
 
 sourceSets {
     packagedSmoke {
-        java.srcDir(new File(repositoryRoot, (textureFormat ? 'adapters/forge/26.2/src' : adapter) + '/packagedSmoke/java'))
+        java.srcDir(new File(repositoryRoot, (textureFormat && !forge61 ? 'adapters/forge/26.2/src' : adapter) + '/packagedSmoke/java'))
         resources.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/resources'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     }
@@ -84,7 +88,7 @@ if (renderPearl) {
     readbackFixture.include 'com/qb20nh/cbbg/gametest/PackagedReadback.java'
     sourceSets.packagedSmoke.java.source(readbackFixture)
 } else {
-    String minecraftSmoke = textureFormat ? fabricOwner.minecraft : target.minecraft
+    String minecraftSmoke = textureFormat ? '26.1' : target.minecraft
     sourceSets.packagedSmoke.java.srcDirs(
             new File(repositoryRoot, 'adapters/minecraft/native-window/src/packagedSmoke/java'),
             new File(repositoryRoot, "adapters/minecraft/${minecraftSmoke}/src/packagedSmoke/java"))
@@ -95,6 +99,9 @@ repositories {
     maven fg.forgeMaven
     maven fg.minecraftLibsMaven
     mavenCentral()
+}
+if (forge61) {
+    minecraft.mappings channel: 'official', version: target.minecraft
 }
 def forgeDependency = minecraft.dependency("net.minecraftforge:forge:${target.minecraft}-${target.dependencies.forge}") {
     accessTransformers.from(new File(repositoryRoot, adapter + '/main/resources/META-INF/accesstransformer.cfg'))
@@ -163,7 +170,7 @@ tasks.named('processResources') {
     def metadata = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
     inputs.properties(metadata)
     filesMatching('META-INF/mods.toml') { expand(metadata) }
-    // Forge's Mixin compatibility enum ends at Java 21. The game and compiler use Java 25.
+    // Forge's Mixin compatibility enum ends at Java 21. The 26.x game and compiler use Java 25.
     filesMatching(mixinConfig.tokenize(',')) { filter { line -> line.replace('JAVA_25', 'JAVA_21') } }
 }
 
