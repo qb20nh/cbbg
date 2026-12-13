@@ -10,7 +10,12 @@ final class NeoForgeSources {
         EXISTING_ADAPTER + '/library'
     }
 
+    static String libraryResources(Map target) {
+        target.renderer == 'gl3' ? 'adapters/neoforge/1.21.1/src/library/resources' : librarySourceRoot() + '/resources'
+    }
+
     static String mixinConfig(Map target) {
+        if (target.renderer == 'gl3') return 'cbbg.gl3.mixins.json'
         if (target.renderer == 'blaze-texture-format') {
             return 'cbbg.blaze-texture-format.mixins.json'
         }
@@ -19,6 +24,7 @@ final class NeoForgeSources {
 
     static List<String> mixinConfigs(Map target) {
         List<String> configs = [mixinConfig(target)]
+        if (target.renderer == 'gl3') configs.add('cbbg_lib.gl3.mixins.json')
         if (target.minecraft == '26.1.2') {
             configs.add('cbbg.world-clear.mixins.json')
         }
@@ -41,6 +47,7 @@ final class NeoForgeSources {
         if (!textureFormat) {
             excluded << PACKAGE + 'render/WindowRenderPass.java'
         }
+        if (target.renderer == 'gl3') excluded << PACKAGE + 'render/Gl3Platform.java'
         if (validationTextures) {
             excluded << PACKAGE + 'render/TextureAccess.java'
         }
@@ -59,6 +66,10 @@ final class NeoForgeSources {
             }
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: sharedLoader]
             result.main.java << [path: "libraries/fabric/src/${owner.minecraft}/java".toString()]
+        } else if (target.renderer == 'gl3') {
+            result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: [PACKAGE + 'command/CommandPlatform.java']]
+            result.main.java << [path: 'adapters/neoforge/1.21.11/src/main/java',
+                                 includes: [PACKAGE + 'render/NeoForgeHudText.java']]
         } else if (nativeGpuFormat) {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: loaderServices]
         } else {

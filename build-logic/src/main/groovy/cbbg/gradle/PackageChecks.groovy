@@ -393,14 +393,26 @@ class PackageChecks {
 
     static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/neoforge.mods.toml'
-        File template = new File(sourceRoot, "${NeoForgeSources.librarySourceRoot()}/resources/${entry}")
+        File template = new File(sourceRoot, "${NeoForgeSources.libraryResources(target)}/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, [libraryVersion: version])
             Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'com.qb20nh.cbbg.lib') {
                 throw new GradleException('Unexpected NeoForge library module name')
             }
-            if (target.renderer == 'blaze-texture-format') {
+            if (target.renderer == 'gl3') {
+                String core = 'assets/minecraft/shaders/core/'
+                String include = 'assets/minecraft/shaders/include/cbbg_dither.glsl'
+                Map shaders = [(include): 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl']
+                ['cbbg_dither.fsh', 'cbbg_demo.fsh', 'cbbg_dither.json', 'cbbg_demo.json'].each { file ->
+                    shaders[core + file] = 'libraries/fabric/src/gl3/resources/' + core + file
+                }
+                shaders.each { name, path ->
+                    if (!Arrays.equals(read(zip, name), new File(sourceRoot, path).bytes)) {
+                        throw new GradleException('Packaged NeoForge shader differs from source: ' + name)
+                    }
+                }
+            } else if (target.renderer == 'blaze-texture-format') {
                 File shaderRoot = new File(sourceRoot, 'libraries/fabric/src/gpu/resources')
                 ['cbbg_dither.fsh', 'cbbg_demo.fsh'].each { shader ->
                     String name = "assets/cbbg/shaders/core/${shader}"

@@ -13,11 +13,12 @@ def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
 def target = catalog.select(targetId).first()
-if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.11', '26.1.2', '26.2', '26.3'])) {
+if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3'])) {
     throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
 }
 boolean hasInstalledSmoke = target.minecraft == '26.3'
-boolean hasNativeWindowSmoke = target.minecraft in ['1.21.11', '26.1.2', '26.2']
+boolean hasNativeWindowSmoke = target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2']
+boolean gl3 = target.renderer == 'gl3'
 boolean textureFormat = target.renderer == 'blaze-texture-format'
 String mixinConfig = NeoForgeSources.mixinConfig(target)
 
@@ -41,7 +42,7 @@ apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 repositories { mavenCentral() }
 configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
-def jspecify = "org.jspecify:jspecify:${target.minecraft in ['1.21.11', '26.1.2', '26.2'] ? '1.0.0' : '1.0.1'}"
+def jspecify = "org.jspecify:jspecify:${target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2'] ? '1.0.0' : '1.0.1'}"
 dependencies {
     compileOnly jspecify
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
@@ -65,7 +66,7 @@ cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'mai
 sourceSets {
     library {
         java.srcDir new File(repositoryRoot, librarySourceRoot + '/java')
-        resources.srcDir new File(repositoryRoot, librarySourceRoot + '/resources')
+        resources.srcDir new File(repositoryRoot, NeoForgeSources.libraryResources(target))
     }
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
@@ -75,7 +76,7 @@ sourceSets {
     }
     packagedSmoke {
         java.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
-        resources.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/resources')
+        resources.srcDir new File(repositoryRoot, (gl3 ? adapter : smokeAdapter) + '/packagedSmoke/resources')
     }
 }
 dependencies {
@@ -127,6 +128,9 @@ tasks.named('processResources') {
     inputs.properties(metadata)
     cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+    if (gl3) {
+        from(new File(repositoryRoot, 'libraries/fabric/src/gl3/resources')) { include 'cbbg_lib.gl3.mixins.json' }
+    }
     doLast {
         File descriptor = new File(destinationDir, mixinConfig)
         Map config = new JsonSlurper().parse(descriptor)
@@ -139,7 +143,9 @@ tasks.named('processLibraryResources') {
     inputs.properties(metadata)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
     def gpuFormatShaders = new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources')
-    if (textureFormat) {
+    if (gl3) {
+        from(new File(repositoryRoot, 'libraries/fabric/src/gl3/resources')) { include 'assets/**' }
+    } else if (textureFormat) {
         from(new File(repositoryRoot, 'libraries/fabric/src/gpu/resources'))
     } else {
         from(new File(repositoryRoot, 'libraries/fabric/src/vulkan/resources'))
@@ -158,7 +164,12 @@ tasks.named('processLibraryResources') {
         }
     }
     from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
-        into 'assets/cbbg/shaders/include'
+        if (gl3) {
+            into 'assets/minecraft/shaders/include'
+            rename { 'cbbg_dither.glsl' }
+        } else {
+            into 'assets/cbbg/shaders/include'
+        }
     }
 }
 
@@ -342,7 +353,7 @@ neoForge {
             client()
             sourceSet = sourceSets.packagedClient
             gameDirectory = runDirectory
-            if (!textureFormat) {
+            if ('vulkan' in target.backends) {
                 programArguments.addAll('--graphicsBackend', backend)
             }
             taskBefore stageClientJar

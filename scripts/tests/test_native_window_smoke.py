@@ -69,10 +69,12 @@ class NativeWindowSmokeTests(unittest.TestCase):
 
     def test_command_selects_the_right_assets_and_backend_switch(self):
         self.assertIn('1.21.1-forge', TARGETS)
+        self.assertIn('1.21.1-neoforge', TARGETS)
         self.assertIn('1.21.11-forge', TARGETS)
         self.assertIn('1.21.11-neoforge', TARGETS)
         self.assertIn('26.1.2-forge', TARGETS)
         for minecraft, loader, renderer, backend, dependencies, profile in (
+                ('1.21.1', 'neoforge', 'gl3', 'opengl', {'loader': '21.1.268'}, 'neoforge-21.1.268'),
                 ('1.21.1', 'forge', 'gl3', 'opengl', {'forge': '52.1.20'}, '1.21.1-forge-52.1.20'),
                 ('1.21.11', 'forge', 'blaze-texture-format', 'opengl', {'forge': '61.2.1'},
                  '1.21.11-forge-61.2.1'),

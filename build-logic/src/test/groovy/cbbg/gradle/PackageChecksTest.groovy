@@ -264,18 +264,19 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['1.21.11', '26.1.2', '26.2', '26.3'])
+    @ValueSource(strings = ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3'])
     void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
+        boolean gl3 = minecraft == '1.21.1'
         boolean worldClear = minecraft == '26.1.2'
         boolean textureFormat = worldClear || minecraft == '1.21.11'
-        int java = minecraft == '1.21.11' ? 21 : 25
-        Map loaders = ['1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118']
+        int java = gl3 || minecraft == '1.21.11' ? 21 : 25
+        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118']
         String loader = loaders[minecraft]
         Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],
-                      renderer: textureFormat ? 'blaze-texture-format' : null]
+                      renderer: gl3 ? 'gl3' : textureFormat ? 'blaze-texture-format' : null]
         String mixinConfig = NeoForgeSources.mixinConfig(target)
-        String worldClearConfig = 'cbbg.world-clear.mixins.json'
+        String secondConfig = gl3 ? 'cbbg_lib.gl3.mixins.json' : 'cbbg.world-clear.mixins.json'
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
         String main = "adapters/neoforge/${minecraft}/src/main"
@@ -291,17 +292,29 @@ class PackageChecksTest {
         metadataTemplate(main, metadata,
                 'modVersion="${modVersion}"\nminecraft="${minecraft}"\nneoforge="${neoforge}"\nlibrary="${libraryVersion}"\n')
         metadataTemplate(main, transformer, 'public example.Target\n')
-        metadataTemplate('adapters/neoforge/26.3/src/library', metadata, 'version="${libraryVersion}"\n')
+        metadataTemplate(gl3 ? 'adapters/neoforge/1.21.1/src/library' : 'adapters/neoforge/26.3/src/library',
+                metadata, 'version="${libraryVersion}"\n')
         String libraryVersion = "1.0.0-beta.2+mc${minecraft}-neoforge"
         String version = "1.5.1+mc${minecraft}-neoforge"
         File library = new File(root, 'cbbg-lib-' + libraryVersion + '.jar')
         Map libraryEntries = [(metadata): ('version="' + libraryVersion + '"\n').getBytes('UTF-8'),
                               'META-INF/MANIFEST.MF': ('Manifest-Version: 1.0\n' +
                                       'Automatic-Module-Name: com.qb20nh.cbbg.lib\n\n').bytes]
-        String demoShader = 'assets/cbbg/shaders/core/cbbg_demo.fsh'
-        if (textureFormat) {
-            ['assets/cbbg/shaders/core/cbbg_dither.fsh', demoShader].each { String name ->
-                File shader = new File(root, 'libraries/fabric/src/gpu/resources/' + name)
+        String shaderPath = gl3 ? 'assets/minecraft/shaders/core/' : 'assets/cbbg/shaders/core/'
+        String demoShader = shaderPath + 'cbbg_demo.fsh'
+        if (gl3) {
+            File source = new File(root, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')
+            source.parentFile.mkdirs()
+            source.bytes = 'void dither() {}'.bytes
+            libraryEntries['assets/minecraft/shaders/include/cbbg_dither.glsl'] = source.bytes
+        }
+        if (textureFormat || gl3) {
+            String renderer = gl3 ? 'gl3' : 'gpu'
+            List<String> shaders = ['cbbg_dither.fsh', 'cbbg_demo.fsh']
+            if (gl3) shaders += ['cbbg_dither.json', 'cbbg_demo.json']
+            shaders.each { String file ->
+                String name = shaderPath + file
+                File shader = new File(root, 'libraries/fabric/src/' + renderer + '/resources/' + name)
                 shader.parentFile.mkdirs()
                 shader.bytes = '#version 150\n'.bytes
                 libraryEntries[name] = shader.bytes
@@ -315,9 +328,9 @@ class PackageChecksTest {
                 (mixinConfig): json(s.mixin + [compatibilityLevel: 'JAVA_' + java]),
                 'example/Client.class': header(java + 44), 'example/mixin/RenderMixin.class': header(java + 44)
         ] + shared
-        if (worldClear) {
-            entries[worldClearConfig] = json(s.mixin + [client: ['WorldClearMixin']])
-            entries['example/mixin/WorldClearMixin.class'] = header(69)
+        if (worldClear || gl3) {
+            entries[secondConfig] = json(s.mixin + [compatibilityLevel: 'JAVA_' + java, client: ['ExtraMixin']])
+            entries['example/mixin/ExtraMixin.class'] = header(java + 44)
         }
         def verify = { Map binary, String libraryClass, boolean corruptBinding = false, Map extraLibrary = [:] ->
             archive(library, libraryEntries + [(libraryClass): header(java + 44)] + extraLibrary)
@@ -332,14 +345,14 @@ class PackageChecksTest {
                     source_inventory: reference(s.inventoryFile), library: reference(library),
                     library_release: 'lib/v1.0.0-beta.2'], target, version, root)
         }
-        int mixinCount = worldClear ? 2 : 1
+        int mixinCount = worldClear || gl3 ? 2 : 1
         assertEquals([declared_classes: mixinCount, mixin_configs: mixinCount], verify(entries, 'library/Lib.class').metadata)
-        if (worldClear) {
-            fails('Missing or invalid resource: ' + worldClearConfig) {
-                verify(entries.findAll { it.key != worldClearConfig }, 'library/Lib.class')
+        if (worldClear || gl3) {
+            fails('Missing or invalid resource: ' + secondConfig) {
+                verify(entries.findAll { it.key != secondConfig }, 'library/Lib.class')
             }
         }
-        if (textureFormat) {
+        if (textureFormat || gl3) {
             fails('Packaged NeoForge shader differs from source: ' + demoShader) {
                 verify(entries, 'library/Lib.class', false, [(demoShader): '#version 330\n'.bytes])
             }
