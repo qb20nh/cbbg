@@ -41,7 +41,8 @@ public final class NativeWindowSmoke {
 
   private final Class<?> settingsScreen = releaseClass(SETTINGS);
   private final Field shownFrame = shownFrameField();
-  private final String expectedBackend = System.getProperty("cbbg.test.backend", "");
+  private final String expectedBackend =
+      Objects.requireNonNullElse(System.getProperty("cbbg.test.backend"), "");
   private final Function<Screen, Screen> settingsFactory;
   private Stage stage = Stage.TITLE;
   private long renderedFrames;

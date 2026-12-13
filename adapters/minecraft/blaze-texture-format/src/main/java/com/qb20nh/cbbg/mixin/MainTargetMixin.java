@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MainTarget.class)
 public abstract class MainTargetMixin {
-  @Inject(method = "<init>", at = @At("RETURN"))
+  @Inject(method = "createFrameBuffer", at = @At("RETURN"))
   private void cbbg$track(CallbackInfo info) {
     MainTargets.track((MainTarget) (Object) this);
   }

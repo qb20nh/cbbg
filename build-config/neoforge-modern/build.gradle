@@ -41,8 +41,9 @@ apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 repositories { mavenCentral() }
 configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
+def jspecify = "org.jspecify:jspecify:${target.minecraft == '1.21.11' ? '1.0.0' : '1.0.1'}"
 dependencies {
-    compileOnly 'org.jspecify:jspecify:1.0.1'
+    compileOnly jspecify
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
 }
 
@@ -78,9 +79,9 @@ sourceSets {
     }
 }
 dependencies {
-    libraryCompileOnly 'org.jspecify:jspecify:1.0.1'
-    libraryConsumerCompileOnly 'org.jspecify:jspecify:1.0.1'
-    packagedSmokeCompileOnly 'org.jspecify:jspecify:1.0.1'
+    libraryCompileOnly jspecify
+    libraryConsumerCompileOnly jspecify
+    packagedSmokeCompileOnly jspecify
 }
 def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'Optimized test driver mappings')
 releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
