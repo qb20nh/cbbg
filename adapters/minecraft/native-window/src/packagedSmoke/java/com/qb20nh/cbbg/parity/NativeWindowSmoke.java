@@ -1,6 +1,5 @@
 package com.qb20nh.cbbg.parity;
 
-import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.logging.LogUtils;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
 import java.lang.reflect.Field;
@@ -167,11 +166,11 @@ public final class NativeWindowSmoke {
         && !WindowSmokePlatform.hasOverlay(client);
   }
 
-  static @Nullable StorageFormat openGlStorageFormat(GlTexture texture) {
+  static @Nullable StorageFormat openGlStorageFormat(int texture) {
     // The OpenGL allocation can override storage without changing the GpuTexture metadata.
     int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
     try {
-      GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture.glId());
+      GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
       return switch (GL11.glGetTexLevelParameteri(
           GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)) {
         case GL30.GL_RGBA16F -> StorageFormat.RGBA16_FLOAT;

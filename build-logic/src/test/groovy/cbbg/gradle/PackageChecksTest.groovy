@@ -86,12 +86,13 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['blaze-texture-format', 'blaze-gpu-format', 'renderpearl'])
+    @ValueSource(strings = ['gl3', 'blaze-texture-format', 'blaze-gpu-format', 'renderpearl'])
     void modernForgeChecksTheRendererMixinConfig(String renderer) {
         String expected = renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
         if (renderer == 'blaze-texture-format') {
             expected = 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
         }
+        if (renderer == 'gl3') expected = 'cbbg.gl3.mixins.json,cbbg_lib.gl3.mixins.json'
         Map target = [renderer: renderer, buildProfile: 'forge-modern']
         assertEquals(expected, PackageChecks.forgeMixinConfig(target))
         File packaged = new File(root, 'modern-forge.jar')
@@ -126,11 +127,11 @@ class PackageChecksTest {
                 true, PackageChecks.forgeMixinConfig(target)) }
         archive(packaged, entries)
         verify()
-        String wrong = renderer == 'blaze-texture-format' ? expected.tokenize(',').first() :
+        String wrong = expected.contains(',') ? expected.tokenize(',').first() :
                 (expected == 'cbbg.mixins.json' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json')
         archive(packaged, entries + ['META-INF/MANIFEST.MF': manifest(wrong)])
         fails('Unexpected Forge MixinConfigs') { verify() }
-        if (renderer == 'blaze-texture-format') {
+        if (expected.contains(',')) {
             archive(packaged, entries.findAll { it.key != 'example/mixin/Renderer1.class' })
             fails('Missing declared class: example.mixin.Renderer1') { verify() }
         }
