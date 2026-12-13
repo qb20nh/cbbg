@@ -181,6 +181,22 @@ class PackageChecksTest {
         fails('public API') { PackageChecks.verifyFabricMetadata(artifact, target, metadata.version, 'lib') }
     }
 
+    @Test void fabric1165RequiresTheOriginalFabricApiId() {
+        Map s = specimen()
+        s.target.minecraft = '1.16.5'
+        s.target.java = 8
+        s.metadata.depends.minecraft = '1.16.5'
+        s.metadata.depends.java = '>=8'
+        s.binary['cbbg.mixins.json'] = json(s.mixin + [compatibilityLevel: 'JAVA_8'])
+        s.binary['fabric.mod.json'] = json(s.metadata)
+        archive(s.artifact, s.binary)
+        fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
+        s.metadata.depends.fabric = s.metadata.depends.remove('fabric-api')
+        s.binary['fabric.mod.json'] = json(s.metadata)
+        archive(s.artifact, s.binary)
+        PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0')
+    }
+
     private Map specimen() {
         File core = new File(root, 'core/src/main/java/example/Core.java')
         core.parentFile.mkdirs()
