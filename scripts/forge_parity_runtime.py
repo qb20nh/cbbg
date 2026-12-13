@@ -192,6 +192,10 @@ def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=N
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
     verify_smoke_completion(game, log, scenario, marker, profile)
+    if lifecycle and 'GL_INVALID_OPERATION' in log:
+        raise ValueError('OpenGL invalid operation during the lifecycle check')
+    if not shader and 'Could not load the classic CBBG dither shader' in log:
+        raise ValueError('CBBG shader failed to load during the installed smoke test')
     expected = expected_framebuffers(phase, shader, allocation, notifications, locales, commands)
     formats, renderer = observe_framebuffers(
         log, expected, shader, allocation, notifications, locales, mesa_gl3)
@@ -790,7 +794,7 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=('1.19.2-forge', TARGET), default=TARGET)
+    parser.add_argument('--target', choices=('1.18.2-forge', '1.19.2-forge', TARGET), default=TARGET)
     parser.add_argument('--loader', choices=LOADERS, required=True)
     parser.add_argument('--compat', default='none')
     scenario = parser.add_mutually_exclusive_group()

@@ -229,6 +229,12 @@ class PackageChecksTest {
         file.setText(contents, 'UTF-8')
     }
 
+    @Test void forge1182RequiresOnlyItsOwnMinecraftAndForgeVersions() {
+        Map target = [minecraft: '1.18.2', buildProfile: 'forge-classic', dependencies: [forge: '40.3.12']]
+        assertEquals([version: '1.5.1', loader_major: '40', forge_range: '[40.3.12,)', minecraft_range: '[1.18.2]'],
+                PackageChecks.forgeMetadataValues(target, '1.5.1'))
+    }
+
     @Test void forge1192RequiresOnlyItsOwnMinecraftAndForgeVersions() {
         Map target = [minecraft: '1.19.2', buildProfile: 'forge-classic', dependencies: [forge: '43.5.2']]
         assertEquals([version: '1.5.1', loader_major: '43', forge_range: '[43.5.2,)', minecraft_range: '[1.19.2]'],

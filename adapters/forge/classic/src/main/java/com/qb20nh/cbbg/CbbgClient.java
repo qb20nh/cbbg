@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.qb20nh.cbbg.command.CbbgClientCommands;
 import com.qb20nh.cbbg.compat.iris.IrisCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
-import com.qb20nh.cbbg.config.gui.CbbgConfigScreen;
 import com.qb20nh.cbbg.render.ClassicDither;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import com.qb20nh.cbbg.render.ClassicNoise;
@@ -13,13 +12,9 @@ import java.io.IOException;
 import java.util.Objects;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.client.ConfigScreenHandler;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RegisterShadersEvent;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.jspecify.annotations.NullMarked;
 
@@ -46,13 +41,7 @@ public final class CbbgClient {
     @SuppressWarnings("removal")
     var modBus = FMLJavaModLoadingContext.get().getModEventBus();
     modBus.addListener(CbbgClient::registerShaders);
-    @SuppressWarnings("removal")
-    ModLoadingContext loadingContext = ModLoadingContext.get();
-    loadingContext.registerExtensionPoint(
-        ConfigScreenHandler.ConfigScreenFactory.class,
-        () ->
-            new ConfigScreenHandler.ConfigScreenFactory(
-                (client, parent) -> new CbbgConfigScreen(parent)));
+    ForgeClientEvents.register();
     MinecraftForge.EVENT_BUS.addListener(
         (TickEvent.ClientTickEvent event) -> {
           if (event.phase != TickEvent.Phase.END) return;
@@ -60,13 +49,11 @@ public final class CbbgClient {
           ClassicDither.tick();
           GenerationNotifications.tick();
         });
-    MinecraftForge.EVENT_BUS.addListener(
-        (ClientPlayerNetworkEvent.LoggingIn event) -> GenerationNotifications.onWorldJoin());
-    MinecraftForge.EVENT_BUS.addListener(
-        (GameShuttingDownEvent event) -> {
-          ClassicNoise.close();
-          ClassicDither.close();
-        });
+  }
+
+  public static void close() {
+    ClassicNoise.close();
+    ClassicDither.close();
   }
 
   private static void registerShaders(RegisterShadersEvent event) {

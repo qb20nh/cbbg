@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.config.gui;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.qb20nh.cbbg.compat.iris.IrisCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.platform.Text;
 import com.qb20nh.cbbg.render.ClassicDither;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import com.qb20nh.cbbg.render.ClassicNoise;
@@ -11,7 +12,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -20,7 +20,7 @@ public final class CbbgConfigScreen extends Screen {
   private final @Nullable Screen parent;
 
   public CbbgConfigScreen(@Nullable Screen parent) {
-    super(Component.translatable("cbbg.config.title"));
+    super(Text.translatable("cbbg.config.title"));
     this.parent = parent;
   }
 
@@ -46,8 +46,8 @@ public final class CbbgConfigScreen extends Screen {
               if (confirmed) ClassicNoise.reload(true);
               client.setScreen(this);
             },
-            Component.translatable("cbbg.config.confirm.regenerate_stbn.title"),
-            Component.translatable(
+            Text.translatable("cbbg.config.confirm.regenerate_stbn.title"),
+            Text.translatable(
                 "cbbg.config.confirm.regenerate_stbn.message",
                 config.stbnSize(),
                 config.stbnDepth(),
@@ -83,7 +83,7 @@ public final class CbbgConfigScreen extends Screen {
     drawCenteredString(graphics, font, title, cx, top + 10, 0xFFFFFFFF);
     font.draw(
         graphics,
-        Component.translatable("cbbg.config.seed.label").append(":"),
+        Text.translatable("cbbg.config.seed.label").append(":"),
         cx - 100,
         top + 132,
         0xFFAAAAAA);
@@ -91,7 +91,7 @@ public final class CbbgConfigScreen extends Screen {
       drawCenteredString(
           graphics,
           font,
-          Component.translatable("cbbg.config.status.iris_active"),
+          Text.translatable("cbbg.config.status.iris_active"),
           cx,
           top + CbbgConfigWidgets.CARD_HEIGHT - 36,
           0xFFFFAA00);
@@ -99,7 +99,7 @@ public final class CbbgConfigScreen extends Screen {
       drawCenteredString(
           graphics,
           font,
-          Component.translatable("cbbg.config.status.disabled_render_error"),
+          Text.translatable("cbbg.config.status.disabled_render_error"),
           cx,
           top + CbbgConfigWidgets.CARD_HEIGHT - 36,
           0xFFFF5555);
@@ -107,7 +107,7 @@ public final class CbbgConfigScreen extends Screen {
       drawCenteredString(
           graphics,
           font,
-          Component.translatable("cbbg.config.status.no_float_formats"),
+          Text.translatable("cbbg.config.status.no_float_formats"),
           cx,
           top + CbbgConfigWidgets.CARD_HEIGHT - 36,
           0xFFFFAA00);
@@ -115,7 +115,7 @@ public final class CbbgConfigScreen extends Screen {
       drawCenteredString(
           graphics,
           font,
-          Component.translatable("cbbg.config.status.mode_disabled"),
+          Text.translatable("cbbg.config.status.mode_disabled"),
           cx,
           top + CbbgConfigWidgets.CARD_HEIGHT - 36,
           0xFFAAAAAA);
