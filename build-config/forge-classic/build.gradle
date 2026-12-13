@@ -10,7 +10,7 @@ plugins {
 def repositoryRoot = file('../..')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-forge')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (target.id != '1.20.1-forge' || target.buildProfile != 'forge-classic') {
+if (!(target.id in ['1.19.2-forge', '1.20.1-forge']) || target.buildProfile != 'forge-classic') {
     throw new GradleException("Unsupported classic Forge target: ${targetId}")
 }
 def modProperties = new Properties()
@@ -95,9 +95,12 @@ mixin {
     config 'cbbg.mixins.json'
 }
 
+def packFormat = target.minecraft == '1.19.2' ? 9 : 15
 tasks.named('processResources') {
     def values = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
     inputs.properties values
+    inputs.property 'packFormat', packFormat
+    filesMatching('pack.mcmeta') { expand(pack_format: packFormat) }
     filesMatching('META-INF/mods.toml') {
         expand values
     }
@@ -200,6 +203,8 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets.create('packagedSmoke') {
+    java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
+    java.srcDir(new File(repositoryRoot, "adapters/forge/${target.minecraft}/src/packagedSmoke/java"))
     compileClasspath += sourceSets.main.compileClasspath
 }
 configurations.packagedSmokeAnnotationProcessor.extendsFrom(configurations.annotationProcessor)
@@ -217,6 +222,11 @@ tasks.named('compilePackagedSmokeJava', JavaCompile) {
             new File(repositoryRoot, 'core/src/testSupport/java/com/qb20nh/cbbg/reference/DitherReference.java'))
 }
 tasks.named('processPackagedSmokeResources') {
+    def loaderMajor = target.dependencies.forge.tokenize('.').first()
+    inputs.property 'packFormat', packFormat
+    filesMatching('pack.mcmeta') { expand(pack_format: packFormat) }
+    inputs.property 'loaderMajor', loaderMajor
+    filesMatching('META-INF/mods.toml') { expand(loader_major: loaderMajor) }
     from(new File(repositoryRoot, 'renderers/modern/src/gametest/resources')) {
         include 'cbbg-iris-fixture/**'
     }

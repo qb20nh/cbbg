@@ -73,7 +73,7 @@ public final class CbbgClient {
     try {
       event.registerShader(
           new ShaderInstance(
-              event.getResourceProvider(),
+              ShaderResources.provider(event),
               Objects.requireNonNull(ResourceLocation.tryParse("cbbg:classic_dither")),
               DefaultVertexFormat.POSITION_TEX_COLOR),
           ClassicDither::setShader);

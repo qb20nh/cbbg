@@ -181,6 +181,7 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets.create('packagedSmoke') {
+    java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
     compileClasspath += sourceSets.main.compileClasspath
     if (target.dependencies.vulkanMod) {
         java.srcDir('src/vulkanSmoke/java')
