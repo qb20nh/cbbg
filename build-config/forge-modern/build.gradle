@@ -42,7 +42,7 @@ def excludedJava = [
         'platform/LoaderPlatform', 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
         'render/HudPlatform'
 ].collect { "com/qb20nh/cbbg/${it}.java".toString() }
-if (textureFormat) {
+if (textureFormat || target.minecraft == '26.2') {
     excludedJava << 'com/qb20nh/cbbg/mixin/GlConstMixin.java'
 }
 layoutSources.main.java.each { it.excludes += excludedJava }
