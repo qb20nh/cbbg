@@ -7,21 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
@@ -277,29 +267,11 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   }
 
   static void reopenWorld(Minecraft client, TitleScreen title) {
-    client.createWorldOpenFlows().loadLevel(title, WORLD);
+    ClassicSmokeApi.load(client, title, WORLD);
   }
 
   static void createWorld(Minecraft client) {
-    client
-        .createWorldOpenFlows()
-        .createFreshLevel(
-            WORLD,
-            new LevelSettings(
-                "CBBG smoke",
-                GameType.CREATIVE,
-                false,
-                Difficulty.PEACEFUL,
-                true,
-                new GameRules(),
-                WorldDataConfiguration.DEFAULT),
-            new WorldOptions(1234L, false, false),
-            access ->
-                access
-                    .registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(WorldPresets.FLAT)
-                    .value()
-                    .createWorldDimensions());
+    FabricSmokeApi.createWorld(client, WORLD);
   }
 
   private static void setMode(Minecraft client, String mode) throws CommandSyntaxException {
@@ -307,15 +279,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   }
 
   static void command(Minecraft client, String command) throws CommandSyntaxException {
-    var commands = ClientCommandManager.getActiveDispatcher();
-    var connection = client.getConnection();
-    if (commands == null
-        || connection == null
-        || commands.execute(
-                command, (FabricClientCommandSource) connection.getSuggestionsProvider())
-            != 1) {
-      throw new AssertionError("CBBG client command failed: " + command);
-    }
+    FabricSmokeApi.command(client, command);
   }
 
   private void checkInstallation(Minecraft client) throws Exception {

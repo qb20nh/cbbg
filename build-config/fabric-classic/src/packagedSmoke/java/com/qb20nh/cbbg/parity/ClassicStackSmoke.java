@@ -3,13 +3,10 @@ package com.qb20nh.cbbg.parity;
 import com.qb20nh.cbbg.parity.mixin.ClassicChatObservation;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import net.minecraft.client.GuiMessage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 
 /** Checks settings, chat persistence and an ImmediatelyFast target in the combined profile. */
 final class ClassicStackSmoke {
@@ -25,9 +22,7 @@ final class ClassicStackSmoke {
             Class.forName("com.terraformersmc.modmenu.ModMenu")
                 .getMethod("getConfigScreen", String.class, Screen.class)
                 .invoke(null, "cbbg", null);
-    if (settings == null
-        || !(settings.getTitle().getContents() instanceof TranslatableContents title)
-        || !title.getKey().equals("cbbg.config.title")) {
+    if (settings == null || !FabricSmokeApi.translated(settings.getTitle(), "cbbg.config.title")) {
       throw new AssertionError("Mod Menu did not expose CBBG settings");
     }
     client.setScreen(settings);
@@ -42,10 +37,10 @@ final class ClassicStackSmoke {
       System.out.println("CBBG_CLASSIC_STACK_MODMENU_PASS");
       var chat = client.gui.getChat();
       chat.getRecentChat().clear();
-      chat.addMessage(Component.literal(CHAT_MARKER));
+      chat.addMessage(FabricSmokeApi.literal(CHAT_MARKER));
       var screen = new ChatScreen("");
       client.setScreen(screen);
-      screen.handleChatInput(CHAT_COMMAND, true);
+      FabricSmokeApi.send(screen, CHAT_COMMAND);
       if (!Files.readString(client.gameDirectory.toPath().resolve("config/cbbg.json"))
           .contains("\"mode\": \"DEMO\"")) {
         throw new AssertionError("The chat command did not save CBBG demo mode");
@@ -103,7 +98,7 @@ final class ClassicStackSmoke {
   private static boolean containsMarker(Minecraft client) {
     return ((ClassicChatObservation) client.gui.getChat())
         .cbbg$messages().stream()
-            .map(GuiMessage::content)
+            .map(ClassicSmokeApi::message)
             .anyMatch(message -> message.getString().contains(CHAT_MARKER));
   }
 }

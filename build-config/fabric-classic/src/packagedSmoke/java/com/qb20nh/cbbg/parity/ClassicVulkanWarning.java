@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 
 /** Checks the warning drawn by the packaged settings screen on the real fallback path. */
 public final class ClassicVulkanWarning {
@@ -23,9 +22,7 @@ public final class ClassicVulkanWarning {
   }
 
   public static void observe(Font font, Component text, int x, int y, int color) {
-    if (!CHECK
-        || !(text.getContents() instanceof TranslatableContents translated)
-        || !KEY.equals(translated.getKey())) return;
+    if (!CHECK || !FabricSmokeApi.translated(text, KEY)) return;
     if (color != 0xFFFFAA00 || text.getString().equals(KEY)) {
       throw new AssertionError("Vulkan fallback warning is missing its localized text or color");
     }
