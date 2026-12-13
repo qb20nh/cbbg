@@ -200,6 +200,9 @@ tasks.named('assemble') { dependsOn releaseJar }
 tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     dependsOn 'releaseSourcesJar', 'sourceInventory'
     def inventory = layout.buildDirectory.file('source-inventory.json')
+    def processedResources = tasks.named('processResources').map { it.destinationDir }
+    def mixinConfig = cbbg.gradle.PackageChecks.forgeMixinConfig(target)
+    inputs.dir(processedResources)
     inputs.file(inventory)
     artifact.set(releaseOptimization.outputJar)
     mapping.set(releaseOptimization.mappingFile)
@@ -209,6 +212,8 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     sharedSources.from(new File(utilitiesRoot, 'src/main/java'))
     javaVersion.set(target.java as int)
     doLast {
+        cbbg.gradle.PackageChecks.verifyForgeMetadata(artifact.get().asFile, processedResources.get(),
+                javaVersion.get(), null, null, false, mixinConfig)
         cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile,
                 cbbg.gradle.CandidateFiles.read(inventory.get().asFile) as Map, repositoryRoot)
     }

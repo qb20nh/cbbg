@@ -14,6 +14,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 class PackageChecks {
+    private static final String LEGACY_FORGE_MIXIN = 'cbbg.forge.mixins.json'
     private static final String PACKAGE = 'package'
     private static final String CLASS_SUFFIX = '.class'
     private static final String JAVA_SUFFIX = '.java'
@@ -292,7 +293,7 @@ class PackageChecks {
                                     String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json') {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
-            String mods = 'META-INF/mods.toml'
+            String mods = mixin == LEGACY_FORGE_MIXIN ? 'mcmod.info' : 'META-INF/mods.toml'
             if (!new File(resources, mods).isFile() || !present.contains('META-INF/MANIFEST.MF')) {
                 throw new GradleException('Missing Forge metadata or manifest')
             }
@@ -308,6 +309,7 @@ class PackageChecks {
     }
 
     static String forgeMixinConfig(Map target) {
+        if (target.buildProfile == 'forge-legacy') return LEGACY_FORGE_MIXIN
         if (target.renderer == 'gl3') return 'cbbg.gl3.mixins.json,cbbg_lib.gl3.mixins.json'
         if (target.renderer == 'blaze-texture-format') {
             if (target.minecraft == '1.21.11') return 'cbbg.blaze-texture-format.mixins.json'
@@ -317,6 +319,7 @@ class PackageChecks {
     }
 
     static Map forgeMetadataValues(Map target, String version) {
+        if (target.buildProfile == 'forge-legacy') return [modVersion: version, minecraftVersion: target.minecraft]
         String forge = target.dependencies.forge
         if (target.buildProfile == 'forge-modern') {
             return [version: version, forge_version: forge, minecraft_version: target.minecraft]
@@ -366,7 +369,17 @@ class PackageChecks {
                 throw new GradleException('Unexpected Forge nested JARs')
             }
             checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
-            checkClass(present, 'com.qb20nh.cbbg.render.ForgeDither')
+            if (mixin == LEGACY_FORGE_MIXIN) {
+                String plugin = 'com.qb20nh.cbbg.loading.CbbgLoadingPlugin'
+                if (manifest.mainAttributes.getValue('FMLCorePlugin') != plugin ||
+                        manifest.mainAttributes.getValue('FMLCorePluginContainsFMLMod') != 'true') {
+                    throw new GradleException('Invalid legacy Forge core plugin manifest')
+                }
+                checkClass(present, plugin)
+                checkClass(present, 'com.qb20nh.cbbg.config.gui.ForgeConfigFactory')
+            } else {
+                checkClass(present, 'com.qb20nh.cbbg.render.ForgeDither')
+            }
             Map refmap = jsonResource(zip, present, 'cbbg.refmap.json')
             if (!(refmap.mappings instanceof Map) || !refmap.mappings) {
                 throw new GradleException('Missing Forge Mixin mappings')
@@ -400,6 +413,10 @@ class PackageChecks {
     private static Map verifyForgeCandidate(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/mods.toml'
         String adapter = target.buildProfile == 'forge-classic' ? 'classic' : target.minecraft
+        if (target.buildProfile == 'forge-legacy') {
+            adapter = 'legacy/common'
+            entry = 'mcmod.info'
+        }
         File template = new File(sourceRoot, "adapters/forge/${adapter}/src/main/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
