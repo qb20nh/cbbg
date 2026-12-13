@@ -320,6 +320,10 @@ class PackageChecks {
         if (target.buildProfile == 'forge-modern') {
             return [version: version, forge_version: forge, minecraft_version: target.minecraft]
         }
+        if (target.minecraft == '1.19.2') {
+            return [version: version, loader_major: forge.tokenize('.').first(),
+                    forge_range: '[' + forge + ',)', minecraft_range: '[' + target.minecraft + ']']
+        }
         // Early NeoForge 1.20.1 also advertises the forge mod ID.
         [version: version, loader_major: forge.tokenize('.').first(),
          forge_range: "[${target.dependencies.earlyNeoForge}],[${forge},)".toString(),
@@ -382,7 +386,8 @@ class PackageChecks {
 
     private static Map verifyForgeCandidate(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/mods.toml'
-        File template = new File(sourceRoot, "adapters/forge/${target.minecraft}/src/main/resources/${entry}")
+        String adapter = target.buildProfile == 'forge-classic' ? 'classic' : target.minecraft
+        File template = new File(sourceRoot, "adapters/forge/${adapter}/src/main/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
             verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,

@@ -229,15 +229,21 @@ class PackageChecksTest {
         file.setText(contents, 'UTF-8')
     }
 
+    @Test void forge1192RequiresOnlyItsOwnMinecraftAndForgeVersions() {
+        Map target = [minecraft: '1.19.2', buildProfile: 'forge-classic', dependencies: [forge: '43.5.2']]
+        assertEquals([version: '1.5.1', loader_major: '43', forge_range: '[43.5.2,)', minecraft_range: '[1.19.2]'],
+                PackageChecks.forgeMetadataValues(target, '1.5.1'))
+    }
+
     @Test void forgeCandidateChecksLoaderMetadataAndPinnedMixinExtras() {
         Map s = specimen()
         File extras = new File(root, 'mixinextras-forge-0.5.3.jar')
         archive(extras, ['dependency/Extra.class': header(52)])
-        Map target = [loader: 'forge', minecraft: '1.20.1', java: 17,
+        Map target = [loader: 'forge', minecraft: '1.20.1', java: 17, buildProfile: 'forge-classic',
                       dependencies: [forge: '47.4.23', earlyNeoForge: '47.1.106',
                                      mixinExtras: '0.5.3', mixinExtrasSha256: hash(extras.bytes)]]
         String metadata = 'META-INF/mods.toml'
-        metadataTemplate('adapters/forge/1.20.1/src/main', metadata,
+        metadataTemplate('adapters/forge/classic/src/main', metadata,
                 'version="${version}"\nloaderVersion="[${loader_major},)"\nforge="${forge_range}"\nminecraft="${minecraft_range}"\n')
         String version = '1.5.1+mc1.20.1-forge'
         byte[] processed = ('version="' + version + '"\nloaderVersion="[47,)"\n' +

@@ -15,6 +15,10 @@ from parity_evidence import digest
 
 
 class ForgeLauncherTests(unittest.TestCase):
+    def test_1192_cannot_select_early_neoforge(self):
+        with self.assertRaisesRegex(ValueError, 'Unsupported loader for 1.19.2-forge'):
+            run(SimpleNamespace(target='1.19.2-forge', loader='early-neoforge'))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

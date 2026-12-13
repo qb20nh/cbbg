@@ -1,4 +1,4 @@
-"""Run the packaged Minecraft 1.20.1 Forge smoke driver on a local test display."""
+"""Run the packaged classic Forge smoke driver on a local test display."""
 
 import argparse
 import hashlib
@@ -580,7 +580,7 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
     from minecraft_launcher_lib.command import get_minecraft_command
 
     version_id = f'{target["minecraft"]}-forge-{target["dependencies"][LOADERS[args.loader]]}'
-    lock = ROOT / f'runtime-locks/1.20.1-{args.loader}-linux-x86_64.json'
+    lock = ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
     java = java_identity(args.java)
     if not re.search(r'version "17(?:\.|\")', java['versionOutput']):
         raise ValueError('The Forge smoke driver requires Java 17')
@@ -597,7 +597,7 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
 
 def run_identity(args, version_id, lock, hashes, java, width, height, gameplay, options):
     profile = args.compat
-    identity = {'target': TARGET, 'loader': args.loader, 'runtime': version_id, 'profile': profile,
+    identity = {'target': getattr(args, 'target', TARGET), 'loader': args.loader, 'runtime': version_id, 'profile': profile,
                 'runtimeLockSha256': digest(lock), 'catalogSha256': digest(ROOT / 'targets.json'),
                 'runnerSha256': digest(__file__), 'mods': hashes, 'java': java,
                 'candidate': args.candidate.name, 'driver': args.driver.name,
@@ -714,7 +714,9 @@ def observe_run(game, log, phase, profile, gameplay, options):
 
 
 def run(args):
-    target, = select_targets(load_catalog(), TARGET)
+    target, = select_targets(load_catalog(), getattr(args, 'target', TARGET))
+    if LOADERS[args.loader] not in target['dependencies']:
+        raise ValueError(f"Unsupported loader for {target['id']}: {args.loader}")
     profile, phase = args.compat, args.restart_phase
     gameplay = getattr(args, 'gameplay', None)
     options = observer_options(args, getattr(args, 'cache_scenario', None))
@@ -788,6 +790,7 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', choices=('1.19.2-forge', TARGET), default=TARGET)
     parser.add_argument('--loader', choices=LOADERS, required=True)
     parser.add_argument('--compat', default='none')
     scenario = parser.add_mutually_exclusive_group()

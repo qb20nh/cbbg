@@ -17,16 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPreset;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraftforge.client.ClientCommandHandler;
 import net.minecraftforge.client.ConfigScreenHandler;
@@ -292,7 +283,7 @@ public final class ForgePackagedSmoke {
     if (CONTEXT_CHANGER) logContext(client);
     if (ForgeGameplayCapture.requested()) {
       ForgeGameplayCapture.verifyMods();
-      createWorld(client, WorldPresets.NORMAL);
+      ForgeSmokeWorld.create(client, WORLD, WorldPresets.NORMAL);
       return Phase.GAMEPLAY;
     }
     var mod = ModList.get().getModContainerById("cbbg").orElseThrow().getModInfo();
@@ -307,7 +298,7 @@ public final class ForgePackagedSmoke {
       client.createWorldOpenFlows().loadLevel(title, WORLD);
       return Phase.RESTART_ACTIVE;
     }
-    createWorld(client, WorldPresets.FLAT);
+    ForgeSmokeWorld.create(client, WORLD, WorldPresets.FLAT);
     if (ALLOCATION_CHECK) {
       logContext(client);
       System.out.println("CBBG_FORGE_ALLOCATION_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
@@ -328,30 +319,6 @@ public final class ForgePackagedSmoke {
   private static Screen configScreen(Minecraft client, Screen parent) {
     var mod = ModList.get().getModContainerById("cbbg").orElseThrow().getModInfo();
     return ConfigScreenHandler.getScreenFactoryFor(mod).orElseThrow().apply(client, parent);
-  }
-
-  private static void createWorld(Minecraft client, ResourceKey<WorldPreset> preset) {
-    var rules = new GameRules();
-    if (ForgeGameplayCapture.requested()) rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
-    client
-        .createWorldOpenFlows()
-        .createFreshLevel(
-            WORLD,
-            new LevelSettings(
-                "CBBG Forge smoke",
-                GameType.CREATIVE,
-                false,
-                Difficulty.PEACEFUL,
-                true,
-                rules,
-                WorldDataConfiguration.DEFAULT),
-            new WorldOptions(1234L, false, false),
-            access ->
-                access
-                    .registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(preset)
-                    .value()
-                    .createWorldDimensions());
   }
 
   private static void verifyLoadedMods() {
