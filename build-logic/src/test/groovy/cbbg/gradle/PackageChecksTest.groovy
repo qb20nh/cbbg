@@ -241,6 +241,37 @@ class PackageChecksTest {
                 PackageChecks.forgeMetadataValues(target, '1.5.1'))
     }
 
+    @Test void legacyForgeRequiresMcmodInfoCorePluginAndConfigFactory() {
+        Map s = specimen()
+        Map target = [loader: 'forge', minecraft: '1.12.2', java: 8, buildProfile: 'forge-legacy', dependencies: [:]]
+        String version = '1.5.1+mc1.12.2-forge'
+        metadataTemplate('adapters/forge/legacy/common/src/main', 'mcmod.info',
+                '[{"version":"${modVersion}","mcversion":"${minecraftVersion}"}]')
+        String manifest = 'Manifest-Version: 1.0\nMixinConfigs: cbbg.forge.mixins.json\n' +
+                'FMLCorePlugin: com.qb20nh.cbbg.loading.CbbgLoadingPlugin\nFMLCorePluginContainsFMLMod: true\n\n'
+        String factory = 'com/qb20nh/cbbg/config/gui/ForgeConfigFactory.class'
+        Map entries = [
+                'mcmod.info': json([[version: version, mcversion: target.minecraft]]),
+                'META-INF/MANIFEST.MF': manifest.bytes,
+                'example/Core.class': header(52), 'example/mixin/RenderMixin.class': header(52),
+                'com/qb20nh/cbbg/CbbgForge.class': header(52),
+                'com/qb20nh/cbbg/loading/CbbgLoadingPlugin.class': header(52),
+                (factory): header(52),
+                'cbbg.forge.mixins.json': json(s.mixin + [compatibilityLevel: 'JAVA_8']),
+                'cbbg.refmap.json': json([mappings: ['example/mixin/RenderMixin': [render: 'func_123_a']]])
+        ]
+        def verify = { Map binary ->
+            archive(s.artifact, binary)
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact),
+                    sources: reference(s.sources), source_inventory: reference(s.inventoryFile)], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
+        fails('Packaged loader metadata') { verify(entries + ['mcmod.info': json([])]) }
+        fails('Invalid legacy Forge') { verify(entries + ['META-INF/MANIFEST.MF': manifest.replace('true', 'false').bytes]) }
+        fails('Missing declared class') { verify(entries.findAll { it.key != factory }) }
+        fails('Unexpected Forge nested JARs') { verify(entries + ['extras.jar': new byte[0]]) }
+    }
+
     @Test void forge1165RequiresStandaloneJava8ModAndRefmap() {
         Map s = specimen()
         Map target = [loader: 'forge', minecraft: '1.16.5', java: 8, buildProfile: 'forge-classic',
