@@ -17,7 +17,7 @@ from forge_runtime_lock import verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
-TARGETS = ('1.21.11-forge', '1.21.11-neoforge', '26.1.2-forge', '26.1.2-neoforge',
+TARGETS = ('1.21.1-forge', '1.21.11-forge', '1.21.11-neoforge', '26.1.2-forge', '26.1.2-neoforge',
            '26.2-forge', '26.2-neoforge')
 BACKENDS = ('opengl', 'vulkan')
 STAGES = ('SETTINGS_OK', 'BACKEND', 'WORLD_OK', 'DISABLED_OK', 'REENABLED_OK')

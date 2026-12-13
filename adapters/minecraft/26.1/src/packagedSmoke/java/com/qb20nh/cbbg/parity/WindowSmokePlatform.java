@@ -34,7 +34,7 @@ final class WindowSmokePlatform {
 
   static @Nullable StorageFormat format(Minecraft client) {
     return client.getMainRenderTarget().getColorTexture() instanceof GlTexture texture
-        ? NativeWindowSmoke.openGlStorageFormat(texture)
+        ? NativeWindowSmoke.openGlStorageFormat(texture.glId())
         : null;
   }
 }

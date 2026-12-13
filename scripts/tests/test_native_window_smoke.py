@@ -68,10 +68,12 @@ class NativeWindowSmokeTests(unittest.TestCase):
             launch_environment(args)
 
     def test_command_selects_the_right_assets_and_backend_switch(self):
+        self.assertIn('1.21.1-forge', TARGETS)
         self.assertIn('1.21.11-forge', TARGETS)
         self.assertIn('1.21.11-neoforge', TARGETS)
         self.assertIn('26.1.2-forge', TARGETS)
         for minecraft, loader, renderer, backend, dependencies, profile in (
+                ('1.21.1', 'forge', 'gl3', 'opengl', {'forge': '52.1.20'}, '1.21.1-forge-52.1.20'),
                 ('1.21.11', 'forge', 'blaze-texture-format', 'opengl', {'forge': '61.2.1'},
                  '1.21.11-forge-61.2.1'),
                 ('1.21.11', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '21.11.45'},
@@ -83,7 +85,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 ('26.2', 'neoforge', 'blaze-gpu-format', 'vulkan', {'loader': 'test'}, 'neoforge-test')):
             with self.subTest(minecraft=minecraft, loader=loader), TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                java = 21 if minecraft == '1.21.11' else 25
+                java = 21 if minecraft in ('1.21.1', '1.21.11') else 25
                 target = {'id': f'{minecraft}-{loader}', 'minecraft': minecraft, 'loader': loader,
                           'java': java, 'renderer': renderer, 'dependencies': dependencies, 'backends': [backend]}
                 args = SimpleNamespace(runtime=root, assets=root, java=root / 'java',

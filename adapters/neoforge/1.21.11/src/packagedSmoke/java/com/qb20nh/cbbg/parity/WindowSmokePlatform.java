@@ -37,7 +37,7 @@ final class WindowSmokePlatform {
     var color = client.getMainRenderTarget().getColorTexture();
     if (color instanceof ValidationGpuTexture wrapped) color = wrapped.getRealTexture();
     return color instanceof GlTexture texture
-        ? NativeWindowSmoke.openGlStorageFormat(texture)
+        ? NativeWindowSmoke.openGlStorageFormat(texture.glId())
         : null;
   }
 }
