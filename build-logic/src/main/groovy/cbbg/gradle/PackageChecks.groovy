@@ -199,7 +199,8 @@ class PackageChecks {
             if (legacy) {
                 dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
             } else if (product != 'lib') {
-                dependencies['fabric-api'] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
+                String apiId = target.minecraft == '1.16.5' ? 'fabric' : 'fabric-api'
+                dependencies[apiId] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
                         (target.dependencies.fabricApiUpperExclusive ? ' <' + target.dependencies.fabricApiUpperExclusive : '')
             }
             if (libraryDependency != null) {
