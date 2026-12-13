@@ -8,9 +8,10 @@ def repositoryRoot = file('../..')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-fabric')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.20.1-fabric'])) {
+if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.18.2-fabric', '1.20.1-fabric'])) {
     throw new GradleException("Unsupported classic Fabric target: ${targetId}")
 }
+def legacyFabric = target.minecraft == '1.18.2'
 def gl2 = target.renderer == 'gl2'
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
@@ -89,6 +90,7 @@ if (!gl2) {
     sharedFabric.srcDir(new File(repositoryRoot, 'adapters/fabric/shared/src/main/java'))
     sharedFabric.exclude 'com/qb20nh/cbbg/compat/sodium/**', 'com/qb20nh/cbbg/render/MainTargets.java',
             'com/qb20nh/cbbg/config/gui/WidgetPlatform.java', 'com/qb20nh/cbbg/render/stbn/StbnImagePixels.java'
+    if (legacyFabric) sharedFabric.exclude 'com/qb20nh/cbbg/platform/Text.java', 'com/qb20nh/cbbg/command/CommandPlatform.java'
     sourceSets.main.java.source(sharedFabric)
     def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
     notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
@@ -192,7 +194,13 @@ if (gl2) {
 }
 
 sourceSets.create('packagedSmoke') {
-    java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
+    java.srcDir(legacyFabric ? 'src/legacySmoke/java' : 'src/modernSmoke/java')
+    if (legacyFabric) {
+        java.exclude '**/ClassicFormatWarningObservation.java'
+        java.srcDir(new File(repositoryRoot, 'adapters/minecraft/1.19.2/src/packagedSmoke/java'))
+    } else {
+        java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
+    }
     java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
     compileClasspath += sourceSets.main.compileClasspath
     if (target.dependencies.vulkanMod) {
@@ -208,6 +216,20 @@ tasks.named('compilePackagedSmokeJava', JavaCompile) {
 }
 tasks.named('processPackagedSmokeResources') {
     dependsOn tasks.named('optimizeReleaseJar')
+    if (legacyFabric) {
+        doLast {
+            def mixins = new File(destinationDir, 'cbbg.classic-smoke.mixins.json')
+            def config = new groovy.json.JsonSlurper().parse(mixins)
+            config.client.removeAll(['ClassicFormatWarningObservation', 'ClassicVulkanObservation'])
+            mixins.setText(groovy.json.JsonOutput.toJson(config), 'UTF-8')
+            def metadata = new File(destinationDir, 'fabric.mod.json')
+            def driver = new groovy.json.JsonSlurper().parse(metadata)
+            driver.custom['cbbg:scenarios'].retainAll {
+                it == 'world' || it == 'locales' || it.startsWith('opengl-') || it.startsWith('cache-')
+            }
+            metadata.setText(groovy.json.JsonOutput.toJson(driver), 'UTF-8')
+        }
+    }
     from(releaseOptimization.mappingFile) {
         rename { 'cbbg-test.map' }
     }
