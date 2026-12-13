@@ -15,9 +15,10 @@ from parity_evidence import digest
 
 
 class ForgeLauncherTests(unittest.TestCase):
-    def test_1192_cannot_select_early_neoforge(self):
-        with self.assertRaisesRegex(ValueError, 'Unsupported loader for 1.19.2-forge'):
-            run(SimpleNamespace(target='1.19.2-forge', loader='early-neoforge'))
+    def test_older_forge_targets_cannot_select_early_neoforge(self):
+        for target in ('1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'Unsupported loader for ' + target):
+                run(SimpleNamespace(target=target, loader='early-neoforge'))
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -40,6 +41,11 @@ class ForgeLauncherTests(unittest.TestCase):
                         self.log.replace('CBBG_FORGE_SMOKE_PASS', 'CBBG_FORGE_SMOKE_FAIL')):
             with self.assertRaises(ValueError):
                 observe(self.game, bad_log, None, 'none')
+
+    def test_smoke_rejects_shader_fallback_even_with_valid_framebuffers(self):
+        warning = 'Could not load the classic CBBG dither shader; using vanilla presentation'
+        with self.assertRaisesRegex(ValueError, 'shader'):
+            observe(self.game, warning + '\n' + self.log, None, 'none')
 
     def test_immediatelyfast_requires_a_real_hud_observation(self):
         log = self.log.replace('PROFILE_PASS none', 'PROFILE_PASS immediatelyfast')
@@ -105,6 +111,8 @@ class ForgeLauncherTests(unittest.TestCase):
         result, files = observe(self.game, log, None, 'none', lifecycle=True)
         self.assertEqual(result['context']['gl'], '3.2.0 Test')
         self.assertEqual(len(result['lifecycle']), 7)
+        with self.assertRaisesRegex(ValueError, 'OpenGL invalid operation'):
+            observe(self.game, log + 'GL_INVALID_OPERATION\n', None, 'none', lifecycle=True)
         self.assertIn('opengl-lifecycle-rejoined.png', files)
         with self.assertRaisesRegex(ValueError, 'framebuffer, window, world or dither count'):
             observe(self.game, log.replace('draws=6', 'draws=0', 1), None, 'none', lifecycle=True)

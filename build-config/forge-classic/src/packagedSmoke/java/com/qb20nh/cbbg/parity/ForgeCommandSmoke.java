@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraftforge.client.ClientCommandHandler;
 import org.jspecify.annotations.NullMarked;
 
@@ -21,7 +21,7 @@ final class ForgeCommandSmoke {
   ForgeCommandSmoke(Minecraft client) throws Exception {
     JsonObject initial = settings();
     command(client, "help", 1, "root.help.header");
-    command(client, "mode", 1, "mode.current", Component.translatable("cbbg.mode.enabled"));
+    command(client, "mode", 1, "mode.current", I18n.get("cbbg.mode.enabled"));
     command(client, "mode set unknown", 0, "mode.invalid", "unknown");
     command(client, "format set rgba8", 0, "format.rgba8_not_selectable");
     command(client, "format set unknown", 0, "format.invalid", "unknown");
@@ -30,12 +30,7 @@ final class ForgeCommandSmoke {
     if (!initial.equals(settings())) {
       throw new AssertionError("Rejected commands modified the saved settings");
     }
-    command(
-        client,
-        "format set rgba16f",
-        1,
-        "format.set",
-        Component.translatable("cbbg.pixel_format.rgba16f"));
+    command(client, "format set rgba16f", 1, "format.set", I18n.get("cbbg.pixel_format.rgba16f"));
     command(client, "stbn size 32", 1, "stbn.size.set", 32);
     command(client, "stbn depth 16", 1, "stbn.depth.set", 16);
     command(client, "stbn seed -7", 1, "stbn.seed.set", -7);
@@ -78,7 +73,7 @@ final class ForgeCommandSmoke {
       throws Exception {
     var dispatcher = ClientCommandHandler.getDispatcher();
     var chat = (ClassicChatObservation) client.gui.getChat();
-    String feedback = Component.translatable("cbbg.command." + feedbackKey, args).getString();
+    String feedback = I18n.get("cbbg.command." + feedbackKey, args);
     long before = count(chat, feedback);
     if (dispatcher == null
         || dispatcher.execute("cbbg " + command, ClientCommandHandler.getSource()) != expected
@@ -90,7 +85,7 @@ final class ForgeCommandSmoke {
 
   private static long count(ClassicChatObservation chat, String message) {
     return chat.cbbg$messages().stream()
-        .filter(entry -> entry.content().getString().equals(message))
+        .filter(entry -> ClassicSmokeApi.message(entry).getString().equals(message))
         .count();
   }
 }

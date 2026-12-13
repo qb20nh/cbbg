@@ -10,7 +10,7 @@ plugins {
 def repositoryRoot = file('../..')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-forge')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (!(target.id in ['1.19.2-forge', '1.20.1-forge']) || target.buildProfile != 'forge-classic') {
+if (!(target.id in ['1.18.2-forge', '1.19.2-forge', '1.20.1-forge']) || target.buildProfile != 'forge-classic') {
     throw new GradleException("Unsupported classic Forge target: ${targetId}")
 }
 def modProperties = new Properties()
@@ -68,8 +68,10 @@ dependencies {
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
+def legacyForge = target.minecraft == '1.18.2'
 sourceSets.main {
     java.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
+    java.srcDir(new File(repositoryRoot, "adapters/forge/classic/src/${legacyForge ? 'legacy' : 'modern'}/java"))
     java.srcDir(new File(repositoryRoot, "renderers/classic-gl/src/${target.projectionApi}/java"))
     resources.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
 }
@@ -84,6 +86,7 @@ sharedClient.include 'com/qb20nh/cbbg/Cbbg.java',
         'com/qb20nh/cbbg/render/stbn/STBNCache.java',
         'com/qb20nh/cbbg/render/stbn/STBNGenerator.java',
         'com/qb20nh/cbbg/render/stbn/STBNLoader.java'
+if (legacyForge) sharedClient.exclude 'com/qb20nh/cbbg/platform/Text.java'
 sourceSets.main.java.source(sharedClient)
 def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
 notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
@@ -95,7 +98,7 @@ mixin {
     config 'cbbg.mixins.json'
 }
 
-def packFormat = target.minecraft == '1.19.2' ? 9 : 15
+def packFormat = ['1.18.2': 8, '1.19.2': 9, '1.20.1': 15][target.minecraft]
 tasks.named('processResources') {
     def values = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
     inputs.properties values
@@ -105,13 +108,25 @@ tasks.named('processResources') {
         expand values
     }
     filesMatching('cbbg.mixins.json') {
+        if (legacyForge) filter { line -> line.replace('"MainTargetMixin"', '"ClientShutdownMixin", "MainTargetMixin"') }
         filter { line -> line.replace('"required": true,', '"required": true,\n  "refmap": "cbbg.refmap.json",') }
     }
     from(new File(repositoryRoot, 'src/main/resources')) {
         include 'assets/cbbg/icon.png', 'assets/cbbg/lang/*.json'
     }
     from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
-        into 'assets/cbbg/shaders/include'
+        if (legacyForge) {
+            into 'assets/minecraft/shaders/include'
+            rename 'dither.glsl', 'cbbg_dither.glsl'
+        } else {
+            into 'assets/cbbg/shaders/include'
+        }
+    }
+    if (legacyForge) {
+        // Forge 40 resolves angle-bracket imports in the Minecraft namespace.
+        filesMatching('assets/cbbg/shaders/core/classic_dither.fsh') {
+            filter { line -> line.replace('<cbbg:dither.glsl>', '<cbbg_dither.glsl>') }
+        }
     }
 }
 
@@ -203,7 +218,14 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets.create('packagedSmoke') {
-    java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
+    java.srcDir("src/${legacyForge ? 'legacySmoke' : 'modernSmoke'}/java")
+    if (legacyForge) {
+        java.srcDir(new File(repositoryRoot, 'adapters/minecraft/1.18.2/src/packagedSmoke/java'))
+        java.srcDir(new File(repositoryRoot, 'adapters/forge/1.19.2/src/packagedSmoke/java/com/qb20nh/cbbg/parity/mixin'))
+    } else {
+        java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
+    }
+    java.srcDir(new File(repositoryRoot, "adapters/minecraft/${legacyForge ? '1.19.2' : target.minecraft}/src/packagedSmoke/java"))
     java.srcDir(new File(repositoryRoot, "adapters/forge/${target.minecraft}/src/packagedSmoke/java"))
     compileClasspath += sourceSets.main.compileClasspath
 }
@@ -225,6 +247,11 @@ tasks.named('processPackagedSmokeResources') {
     def loaderMajor = target.dependencies.forge.tokenize('.').first()
     inputs.property 'packFormat', packFormat
     filesMatching('pack.mcmeta') { expand(pack_format: packFormat) }
+    if (legacyForge) {
+        filesMatching('cbbg.forge.smoke.mixins.json') {
+            filter { line -> line.replace('"ForgeHudBatchingMixin"', '"ForgeShutdownObservation", "ForgeHudBatchingMixin"') }
+        }
+    }
     inputs.property 'loaderMajor', loaderMajor
     filesMatching('META-INF/mods.toml') { expand(loader_major: loaderMajor) }
     from(new File(repositoryRoot, 'renderers/modern/src/gametest/resources')) {

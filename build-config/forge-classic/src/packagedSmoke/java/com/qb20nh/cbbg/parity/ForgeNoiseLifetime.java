@@ -53,7 +53,7 @@ public final class ForgeNoiseLifetime {
     return true;
   }
 
-  static void afterShutdown() {
+  public static void afterShutdown() {
     long context = GLFW.glfwGetCurrentContext();
     if (context == 0 || context != Minecraft.getInstance().getWindow().getWindow()) {
       throw new AssertionError("Client OpenGL context ended before the shutdown observation");

@@ -45,16 +45,11 @@ final class ClassicLocalesSmoke {
     this.presentations = presentations;
     this.parent = parent;
     originalLocale = ClassicSmokePlatform.language(client);
-    var resources =
-        client
-            .getResourceManager()
-            .listResources(
-                "lang", id -> id.getNamespace().equals("cbbg") && id.getPath().endsWith(".json"));
-    for (var entry : resources.entrySet()) {
-      String path = entry.getKey().getPath();
+    for (var id : ClassicSmokeApi.locales(client)) {
+      String path = id.getPath();
       String locale = path.substring(5, path.length() - 5);
       Map<String, String> translations = new TreeMap<>();
-      try (var stream = entry.getValue().open()) {
+      try (var stream = ClassicSmokeApi.open(client, id)) {
         Language.loadFromJson(stream, translations::put);
       }
       if (translations.isEmpty() || client.getLanguageManager().getLanguage(locale) == null) {
