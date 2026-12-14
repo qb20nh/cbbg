@@ -145,6 +145,15 @@ class FabricProfileTests(unittest.TestCase):
                 packages[path.name] = package
         self.assertNotEqual(packages['26.3-fabric-linux-x86_64.json'], packages['26.3-quilt-linux-x86_64.json'])
 
+    def test_library_batches_serialize_writes_to_the_same_base_jar(self):
+        base = {'name': 'org.lwjgl:lwjgl-opengl:3.2.2'}
+        native = dict(base, natives={'linux': 'natives-linux'})
+        classified = {'name': base['name'] + ':natives-linux'}
+        other = {'name': 'org.lwjgl:lwjgl-openal:3.2.2'}
+        libraries = [base, native, other, classified]
+        self.assertEqual([[base, other], [native], [classified]], installer.library_batches(libraries))
+        self.assertEqual([base, native, other, classified], libraries)
+
     def test_parent_checked_before_use(self):
         digest = hashlib.sha256(b'{}').hexdigest()
         download = unittest.mock.Mock()
