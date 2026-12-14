@@ -4,6 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.config.gui.Gl2Settings.Setting;
 import com.qb20nh.cbbg.render.FabricDither;
+import com.qb20nh.cbbg.render.Gl2Dither;
+import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -23,7 +25,7 @@ import org.jspecify.annotations.Nullable;
 public final class CbbgConfigScreen extends Screen {
   private final @Nullable Screen parent;
   final Map<AbstractWidget, String> tips = new HashMap<>();
-  private @Nullable SeedField seed;
+  private final Gl2Controls controls = new Gl2Controls();
   private int top;
 
   public CbbgConfigScreen(@Nullable Screen parent) {
@@ -35,7 +37,7 @@ public final class CbbgConfigScreen extends Screen {
     return new TranslatableComponent("cbbg.config." + key, args);
   }
 
-  private static Component label(String key, Object value) {
+  static Component label(String key, Object value) {
     return text("labeled_value", text(key), value);
   }
 
@@ -56,45 +58,29 @@ public final class CbbgConfigScreen extends Screen {
 
   @Override
   protected void init() {
-    Minecraft.getInstance().keyboardHandler.setSendRepeatsToGui(true);
-    tips.clear();
-    top = (height - 220) / 2;
-    seed = new Gl2Controls().populate(this, width / 2 - 100, top + 19, seed);
+    top = controls.init(this, width, height);
   }
 
   void setControlsActive(boolean active) {
     for (AbstractWidget widget : buttons) widget.active = active;
   }
 
-  boolean failed() {
-    return FabricDither.renderer().hasFailed();
+  static Gl2Dither renderer() {
+    return FabricDither.renderer();
   }
 
-  void confirmGeneration() {
-    CbbgConfig config = CbbgConfig.get();
-    Minecraft client = Minecraft.getInstance();
-    client.setScreen(
-        new ConfirmScreen(
-            confirmed -> {
-              if (confirmed) FabricDither.renderer().regenerate();
-              client.setScreen(this);
-            },
-            text("confirm.regenerate_stbn.title"),
-            text(
-                "confirm.regenerate_stbn.message",
-                config.stbnSize(),
-                config.stbnDepth(),
-                config.stbnSeed())));
+  static void showConfirmation(BooleanConsumer callback, Component title, Component message) {
+    Minecraft.getInstance().setScreen(new ConfirmScreen(callback, title, message));
   }
 
   @Override
   public void tick() {
-    if (seed != null) seed.tick();
+    controls.tick();
   }
 
   @Override
   public void removed() {
-    Minecraft.getInstance().keyboardHandler.setSendRepeatsToGui(false);
+    controls.removed();
   }
 
   @Override
@@ -107,11 +93,9 @@ public final class CbbgConfigScreen extends Screen {
     renderBackground(stack);
     drawCenteredString(stack, font, title, width / 2, top, 0xFFFFFF);
     font.draw(stack, text("seed.label"), width / 2 - 100, top + 97, 0xAAAAAA);
-    if (failed()) {
-      drawCenteredString(
-          stack, font, text("status.disabled_render_error"), width / 2, top + 167, 0xFF5555);
-    } else if (CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-      drawCenteredString(stack, font, text("status.mode_disabled"), width / 2, top + 167, 0xAAAAAA);
+    Gl2Controls.Status status = Gl2Controls.status();
+    if (status != null) {
+      drawCenteredString(stack, font, text(status.key), width / 2, top + 167, status.color);
     }
     super.render(stack, mouseX, mouseY, delta);
     for (Map.Entry<AbstractWidget, String> tip : tips.entrySet()) {
@@ -135,23 +119,9 @@ public final class CbbgConfigScreen extends Screen {
     }
   }
 
-  static final class Slider extends AbstractSliderButton {
-    private final Setting setting;
-
-    Slider(int x, int y, int width, Setting setting) {
+  abstract static class SliderBase extends AbstractSliderButton {
+    SliderBase(int x, int y, int width, Setting setting) {
       super(x, y, width, 20, text(setting.label), setting.position(CbbgConfig.get()));
-      this.setting = setting;
-      updateMessage();
-    }
-
-    @Override
-    protected void updateMessage() {
-      setMessage(label(setting.label, setting.display(value)));
-    }
-
-    @Override
-    protected void applyValue() {
-      setting.apply(value);
     }
   }
 }
