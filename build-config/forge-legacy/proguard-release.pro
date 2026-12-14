@@ -2,6 +2,7 @@
 
 # Legacy Forge discovers these classes through metadata, annotations and reflection.
 -keep class com.qb20nh.cbbg.loading.CbbgLoadingPlugin { *; }
+-keep class com.qb20nh.cbbg.loading.LegacyLoadingPlugin { public <methods>; }
 -keep class com.qb20nh.cbbg.CbbgForge {
     public <init>();
     @net.minecraftforge.fml.common.Mod$EventHandler <methods>;

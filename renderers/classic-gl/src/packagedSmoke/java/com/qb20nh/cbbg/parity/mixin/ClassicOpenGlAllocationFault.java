@@ -35,10 +35,7 @@ abstract class ClassicOpenGlAllocationFault {
         throw new AssertionError("OpenGL allocation fixture reached previously defined storage");
       }
       System.out.println(
-          "CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size="
-              + width
-              + "x"
-              + height);
+          "CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size=" + width + "x" + height);
       ci.cancel();
     }
   }
