@@ -81,7 +81,7 @@ public final class CbbgConfigScreen extends Screen {
         font,
         Component.translatable("cbbg.config.seed.label").append(":"),
         cx - 100,
-        top + 132,
+        top + 108,
         0xFFAAAAAA,
         false);
     if (IrisCompat.isShaderPackActive()) {

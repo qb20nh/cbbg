@@ -121,7 +121,7 @@ public final class CbbgClientCommands<S> {
                           return 1;
                         }))
             .then(modeCommand(resetAfterToggle))
-            .then(formatCommand(resetAfterToggle))
+            .then(formatCommand())
             .then(stbnCommand(reloadStbn))
             .then(notificationCommand()));
   }
@@ -180,7 +180,7 @@ public final class CbbgClientCommands<S> {
                             })));
   }
 
-  private LiteralArgumentBuilder<S> formatCommand(Runnable resetAfterToggle) {
+  private LiteralArgumentBuilder<S> formatCommand() {
     return literal(ARG_FORMAT)
         .executes(
             ctx -> {
@@ -196,10 +196,7 @@ public final class CbbgClientCommands<S> {
                     argument(ARG_FORMAT, STRING_ARG)
                         .suggests(
                             suggestions.apply(
-                                new String[] {
-                                  CbbgConfig.PixelFormat.RGBA16F.getSerializedName(),
-                                  CbbgConfig.PixelFormat.RGBA32F.getSerializedName()
-                                }))
+                                new String[] {CbbgConfig.PixelFormat.RGBA16F.getSerializedName()}))
                         .executes(
                             ctx -> {
                               String fmtName = StringArgumentType.getString(ctx, ARG_FORMAT);
@@ -225,7 +222,7 @@ public final class CbbgClientCommands<S> {
                                 }
 
                                 CbbgConfig.setPixelFormat(fmt);
-                                resetAfterToggle.run(); // Re-init texture with new format
+                                if (fmt != CbbgConfig.PixelFormat.RGBA16F) return 1;
                                 sendFeedback(
                                     ctx.getSource(),
                                     Text.translatable(

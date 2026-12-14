@@ -76,21 +76,6 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
                 CbbgConfig.PixelFormat.RGBA16F,
                 CbbgConfig.get().pixelFormat(),
                 "opening settings preserves the existing pixel format");
-            assertEquals(
-                CbbgConfig.PixelFormat.RGBA16F, w.format.getValue(), "existing format label");
-            assertTrue(w.format.active, "Existing pixel format must remain editable");
-            // Cycling the selector must stay on the only supported format.
-            for (int clickIndex = 0; clickIndex < 2; clickIndex++) {
-              w.format.onClick(
-                  new MouseButtonEvent(centerX(w.format), centerY(w.format), click), false);
-              assertEquals(
-                  CbbgConfig.PixelFormat.RGBA16F,
-                  CbbgConfig.get().pixelFormat(),
-                  "selectable pixel format");
-              assertEquals(
-                  CbbgConfig.PixelFormat.RGBA16F, w.format.getValue(), "selected format label");
-            }
-
             // Strength slider: click near max
             w.strength.onClick(
                 new MouseButtonEvent(maxClickX(w.strength), centerY(w.strength), click), false);
@@ -222,7 +207,6 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
 
   private record ScreenWidgets(
       CycleButton<?> mode,
-      CycleButton<?> format,
       AbstractSliderButton strength,
       AbstractSliderButton stbnSize,
       AbstractSliderButton stbnDepth,
@@ -242,23 +226,22 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
         widgets.add(child);
       }
 
-      if (widgets.size() < 10) {
+      if (widgets.size() < 9) {
         throw new IllegalStateException(
-            "Expected >= 10 widgets, got " + widgets.size() + ": " + widgets);
+            "Expected >= 9 widgets, got " + widgets.size() + ": " + widgets);
       }
 
       // skipcq: JAVA-W1035
       return new ScreenWidgets(
           cast(widgets.get(0), CycleButton.class, "mode"),
-          cast(widgets.get(1), CycleButton.class, "format"),
-          cast(widgets.get(2), AbstractSliderButton.class, "strength"),
-          cast(widgets.get(3), AbstractSliderButton.class, "stbnSize"),
-          cast(widgets.get(4), AbstractSliderButton.class, "stbnDepth"),
-          cast(widgets.get(5), EditBox.class, "seed"),
-          cast(widgets.get(6), Button.class, "generate"),
-          cast(widgets.get(7), CycleButton.class, "notifyChat"),
-          cast(widgets.get(8), CycleButton.class, "notifyToast"),
-          cast(widgets.get(9), Button.class, "done"));
+          cast(widgets.get(1), AbstractSliderButton.class, "strength"),
+          cast(widgets.get(2), AbstractSliderButton.class, "stbnSize"),
+          cast(widgets.get(3), AbstractSliderButton.class, "stbnDepth"),
+          cast(widgets.get(4), EditBox.class, "seed"),
+          cast(widgets.get(5), Button.class, "generate"),
+          cast(widgets.get(6), CycleButton.class, "notifyChat"),
+          cast(widgets.get(7), CycleButton.class, "notifyToast"),
+          cast(widgets.get(8), Button.class, "done"));
     }
   }
 

@@ -25,9 +25,7 @@ public final class ClassicFramebuffers {
   private static CbbgConfig.@Nullable PixelFormat previousFormat;
   private static boolean previousActive;
   private static BooleanSupplier noFloatFormats =
-      () ->
-          Boolean.FALSE.equals(SUPPORTED.get(CbbgConfig.PixelFormat.RGBA16F))
-              && Boolean.FALSE.equals(SUPPORTED.get(CbbgConfig.PixelFormat.RGBA32F));
+      () -> Boolean.FALSE.equals(SUPPORTED.get(CbbgConfig.PixelFormat.RGBA16F));
 
   private ClassicFramebuffers() {}
 
@@ -113,10 +111,19 @@ public final class ClassicFramebuffers {
           GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
       int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
       int error = GL11.glGetError();
-      return status == GL30.GL_FRAMEBUFFER_COMPLETE
-          && error == GL11.GL_NO_ERROR
-          && GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
-              == format;
+      boolean supported =
+          status == GL30.GL_FRAMEBUFFER_COMPLETE
+              && error == GL11.GL_NO_ERROR
+              && GL11.glGetTexLevelParameteri(
+                      GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+                  == format;
+      if (!supported)
+        Cbbg.LOGGER.error(
+            "Classic framebuffer probe failed for format {} (status {}, GL {})",
+            format,
+            status,
+            error);
+      return supported;
     } finally {
       GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readBinding);
       GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawBinding);

@@ -45,6 +45,8 @@ public final class FloatAttachments {
             }
           } catch (RuntimeException failure) {
             failures.add(failure);
+            com.qb20nh.cbbg.Cbbg.LOGGER.error(
+                "Could not allocate {} color attachment", candidate, failure);
             return false;
           } finally {
             if (previous == null) FORCED.remove();

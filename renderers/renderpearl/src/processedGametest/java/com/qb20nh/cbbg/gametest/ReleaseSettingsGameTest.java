@@ -72,7 +72,6 @@ public final class ReleaseSettingsGameTest implements FabricClientGameTest {
           context.runOnClient(
               client -> {
                 var ui = ReleaseSettingsUi.from(client.gui.screen());
-                ReleaseSettingsUi.click(ui.format());
                 ReleaseSettingsUi.slide(ui.strength(), 1);
               });
           ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);

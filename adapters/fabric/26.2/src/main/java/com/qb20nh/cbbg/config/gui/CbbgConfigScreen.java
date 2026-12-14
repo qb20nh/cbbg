@@ -30,7 +30,7 @@ public final class CbbgConfigScreen extends Screen {
   private final @Nullable Screen parent;
   private Runnable updateLocks = () -> {};
   private static final int CARD_WIDTH = 260; // Slightly wider for sliders
-  private static final int CARD_HEIGHT = 258; // Extra room for status lines / locking notice
+  private static final int CARD_HEIGHT = 234; // Extra room for status lines / locking notice
   private static final int CARD_BG_COLOR = 0xCC000000; // 80% opacity black
   private static final int CARD_BORDER_COLOR = 0xFF444444; // Dark grey border
 
@@ -104,26 +104,7 @@ public final class CbbgConfigScreen extends Screen {
                       updateLocks.run();
                     }));
 
-    // 1.5 Pixel Format
-    CycleButton<CbbgConfig.PixelFormat> formatButton =
-        this.addRenderableWidget(
-            CycleButton.builder(
-                    CbbgConfigScreen::getPixelFormatName, CbbgConfig.get().pixelFormat())
-                .withValues(CbbgConfig.PixelFormat.RGBA16F)
-                .create(
-                    cx - 100,
-                    yStart + 24,
-                    200,
-                    20,
-                    Component.translatable("cbbg.config.format"),
-                    (_, value) -> {
-                      if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                        return;
-                      }
-                      CbbgConfig.setPixelFormat(value);
-                    }));
-
-    int y = yStart + 48;
+    int y = yStart + 24;
 
     // 2. Strength Slider (0.5-4.0)
     FloatSlider strengthSlider =
@@ -334,7 +315,6 @@ public final class CbbgConfigScreen extends Screen {
           modeButton.active = !lockedByError;
           for (AbstractWidget widget :
               List.of(
-                  formatButton,
                   strengthSlider,
                   sizeSlider,
                   depthSlider,
@@ -413,8 +393,8 @@ public final class CbbgConfigScreen extends Screen {
     context.centeredText(this.font, this.title, cx, y1 + 10, 0xFFFFFFFF);
 
     // Seed Label
-    // Layout: yStart + 48 (strength) + 24 (size/depth) + 24 (seed)
-    int ySeed = cy - CARD_HEIGHT / 2 + 30 + 48 + 24 + 24 + 6;
+    // Layout: yStart + 24 (strength) + 24 (size/depth) + 24 (seed)
+    int ySeed = cy - CARD_HEIGHT / 2 + 30 + 24 + 24 + 24 + 6;
     context.text(
         this.font,
         Component.translatable("cbbg.config.seed.label").append(Component.literal(":")),
@@ -570,9 +550,5 @@ public final class CbbgConfigScreen extends Screen {
     private float getValueFloat() {
       return min + (float) this.value * (max - min);
     }
-  }
-
-  private static Component getPixelFormatName(CbbgConfig.PixelFormat format) {
-    return Component.translatable("cbbg.pixel_format." + format.getSerializedName());
   }
 }

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.qb20nh.cbbg.config.CbbgConfig.PixelFormat;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 @NullMarked
 class FormatPolicyTest {
   @Test
-  void fullCapabilityMatrixPreservesRequestedPrecisionOrFallsBack() {
+  void legacyRequestsFollowHalfPrecisionSupport() {
     for (boolean half : new boolean[] {false, true}) {
       for (boolean full : new boolean[] {false, true}) {
         java.util.function.Predicate<PixelFormat> supported =
@@ -23,14 +23,14 @@ class FormatPolicyTest {
             half ? PixelFormat.RGBA16F : PixelFormat.RGBA8,
             FormatPolicy.effective(PixelFormat.RGBA16F, supported));
         assertEquals(
-            full ? PixelFormat.RGBA32F : half ? PixelFormat.RGBA16F : PixelFormat.RGBA8,
+            half ? PixelFormat.RGBA16F : PixelFormat.RGBA8,
             FormatPolicy.effective(PixelFormat.RGBA32F, supported));
       }
     }
   }
 
   @Test
-  void probesOnlyNeededFormatsInDescendingOrder() {
+  void legacyRequestsOnlyProbeHalfPrecision() {
     List<PixelFormat> probes = new ArrayList<>();
     FormatPolicy.effective(
         null,
@@ -51,7 +51,7 @@ class FormatPolicyTest {
           probes.add(format);
           return false;
         });
-    assertEquals(Arrays.asList(PixelFormat.RGBA32F, PixelFormat.RGBA16F), probes);
+    assertEquals(Collections.singletonList(PixelFormat.RGBA16F), probes);
     probes.clear();
     FormatPolicy.effective(
         PixelFormat.RGBA32F,
@@ -59,6 +59,6 @@ class FormatPolicyTest {
           probes.add(format);
           return true;
         });
-    assertEquals(Arrays.asList(PixelFormat.RGBA32F), probes);
+    assertEquals(Collections.singletonList(PixelFormat.RGBA16F), probes);
   }
 }
