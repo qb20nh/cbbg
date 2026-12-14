@@ -1,0 +1,106 @@
+package com.qb20nh.cbbg.parity;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screen.MainMenuScreen;
+import net.minecraft.client.renderer.texture.NativeImage;
+import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.util.ScreenShotHelper;
+import net.minecraftforge.client.event.ClientChatEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.jspecify.annotations.NullMarked;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+
+/** Exercises the installed Java 8 mod through Forge events and Minecraft's screenshot path. */
+@NullMarked
+@Mod("cbbg_installed_smoke")
+public final class ForgeGl2Smoke {
+  private static final String[] MODES = {"enabled", "demo", "disabled", "enabled"};
+  private int step;
+  private int frames;
+
+  public ForgeGl2Smoke() {
+    MinecraftForge.EVENT_BUS.register(this);
+  }
+
+  @SubscribeEvent
+  public void tick(TickEvent.RenderTickEvent event) {
+    if (event.phase != TickEvent.Phase.END || step == MODES.length) return;
+    Minecraft client = Minecraft.getInstance();
+    if (!(client.screen instanceof MainMenuScreen)
+        || client.getOverlay() != null
+        || ++frames % 30 != 0) return;
+    Framebuffer target = client.getMainRenderTarget();
+    int format = textureFormat(target);
+    if (format != (step == 2 ? GL11.GL_RGBA8 : GL30.GL_RGBA16F))
+      throw new IllegalStateException("Unexpected framebuffer format " + format + " at " + step);
+    if (!checkPixels(target)) {
+      if (frames >= 1800) throw new IllegalStateException("Noise did not become ready");
+      return;
+    }
+    System.out.println("CBBG GL2 " + MODES[step] + " format=" + format);
+    frames = 0;
+    if (++step == MODES.length) {
+      System.out.println("CBBG GL2 PASS");
+      client.stop();
+    } else if (!MinecraftForge.EVENT_BUS.post(
+        new ClientChatEvent("/cbbg mode set " + MODES[step]))) {
+      throw new IllegalStateException("CBBG did not handle the mode command");
+    }
+  }
+
+  private static int textureFormat(Framebuffer target) {
+    int previous = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+    try {
+      GL11.glBindTexture(GL11.GL_TEXTURE_2D, target.getColorTextureId());
+      return GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+    } finally {
+      GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
+    }
+  }
+
+  private boolean checkPixels(Framebuffer target) {
+    int previous = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+    GL11.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_SCISSOR_BIT);
+    try {
+      GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, target.frameBufferId);
+      GL11.glDisable(GL11.GL_SCISSOR_TEST);
+      GL11.glColorMask(true, true, true, true);
+      GL11.glClearColor(0.25f, 0.25f, 0.25f, 1f);
+      GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+    } finally {
+      GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previous);
+      GL11.glPopAttrib();
+    }
+    try (NativeImage image = ScreenShotHelper.takeScreenshot(target.width, target.height, target)) {
+      int mid = image.getWidth() / 2;
+      int y = image.getHeight() / 2;
+      int divider = image.getPixelRGBA(mid, y) & 255;
+      int left = image.getPixelRGBA(2, y) & 255;
+      boolean leftVaried = false;
+      int first = image.getPixelRGBA(mid + 2, y) & 255;
+      boolean varied = false;
+      for (int x = 2; x < mid - 2; x++) {
+        int before = image.getPixelRGBA(x, y) & 255;
+        leftVaried |= before != left;
+        if ((step == 1 || step == 2) && before != 64)
+          throw new IllegalStateException("Unexpected noise on undithered half");
+        int red = image.getPixelRGBA(mid + x, y) & 255;
+        if (red < 62 || red > 65) throw new IllegalStateException("Invalid dithered pixel");
+        varied |= red != first;
+      }
+      if (step == 0 || step == 3) return leftVaried && varied;
+      if (step == 2) {
+        if (varied || first != 64) throw new IllegalStateException("Noise while disabled");
+      } else {
+        System.out.println("CBBG GL2 demo divider=" + divider + " varied=" + varied);
+        if (!varied || divider < 189 || divider > 193)
+          throw new IllegalStateException("Missing demo noise or divider");
+      }
+      return true;
+    }
+  }
+}
