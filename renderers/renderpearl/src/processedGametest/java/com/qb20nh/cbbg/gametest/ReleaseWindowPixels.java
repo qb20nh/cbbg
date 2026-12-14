@@ -23,7 +23,8 @@ import org.lwjgl.opengl.GL30;
 /** Compares native-window pixels with the existing RGBA8 pass for the same noise frame. */
 @NullMarked
 public final class ReleaseWindowPixels implements FabricClientGameTest {
-  private static final String OWNER = "com.qb20nh.cbbg.render.DitherPresentation";
+  private static final String SCREENSHOT_OWNER = "com.qb20nh.cbbg.render.DitherPresentation";
+  private static final String WINDOW_OWNER = "com.qb20nh.cbbg.render.WindowDitherPresentation";
 
   public ReleaseWindowPixels() {}
 
@@ -59,6 +60,7 @@ public final class ReleaseWindowPixels implements FabricClientGameTest {
     Object output =
         invoke(
             method(
+                SCREENSHOT_OWNER,
                 "com.mojang.blaze3d.pipeline.TextureTarget"
                     + " screenshot(com.mojang.renderpearl.api.textures.GpuTextureView)",
                 GpuTextureView.class),
@@ -82,12 +84,15 @@ public final class ReleaseWindowPixels implements FabricClientGameTest {
       GpuTextureView input = Objects.requireNonNull(source.getColorTextureView());
       Method window =
           method(
+              WINDOW_OWNER,
               "boolean presentToWindow(com.mojang.renderpearl.api.textures.GpuTextureView,int,int)",
               GpuTextureView.class,
               int.class,
               int.class);
+      Method drawBuffer = method(WINDOW_OWNER, "int windowDrawBuffer()");
       Method screenshot =
           method(
+              SCREENSHOT_OWNER,
               "com.mojang.blaze3d.pipeline.TextureTarget"
                   + " screenshot(com.mojang.renderpearl.api.textures.GpuTextureView)",
               GpuTextureView.class);
@@ -107,11 +112,7 @@ public final class ReleaseWindowPixels implements FabricClientGameTest {
         }
         checkGl("after direct draw");
         byte[] actual =
-            readPixels(
-                0,
-                width,
-                height,
-                (Integer) Objects.requireNonNull(invoke(method("int windowDrawBuffer()"))));
+            readPixels(0, width, height, (Integer) Objects.requireNonNull(invoke(drawBuffer)));
         checkGl("after window readback");
         int red = Byte.toUnsignedInt(actual[0]);
         int green = Byte.toUnsignedInt(actual[1]);
@@ -206,11 +207,11 @@ public final class ReleaseWindowPixels implements FabricClientGameTest {
     }
   }
 
-  private static Method method(String signature, Class<?>... arguments) {
+  private static Method method(String owner, String signature, Class<?>... arguments) {
     try {
-      Class<?> type = Class.forName(ReleaseMapping.className(OWNER));
+      Class<?> type = Class.forName(ReleaseMapping.className(owner));
       Method method =
-          type.getDeclaredMethod(ReleaseMapping.memberName(OWNER, signature), arguments);
+          type.getDeclaredMethod(ReleaseMapping.memberName(owner, signature), arguments);
       method.setAccessible(true);
       return method;
     } catch (ReflectiveOperationException failure) {

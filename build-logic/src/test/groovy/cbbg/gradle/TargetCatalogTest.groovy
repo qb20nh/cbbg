@@ -122,7 +122,7 @@ class TargetCatalogTest {
         }
         assertTrue(assertThrows(IllegalArgumentException) { catalog.select('unknown') }
                 .message.contains('Unknown targets'))
-        assertTrue(assertThrows(IllegalArgumentException) { catalog.matrix('26.3-quilt', true) }
+        assertTrue(assertThrows(IllegalArgumentException) { catalog.matrix('26.4-pre-2-fabric', true) }
                 .message.contains('not implemented'))
         Map pending = copyData()
         target(pending, '26.3-fabric').implemented = false
@@ -158,7 +158,7 @@ class TargetCatalogTest {
         String unknown = assertThrows(IllegalArgumentException) { catalog.select('26.3') }.message
         assertTrue(unknown.contains('26.3-fabric'), unknown)
         assertTrue(unknown.contains('targets.json'), unknown)
-        String pending = assertThrows(IllegalArgumentException) { catalog.select('26.3-quilt', true) }.message
+        String pending = assertThrows(IllegalArgumentException) { catalog.select('26.4-pre-2-fabric', true) }.message
         assertTrue(pending.contains('26.3-fabric'), pending)
         assertTrue(pending.contains('Implemented targets'), pending)
         String missing = assertThrows(IllegalArgumentException) {
