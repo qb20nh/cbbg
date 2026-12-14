@@ -17,6 +17,21 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
         self.args = SimpleNamespace(bundle=self.bundle, catalog=ROOT / 'targets.json', source_commit='a' * 40,
                                     candidate_sha256='b' * 64, driver_sha256='c' * 64, runner_sha256='d' * 64)
 
+    def test_older_forge_matrix_requires_every_plain_graphics_suite(self):
+        for target in ('1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target):
+                self.args.target = target
+                self.args.candidate_matrix = True
+                report = audit(self.args)
+                self.assertEqual(report['target'], target)
+                self.assertFalse(report['candidateMatrixComplete'])
+                expected = {'smoke', *CANDIDATE_SUITES} - {'restart', 'reduced-context'}
+                self.assertEqual([(r['loader'], r['profile']) for r in report['runs']],
+                                 [('forge', 'none')] * len(expected))
+                self.assertEqual({r['suite'] for r in report['runs']}, expected)
+                with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):
+                    candidate_runs(load_catalog(), SCENARIO_CONTRACT, target)
+
     def test_all_catalog_profiles_and_restart_on_each_loader(self):
         required = required_runs(load_catalog())
         profiles = ('none', 'embeddium', 'immediatelyfast', 'oculus', 'renderscale',

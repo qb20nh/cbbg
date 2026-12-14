@@ -73,6 +73,10 @@ class CandidateManifest {
         }
     }
 
+    static Set<String> forgeLoaders(String targetId) {
+        targetId in ['1.18.2-forge', '1.19.2-forge'] ? ['forge'] as Set : FORGE_LOADERS
+    }
+
     static boolean usesClassicForgeLocks(Map target) {
         target.loader == 'forge' && target.buildProfile != 'forge-modern'
     }
@@ -121,18 +125,18 @@ class CandidateManifest {
                 (target.containsKey(LIBRARY) ? [LIBRARY, LIBRARY_SOURCES] : []) +
                 (target.containsKey(LIBRARY_PROVENANCE) ? [LIBRARY_PROVENANCE] : []) +
                 (target.containsKey('sbom') ? ['sbom'] : [])).collect { target[it] as Map } +
-                testInputs(tests) +
+                testInputs(tests, target.id as String) +
                 tests.drivers.values().collect { it as Map } +
                 (tests.containsKey('test_dependencies') ? [tests.test_dependencies as Map] : [])
     }
-    private static List<Map> testInputs(Map tests) {
+    private static List<Map> testInputs(Map tests, String targetId) {
         List<Map> common = [tests.catalog as Map, tests.contract as Map]
         if (!tests.containsKey('runtime_locks')) {
             return common + ['ordinary_metadata', 'runtime_lock', 'dependency_lock'].collect { tests[it] as Map }
         }
-        if (!(tests.runtime_locks instanceof Map) || tests.runtime_locks.keySet() != FORGE_LOADERS ||
+        if (!(tests.runtime_locks instanceof Map) || tests.runtime_locks.keySet() != forgeLoaders(targetId) ||
                 ['ordinary_metadata', 'runtime_lock', 'dependency_lock'].any { tests.containsKey(it) }) {
-            throw new GradleException('Candidate requires exactly the Forge and early NeoForge runtime locks')
+            throw new GradleException('Candidate requires the exact runtime locks for ' + targetId)
         }
         common + tests.runtime_locks.values().collect { it as Map }
     }
