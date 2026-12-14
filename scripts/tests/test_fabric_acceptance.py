@@ -242,14 +242,21 @@ class FabricAcceptanceTests(unittest.TestCase):
             required_runs(target, contract)
 
     def test_library_consumer_uses_only_its_independent_profile(self):
-        for target_id in ('1.21.1-fabric', '1.21.11-fabric', '26.1-fabric',
-                          '26.1.1-fabric', '26.1.2-fabric', '26.2-fabric', '26.3-fabric'):
-            target = select_targets(load_catalog(), target_id)[0]
-            contract = read_json(ROOT / ('runtime-locks/lib/' + target_id + '-scenarios.json'))
-            runs = required_runs(target, contract)
-            self.assertEqual({('none', backend) for backend in target['backends']},
-                             {(run['profile'], run['backend']) for run in runs})
-            self.assertTrue(all(run['suite'] == 'ordinary' for run in runs))
+        catalog = load_catalog()
+        for target in catalog['targets']:
+            if not target['implemented']:
+                continue
+            owner, = select_targets(catalog, target.get('artifactOf', target['id']))
+            if owner['buildProfile'] not in ('fabric-modern', 'fabric-upstream'):
+                continue
+            with self.subTest(target=target['id']):
+                contract = read_json(ROOT / 'runtime-locks/lib' / (target['id'] + '-scenarios.json'))
+                self.assertEqual(target['id'], contract['target'])
+                self.assertEqual('lib', contract['product'])
+                runs = required_runs(target, contract)
+                self.assertEqual({('none', backend) for backend in target['backends']},
+                                 {(run['profile'], run['backend']) for run in runs})
+                self.assertTrue(all(run['suite'] == 'ordinary' for run in runs))
 
     def test_sulkan_vulkan_suspension_has_own_profile(self):
         runs = required_runs(self.target, self.contract)
