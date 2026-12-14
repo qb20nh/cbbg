@@ -46,7 +46,13 @@ def check_installed_jars(game, args, target, identity):
         if Path(artifact).name != artifact or not artifact.endswith('.jar'):
             raise ValueError('Invalid installed JAR name')
         installed[artifact] = checked_file(game, {'path': 'mods/' + artifact, 'sha256': checksum})
-    if {path.name for path in (game / 'mods').iterdir()} != installed.keys():
+    entries = {path.name for path in (game / 'mods').iterdir()}
+    # Angelica creates the version directory even when it installs no nested mods.
+    if target['id'] == '1.7.10-forge' and args.compat == 'angelica':
+        version_dir = game / 'mods/1.7.10'
+        if not version_dir.is_symlink() and version_dir.is_dir() and not any(version_dir.iterdir()):
+            entries.remove(version_dir.name)
+    if entries != installed.keys():
         raise ValueError('Installed JAR inventory differs')
     _, hashes = launcher.selected_artifacts(target, SimpleNamespace(
         compat=args.compat, candidate=installed[identity['candidate']], driver=installed[identity['driver']],

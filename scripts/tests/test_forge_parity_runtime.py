@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import forge_parity_runtime as launcher
 from forge_parity_runtime import observe, run, selected_artifacts
-from forge_run_evidence import verify
+from forge_run_evidence import check_installed_jars, verify
 from forge_smoke_matrix import audit
 from parity_evidence import digest
 
@@ -43,6 +43,30 @@ class ForgeLauncherTests(unittest.TestCase):
                     launcher.checked_dependencies(target, {dependency}, spec)
                 with self.assertRaisesRegex(ValueError, 'Expected dependencies'):
                     launcher.checked_dependencies(target, {dependency}, [])
+
+    def test_angelica_allows_only_an_empty_version_directory(self):
+        directory = self.game / 'mods/1.7.10'
+        directory.mkdir(parents=True)
+        args = SimpleNamespace(compat='angelica', candidate_sha256='a', driver_sha256='b')
+        target = {'id': '1.7.10-forge'}
+        mods = {}
+        for name in ('mod.jar', 'driver.jar'):
+            path = directory.parent / name
+            path.write_bytes(b'fixture')
+            mods[name] = digest(path)
+        identity = dict(mods=mods, candidate='mod.jar', driver='driver.jar', dependencies={})
+        with patch.object(launcher, 'selected_artifacts', return_value=([], mods)):
+            check_installed_jars(self.game, args, target, identity)
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, SimpleNamespace(compat='none'), target, identity)
+            (directory / 'extra.jar').write_bytes(b'other')
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, args, target, identity)
+            (directory / 'extra.jar').unlink()
+            directory.rmdir()
+            directory.symlink_to(self.game, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, args, target, identity)
 
     def test_angelica_checks_additional_runtime_jars(self):
         directory = self.game / 'falsepattern'
