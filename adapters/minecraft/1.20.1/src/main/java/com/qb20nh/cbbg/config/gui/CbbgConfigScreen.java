@@ -1,60 +1,15 @@
 package com.qb20nh.cbbg.config.gui;
 
-import com.qb20nh.cbbg.compat.iris.IrisCompat;
-import com.qb20nh.cbbg.config.CbbgConfig;
-import com.qb20nh.cbbg.render.ClassicDither;
-import com.qb20nh.cbbg.render.ClassicFramebuffers;
-import com.qb20nh.cbbg.render.ClassicNoise;
-import java.util.Objects;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 @NullMarked
-public final class CbbgConfigScreen extends Screen {
-  private final @Nullable Screen parent;
-
+public final class CbbgConfigScreen extends ClassicConfigScreen {
   public CbbgConfigScreen(@Nullable Screen parent) {
-    super(Component.translatable("cbbg.config.title"));
-    this.parent = parent;
-  }
-
-  @Override
-  protected void init() {
-    new CbbgConfigWidgets(
-            this::addRenderableWidget,
-            font,
-            width,
-            height,
-            ClassicDither.hasFailed(),
-            this::confirmGeneration,
-            this::onClose)
-        .init();
-  }
-
-  private void confirmGeneration() {
-    CbbgConfig config = CbbgConfig.get();
-    var client = Objects.requireNonNull(minecraft);
-    client.setScreen(
-        new ConfirmScreen(
-            confirmed -> {
-              if (confirmed) ClassicNoise.reload(true);
-              client.setScreen(this);
-            },
-            Component.translatable("cbbg.config.confirm.regenerate_stbn.title"),
-            Component.translatable(
-                "cbbg.config.confirm.regenerate_stbn.message",
-                config.stbnSize(),
-                config.stbnDepth(),
-                config.stbnSeed())));
-  }
-
-  @Override
-  public void onClose() {
-    Objects.requireNonNull(minecraft).setScreen(parent);
+    super(parent);
   }
 
   @Override
@@ -84,34 +39,14 @@ public final class CbbgConfigScreen extends Screen {
         top + 108,
         0xFFAAAAAA,
         false);
-    if (IrisCompat.isShaderPackActive()) {
+    Status status = status();
+    if (status != null) {
       graphics.drawCenteredString(
           font,
-          Component.translatable("cbbg.config.status.iris_active"),
+          Component.translatable(status.key),
           cx,
           top + CbbgConfigWidgets.CARD_HEIGHT - 36,
-          0xFFFFAA00);
-    } else if (ClassicDither.hasFailed()) {
-      graphics.drawCenteredString(
-          font,
-          Component.translatable("cbbg.config.status.disabled_render_error"),
-          cx,
-          top + CbbgConfigWidgets.CARD_HEIGHT - 36,
-          0xFFFF5555);
-    } else if (ClassicFramebuffers.hasDetectedNoFloatFormats()) {
-      graphics.drawCenteredString(
-          font,
-          Component.translatable("cbbg.config.status.no_float_formats"),
-          cx,
-          top + CbbgConfigWidgets.CARD_HEIGHT - 36,
-          0xFFFFAA00);
-    } else if (CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-      graphics.drawCenteredString(
-          font,
-          Component.translatable("cbbg.config.status.mode_disabled"),
-          cx,
-          top + CbbgConfigWidgets.CARD_HEIGHT - 36,
-          0xFFAAAAAA);
+          status.color);
     }
     super.render(graphics, mouseX, mouseY, partialTick);
   }

@@ -75,6 +75,32 @@ final class CbbgConfigWidgets {
   private static final Component TOOLTIP_GENERATE_STBN =
       Text.translatable("cbbg.config.tooltip.generate_stbn");
 
+  private boolean editable() {
+    return !lockedByError && CbbgConfig.get().mode() != CbbgConfig.Mode.DISABLED;
+  }
+
+  private void generate(EditBox seed) {
+    if (!editable()) return;
+    try {
+      CbbgConfig.setStbnSeed(parseSeed(seed.getValue()));
+    } catch (NumberFormatException invalidSeed) {
+      return;
+    }
+    confirmGeneration.run();
+  }
+
+  private void updateSeed(String value, EditBox seed, Button generate) {
+    if (!editable()) return;
+    try {
+      CbbgConfig.setStbnSeed(parseSeed(value));
+      seed.setTextColor(0xFFE0E0E0);
+      generate.active = true;
+    } catch (NumberFormatException invalidSeed) {
+      seed.setTextColor(0xFFFF5555);
+      generate.active = false;
+    }
+  }
+
   void init() {
     EditBox seedEdit;
     int cx = this.width / 2;
@@ -118,10 +144,7 @@ final class CbbgConfigWidgets {
             4.0f,
             CbbgConfig.get().strength(),
             v -> {
-              if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                return;
-              }
-              CbbgConfig.setStrength((float) v);
+              if (editable()) CbbgConfig.setStrength((float) v);
             });
     WidgetPlatform.tooltip(strengthSlider, TOOLTIP_STRENGTH);
     this.add(strengthSlider);
@@ -140,10 +163,7 @@ final class CbbgConfigWidgets {
             256,
             CbbgConfig.get().stbnSize(),
             v -> {
-              if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                return;
-              }
-              CbbgConfig.setStbnSize(v);
+              if (editable()) CbbgConfig.setStbnSize(v);
             });
     WidgetPlatform.tooltip(sizeSlider, TOOLTIP_STBN_SIZE);
     this.add(sizeSlider);
@@ -160,10 +180,7 @@ final class CbbgConfigWidgets {
             128,
             CbbgConfig.get().stbnDepth(),
             v -> {
-              if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                return;
-              }
-              CbbgConfig.setStbnDepth(v);
+              if (editable()) CbbgConfig.setStbnDepth(v);
             });
     WidgetPlatform.tooltip(depthSlider, TOOLTIP_STBN_DEPTH);
     this.add(depthSlider);
@@ -185,37 +202,14 @@ final class CbbgConfigWidgets {
         this.add(
             WidgetPlatform.button(
                 Text.translatable("cbbg.config.button.generate_stbn"),
-                b -> {
-                  if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                    return;
-                  }
-                  try {
-                    CbbgConfig.setStbnSeed(parseSeed(seedEdit.getValue()));
-                  } catch (NumberFormatException ignored) {
-                    return;
-                  }
-                  confirmGeneration.run();
-                },
+                b -> generate(seedEdit),
                 cx - 100,
                 y,
                 200,
                 20,
                 TOOLTIP_GENERATE_STBN));
 
-    seedEdit.setResponder(
-        s -> {
-          if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-            return;
-          }
-          try {
-            CbbgConfig.setStbnSeed(parseSeed(s));
-            seedEdit.setTextColor(0xFFE0E0E0);
-            generateButton.active = true;
-          } catch (NumberFormatException invalidSeed) {
-            seedEdit.setTextColor(0xFFFF5555);
-            generateButton.active = false;
-          }
-        });
+    seedEdit.setResponder(value -> updateSeed(value, seedEdit, generateButton));
 
     y += 28;
 
@@ -230,10 +224,7 @@ final class CbbgConfigWidgets {
                     20,
                     Text.translatable("cbbg.config.notify.chat"),
                     (b, val) -> {
-                      if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                        return;
-                      }
-                      CbbgConfig.setNotifyChat(val);
+                      if (editable()) CbbgConfig.setNotifyChat(val);
                     }));
 
     CycleButton<Boolean> toastNotifyButton =
@@ -246,10 +237,7 @@ final class CbbgConfigWidgets {
                     20,
                     Text.translatable("cbbg.config.notify.toast"),
                     (b, val) -> {
-                      if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                        return;
-                      }
-                      CbbgConfig.setNotifyToast(val);
+                      if (editable()) CbbgConfig.setNotifyToast(val);
                     }));
 
     y += 24;
@@ -267,7 +255,7 @@ final class CbbgConfigWidgets {
 
     updateLocks =
         () -> {
-          boolean active = !lockedByError && CbbgConfig.get().mode() != CbbgConfig.Mode.DISABLED;
+          boolean active = editable();
           modeButton.active = !lockedByError;
           for (AbstractWidget widget :
               List.of(
