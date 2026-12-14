@@ -1,6 +1,6 @@
 package com.qb20nh.cbbg.mixin;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
@@ -9,6 +9,7 @@ import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.NullMarked;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,14 +21,16 @@ abstract class DebugProfileCompatibilityMixin {
   @Shadow @Final
   private static Map<DebugScreenProfile, Map<Identifier, DebugScreenEntryStatus>> PROFILES_MUTABLE;
 
-  @Inject(method = "registerModdedDebugEntries", at = @At("RETURN"))
+  @Shadow @Final @Mutable
+  private static Map<DebugScreenProfile, Map<Identifier, DebugScreenEntryStatus>> PROFILES;
+
+  @Inject(method = "registerModdedDebugEntries", at = @At("HEAD"))
   private static void cbbg$syncDebugProfiles(CallbackInfo ci) {
-    // ImmediatelyFast copies the visible profiles before NeoForge posts its registration event.
-    for (var profile : PROFILES_MUTABLE.entrySet()) {
-      var visible = DebugScreenEntries.PROFILES.get(profile.getKey());
-      if (visible instanceof HashMap<?, ?>) {
-        profile.getValue().forEach(visible::putIfAbsent);
-      }
+    // ImmediatelyFast and RenderScale add entries to detached copies during class initialization.
+    // Seed NeoForge's event with those entries and restore its live, read-only view.
+    if (!PROFILES.equals(PROFILES_MUTABLE)) {
+      PROFILES_MUTABLE.putAll(PROFILES);
+      PROFILES = Collections.unmodifiableMap(PROFILES_MUTABLE);
     }
   }
 }
