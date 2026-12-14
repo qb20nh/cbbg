@@ -400,11 +400,13 @@ class ClassicScenarioTests(unittest.TestCase):
                        + f'CBBG_CLASSIC_VULKAN_SCENE format={observed} disabled=false\n'
                        'CBBG_FORMAT_AGENT querySites=1\n'
                        'CBBG_CLASSIC_VULKAN_MASK format=97 feature=blend\n'
+                       'CBBG_CLASSIC_VULKAN_MASK format=109 feature=blend\n'
                        'CBBG_CLASSIC_VULKAN_FORMAT_LABEL x=200 y=243 width=223 height=9 text=Localized warning\n'
                        f'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format={observed} draws=4\n')
                 classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
                 for bad in (log.replace('querySites=1', 'querySites=2'),
                             log.replace('format=97 feature=blend', 'format=37 feature=blend'),
+                            log.replace('format=109 feature=blend', 'format=97 feature=blend'),
                             log.replace('draws=4', 'draws=0')):
                     with self.assertRaises(ValueError):
                         classic_result(scenario, 'vulkanmod', 'vulkan', bad, self.evidence, 0)
