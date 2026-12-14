@@ -5,7 +5,6 @@ import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import java.lang.reflect.InvocationTargetException;
-import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -66,19 +65,6 @@ final class ReleaseAllocationFormat {
       }
     }
     return gpuName(texture.getFormat());
-  }
-
-  static List<String> exhaustedAttempts() {
-    // MainTarget retries the requested 3x3 allocation at its default 854x480 size.
-    return List.of("rgba8", "rgba8");
-  }
-
-  static List<String> fallbackAttempts() {
-    return List.of("rgba16f", "rgba8");
-  }
-
-  static String recoveryFormat() {
-    return "rgba8";
   }
 
   private static String gpuName(GpuFormat format) {

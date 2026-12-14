@@ -27,7 +27,7 @@ SETTINGS = 'CBBG_SMOKE_SETTINGS_OK\n'
 GENERATED = 'STBN Images generated from math fields.\n'
 WARM = 'STBN Frames loaded from cache.\n'
 RECOVERED = 'CBBG_SMOKE_CACHE_RECOVERY_OK format=RGBA16_FLOAT presentations=27\n'
-ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM\n'
+ALLOCATION = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT failure=propagated\n'
 READBACK = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1\n'
 WORLD_SCREENSHOT = 'CBBG_SMOKE_WORLD_SCREENSHOT_OK frame=9 plain=100 double=200 boundaryAdjustments=0\n'
 DEMO_SCREENSHOT = 'CBBG_SMOKE_DEMO_SCREENSHOT_OK frame=8 plain=50 double=100 boundaryAdjustments=0\n'
@@ -140,7 +140,7 @@ class NeoForgeSmokeTests(unittest.TestCase):
             self.assertEqual(24, observations['presentations'])
             self.assertEqual(25, observations['reload_presentations'])
             self.assertEqual(26, observations['reenabled_presentations'])
-            self.assertEqual('RGBA8_UNORM', observations['allocation_fallback'])
+            self.assertEqual('propagated', observations['allocation_failure'])
             self.assertEqual([1, 1], observations['readback_dimensions']['cbbg-readback-2.png'])
             self.assertEqual(200, observations['world_screenshot']['different_from_double'])
             self.assertEqual(100, observations['demo_screenshot']['different_from_double'])

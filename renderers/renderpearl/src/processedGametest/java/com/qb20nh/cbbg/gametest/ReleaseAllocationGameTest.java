@@ -21,7 +21,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
 
         ReleaseClient.command(context, "format set rgba16f");
         context.waitTicks(3);
-        List<GpuFormat> order = List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
+        List<GpuFormat> order = List.of(GpuFormat.RGBA16_FLOAT);
         context.runOnClient(client -> PackagedTargetAllocation.verify(order));
       } finally {
         ReleaseClient.command(

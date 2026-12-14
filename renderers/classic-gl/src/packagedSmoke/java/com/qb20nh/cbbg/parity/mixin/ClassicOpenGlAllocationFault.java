@@ -1,6 +1,7 @@
 package com.qb20nh.cbbg.parity.mixin;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.qb20nh.cbbg.parity.ClassicOpenGlPixels;
 import java.nio.IntBuffer;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -28,9 +29,9 @@ abstract class ClassicOpenGlAllocationFault {
       int type,
       @Nullable IntBuffer pixels,
       CallbackInfo ci) {
-    String rejection = System.getProperty("cbbg.test.openGlAllocation");
-    if (!matchesFixture(rejection, target, level, width, height, format, pixels)) return;
-    if (internalFormat == GL30.GL_RGBA16F && "half".equals(rejection)) {
+    if (!ClassicOpenGlPixels.rejectingAllocation()) return;
+    if (!matchesFixture(target, level, width, height, format, pixels)) return;
+    if (internalFormat == GL30.GL_RGBA16F) {
       if (GL11.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_WIDTH) != 0) {
         throw new AssertionError("OpenGL allocation fixture reached previously defined storage");
       }
@@ -42,15 +43,8 @@ abstract class ClassicOpenGlAllocationFault {
 
   @Unique
   private static boolean matchesFixture(
-      @Nullable String rejection,
-      int target,
-      int level,
-      int width,
-      int height,
-      int format,
-      @Nullable IntBuffer pixels) {
-    return !(rejection == null
-        || target != GL11.GL_TEXTURE_2D
+      int target, int level, int width, int height, int format, @Nullable IntBuffer pixels) {
+    return !(target != GL11.GL_TEXTURE_2D
         || level != 0
         || width != 803
         || height != 601

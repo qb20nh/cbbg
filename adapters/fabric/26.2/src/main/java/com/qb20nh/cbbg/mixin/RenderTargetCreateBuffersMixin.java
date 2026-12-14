@@ -1,7 +1,6 @@
 package com.qb20nh.cbbg.mixin;
 
 import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.GpuOutOfMemoryException;
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.MainTarget;
@@ -16,7 +15,6 @@ import com.qb20nh.cbbg.debug.CbbgGlNames;
 import com.qb20nh.cbbg.render.GlFormatOverride;
 import com.qb20nh.cbbg.render.MainTargetFormatSupport;
 import com.qb20nh.cbbg.render.MenuBlurGuard;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
@@ -32,10 +30,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @NullMarked
 public abstract class RenderTargetCreateBuffersMixin {
 
-  @Unique
-  private static final AtomicBoolean loggedRenderScaleFormatFailure = new AtomicBoolean(false);
-
-  @Unique private static final AtomicBoolean loggedMenuBlurFormatFailure = new AtomicBoolean(false);
   @Unique private static final AtomicBoolean loggedMenuBlurAllocInfo = new AtomicBoolean(false);
 
   @Redirect(
@@ -99,9 +93,7 @@ public abstract class RenderTargetCreateBuffersMixin {
       return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
     }
 
-    GpuTexture texture = null;
-    GpuOutOfMemoryException oom = null;
-    Exception failure = null;
+    GpuTexture texture;
     boolean isOpenGl = MainTargetFormatSupport.isOpenGl();
 
     if (isOpenGl) {
@@ -121,10 +113,6 @@ public abstract class RenderTargetCreateBuffersMixin {
               height,
               depthOrLayers,
               mipLevels);
-    } catch (GpuOutOfMemoryException e) {
-      oom = e;
-    } catch (Exception e) {
-      failure = e;
     } finally {
       if (isOpenGl) {
         if (isMainTarget) {
@@ -135,93 +123,20 @@ public abstract class RenderTargetCreateBuffersMixin {
       }
     }
 
-    if (oom == null && failure == null) {
-      GpuTexture allocated = Objects.requireNonNull(texture);
-      if (isMenuBlurPostChainInternal && loggedMenuBlurAllocInfo.compareAndSet(false, true)) {
-        // Diagnostic only: confirm the blur post-chain internal target is actually float.
-        // This helps distinguish "blur re-quantizes to RGBA8" from "dither strength needs
-        // adjustment for blurred gradients".
-        Cbbg.LOGGER.info(
-            "cbbg menu blur alloc: label=\"{}\" requested={} effective={} internal={}",
-            menuBlurLabel,
-            requested.getSerializedName(),
-            effective.getSerializedName(),
-            allocated instanceof GlTexture
-                ? CbbgGlNames.glInternalName(getTextureInternalFormat(allocated))
-                : allocated.getFormat());
-      }
-      return allocated;
+    if (isMenuBlurPostChainInternal && loggedMenuBlurAllocInfo.compareAndSet(false, true)) {
+      // Diagnostic only: confirm the blur post-chain internal target is actually float.
+      // This helps distinguish "blur re-quantizes to RGBA8" from "dither strength needs
+      // adjustment for blurred gradients".
+      Cbbg.LOGGER.info(
+          "cbbg menu blur alloc: label=\"{}\" requested={} effective={} internal={}",
+          menuBlurLabel,
+          requested.getSerializedName(),
+          effective.getSerializedName(),
+          texture instanceof GlTexture
+              ? CbbgGlNames.glInternalName(getTextureInternalFormat(texture))
+              : texture.getFormat());
     }
-
-    if (isMainTarget) {
-      MainTargetFormatSupport.disable(effective, oom != null ? oom : failure);
-    } else if (isRenderScaleColor) {
-      if (loggedRenderScaleFormatFailure.compareAndSet(false, true)) {
-        Cbbg.LOGGER.warn(
-            "RenderScale detected: failed to allocate float intermediate target; falling back to RGBA8 for RenderScale targets.",
-            oom != null ? oom : failure);
-      }
-    } else if (isMenuBlurPostChainInternal) {
-      if (loggedMenuBlurFormatFailure.compareAndSet(false, true)) {
-        Cbbg.LOGGER.warn(
-            "Menu blur: failed to allocate float intermediate target; falling back to RGBA8 for blur targets.",
-            oom != null ? oom : failure);
-      }
-    }
-
-    // Retry once with the next-best effective format (e.g. 32F -> 16F). For the main target we
-    // also update the session-wide support state; for RenderScale / menu blur we best-effort
-    // downgrade without changing global support state.
-    CbbgConfig.PixelFormat fallback =
-        isMainTarget ? MainTargetFormatSupport.getEffective(requested) : nonMainFallback(effective);
-    if (fallback == CbbgConfig.PixelFormat.RGBA8) {
-      return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-    }
-
-    if (isOpenGl) {
-      if (isMainTarget) {
-        GlFormatOverride.pushMainTargetColor();
-      } else {
-        GlFormatOverride.pushFormat(toGlInternalFormat(fallback));
-      }
-    }
-    try {
-      return device.createTexture(
-          label,
-          usage,
-          isOpenGl ? format : MainTargetFormatSupport.toGpuFormat(fallback),
-          width,
-          height,
-          depthOrLayers,
-          mipLevels);
-    } catch (GpuOutOfMemoryException e) {
-      if (isMainTarget) {
-        MainTargetFormatSupport.disable(fallback, e);
-        throw e;
-      }
-      return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-    } catch (Exception e) {
-      if (isMainTarget) {
-        MainTargetFormatSupport.disable(fallback, e);
-      }
-      return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-    } finally {
-      if (isOpenGl) {
-        if (isMainTarget) {
-          GlFormatOverride.popMainTargetColor();
-        } else {
-          GlFormatOverride.popFormat();
-        }
-      }
-    }
-  }
-
-  private static CbbgConfig.PixelFormat nonMainFallback(CbbgConfig.PixelFormat effective) {
-    if (effective == CbbgConfig.PixelFormat.RGBA32F) {
-      // Best-effort: try 16F if 32F allocation failed (even if 32F is supported).
-      return MainTargetFormatSupport.getEffective(CbbgConfig.PixelFormat.RGBA16F);
-    }
-    return CbbgConfig.PixelFormat.RGBA8;
+    return texture;
   }
 
   private static int toGlInternalFormat(CbbgConfig.PixelFormat format) {

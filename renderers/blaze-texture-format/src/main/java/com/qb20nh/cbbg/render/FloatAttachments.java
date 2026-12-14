@@ -3,8 +3,6 @@ package com.qb20nh.cbbg.render;
 import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.qb20nh.cbbg.config.CbbgConfig.PixelFormat;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -21,48 +19,22 @@ public final class FloatAttachments {
     return FORCED.get();
   }
 
-  @SuppressWarnings("ReferenceEquality") // Avoid adding an exception to itself.
   public static GpuTexture create(PixelFormat requested, Supplier<GpuTexture> allocation) {
-    @Nullable GpuTexture[] allocated = new GpuTexture[1];
-    List<RuntimeException> failures = new ArrayList<>();
-    FormatPolicy.effective(
-        requested,
-        candidate -> {
-          Integer previous = FORCED.get();
-          FORCED.set(candidate == PixelFormat.RGBA32F ? GL30.GL_RGBA32F : GL30.GL_RGBA16F);
-          try {
-            GpuTexture texture = allocation.get();
-            boolean accepted = false;
-            try {
-              if (!renderable(texture)) {
-                throw new IllegalStateException("Float color attachment is not renderable");
-              }
-              allocated[0] = texture;
-              accepted = true;
-              return true;
-            } finally {
-              if (!accepted) texture.close();
-            }
-          } catch (RuntimeException failure) {
-            failures.add(failure);
-            com.qb20nh.cbbg.Cbbg.LOGGER.error(
-                "Could not allocate {} color attachment", candidate, failure);
-            return false;
-          } finally {
-            if (previous == null) FORCED.remove();
-            else FORCED.set(previous);
-          }
-        });
-    if (allocated[0] != null) return allocated[0];
+    boolean half = FormatPolicy.requestedFormat(requested) == PixelFormat.RGBA16F;
     Integer previous = FORCED.get();
-    FORCED.set(GL11.GL_RGBA8);
+    FORCED.set(half ? GL30.GL_RGBA16F : GL11.GL_RGBA8);
     try {
-      return allocation.get();
-    } catch (RuntimeException failure) {
-      for (RuntimeException earlier : failures) {
-        if (earlier != failure) failure.addSuppressed(earlier);
+      GpuTexture texture = allocation.get();
+      boolean accepted = false;
+      try {
+        if (half && !renderable(texture)) {
+          throw new IllegalStateException("RGBA16F color attachment is not renderable");
+        }
+        accepted = true;
+        return texture;
+      } finally {
+        if (!accepted) texture.close();
       }
-      throw failure;
     } finally {
       if (previous == null) FORCED.remove();
       else FORCED.set(previous);
