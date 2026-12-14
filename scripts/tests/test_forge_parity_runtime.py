@@ -626,6 +626,15 @@ class ForgeLauncherTests(unittest.TestCase):
                     verify(game, expected)
                 file.write_bytes(original)
 
+    def check_older_target_receipts(self, directory, expected):
+        for target in (launcher.GL2_TARGET, '1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target):
+                older = SimpleNamespace(**vars(expected), target=target)
+                report = verify(directory / target, older)
+                self.assertEqual(report['target'], target)
+                with self.assertRaisesRegex(ValueError, 'expected run inputs'):
+                    verify(directory / target, expected)
+
     def test_checks_runtime_and_records_inputs_before_starting_client(self):
         candidate, driver = self.game / 'mod.jar', self.game / 'driver.jar'
         bundle = self.game / 'bundle'
@@ -713,13 +722,7 @@ class ForgeLauncherTests(unittest.TestCase):
         result = verify(args.game_dir, expected)
         self.assertEqual(result['receipts']['smoke.json'], digest(args.game_dir / 'smoke.json'))
         self.assertFalse(result['releaseAcceptance'])
-        for target in (launcher.GL2_TARGET, '1.18.2-forge', '1.19.2-forge'):
-            with self.subTest(target=target):
-                older = SimpleNamespace(**vars(expected), target=target)
-                report = verify(game.parent / target, older)
-                self.assertEqual(report['target'], target)
-                with self.assertRaisesRegex(ValueError, 'expected run inputs'):
-                    verify(game.parent / target, expected)
+        self.check_older_target_receipts(game.parent, expected)
         self.check_cache_receipts(cache_group, invalid, expected)
         self.check_tampered_evidence(game, expected)
 
