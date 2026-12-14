@@ -13,7 +13,7 @@
     "fabricApi": {
       "pin": "0.169.0+26.4",
       "sha256": "b0673d43df37c0aed210f0ca7383e7fba129b416b34dd01699e1725b41d6affa",
-      "source": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.0+26.4/fabric-api-0.169.0+26.4.jar"
+      "source": "https://api.modrinth.com/v2/version_file/9dbb1a928d47be9686d624409b639ae41ff4a365da5b71d66b9f16a2a5aa29cbe1f6cd77bfa94dd2d25117e21a5815b4cf62ecfcf56846bc0cbecd07cab59a7e?algorithm=sha512"
     },
     "sodium": {
       "pin": "Q5eO2uNw",
