@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from fabric_acceptance import ROOT, required_runs, verify_results, verify_candidate_results
+from fabric_dependency_lock import locked_dependencies
 from parity_evidence import catalog_digest, digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
@@ -45,6 +46,35 @@ class FabricAcceptanceTests(unittest.TestCase):
                 with self.subTest(target=target, dependency=name):
                     self.assertRegex(entry['source'], r'^https://api\.modrinth\.com/v2/'
                                      r'(version/[A-Za-z0-9]+|version_file/[0-9a-f]{128}\?algorithm=sha512)$')
+
+    def test_modern_quilt_runs_match_shared_driver_for_declared_profiles(self):
+        catalog = load_catalog()
+        for target in catalog['targets']:
+            if target['loader'] != 'quilt' or not target['implemented']:
+                continue
+            owner, = select_targets(catalog, target['artifactOf'])
+            if owner['buildProfile'] == 'fabric-classic':
+                continue
+            with self.subTest(target=target['id']):
+                fabric, = select_targets(catalog, target['minecraft'] + '-fabric')
+                locks = ROOT / 'runtime-locks'
+                shared = read_json(locks / (fabric['id'] + '-scenarios.json'))
+                contract = read_json(locks / (target['id'] + '-scenarios.json'))
+                profiles = target['compatibilityProfiles']
+                expected = [run for run in required_runs(fabric, shared)
+                            if run['backend'] in profiles.get(run['profile'], [])]
+                self.assertEqual(required_runs(target, contract), expected)
+                lock = read_json(locks / (target['id'] + '-mods.json'))
+                shared_lock = read_json(locks / (fabric['id'] + '-mods.json'))
+                self.assertEqual(lock['gametestApi'], shared_lock['gametestApi'])
+                self.assertEqual(lock['gametestApi']['fabricApiPin'],
+                                 target['dependencies']['fabricApi'])
+                for profile in profiles:
+                    entries = locked_dependencies(target, profile, lock)
+                    self.assertEqual(entries['fabricApi']['sha256'],
+                                     target['dependencies']['fabricApiSha256'])
+                    for name, entry in entries.items():
+                        self.assertEqual(entry['sha256'], shared_lock['dependencies'][name]['sha256'])
 
     def test_gl2_fabric_driver_covers_every_installed_profile(self):
         target, = select_targets(load_catalog(), '1.16.5-fabric')
