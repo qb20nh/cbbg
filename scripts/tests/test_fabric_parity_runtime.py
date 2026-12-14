@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,11 @@ class SourceStatusTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        executable = shutil.which('git')
+        if not executable:
+            self.fail("Git is required for the catalog fixture")
+        self.git = str(Path(executable).resolve())
+        subprocess.run([self.git, 'init', '-q', str(self.root)], check=True)
         (self.root / 'docs').mkdir()
         (self.root / 'docs/plan.md').write_text('Local plan')
 
@@ -62,7 +67,7 @@ class SourceStatusTests(unittest.TestCase):
 
     def test_staged_source_marks_source_dirty(self):
         (self.root / 'targets.json').write_text('{}')
-        subprocess.run(['git', 'add', 'targets.json'], cwd=self.root, check=True)
+        subprocess.run([self.git, 'add', 'targets.json'], cwd=self.root, check=True)
         self.assertTrue(launcher.source_dirty(self.root))
 
     def test_docs_in_other_directories_are_included(self):

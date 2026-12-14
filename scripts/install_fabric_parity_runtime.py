@@ -40,9 +40,9 @@ def validate_profile(profile, target, loader=None):
     loader = loader or target["dependencies"]["loader"]
     identity = loader_profile(target, loader)
     quilt = target.get('loader') == 'quilt'
-    main = ('org.quiltmc' if quilt else 'net.fabricmc') + '.loader.impl.launch.knot.KnotClient'
+    main_class = ('org.quiltmc' if quilt else 'net.fabricmc') + '.loader.impl.launch.knot.KnotClient'
     if (profile.get('id') != identity or profile.get('inheritsFrom') != target['minecraft']
-            or profile.get('mainClass') != main):
+            or profile.get('mainClass') != main_class):
         raise ValueError('Loader profile identity mismatch')
     coordinate = 'org.quiltmc:quilt-loader:' if quilt else 'net.fabricmc:fabric-loader:'
     loaders = [lib['name'] for lib in profile.get('libraries', [])
@@ -105,6 +105,12 @@ def install_locked(runtime, profile, lock, callback):
     if parent == '1.16.5':
         install_1165_libraries(runtime, callback)
     libraries = inherit_json(profile, runtime)['libraries']
+    if identity.startswith('quilt-loader-'):
+        # LWJGL 3.2.2 native JARs overwrite each other's manifests and module
+        # descriptors in parallel. Keep only native payloads in the extraction.
+        for library in libraries:
+            if library.get('natives') and 'downloads' in library:
+                library.setdefault('extract', {'exclude': ['META-INF/']})
     install_libraries(identity, libraries, str(runtime), callback, max_workers=4)
     verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
 
