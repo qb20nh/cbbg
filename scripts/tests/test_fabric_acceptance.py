@@ -35,6 +35,28 @@ class FabricAcceptanceTests(unittest.TestCase):
         self.assertEqual({run['backend'] for run in runs if run.get('externalLibrary')},
                          {'opengl', 'vulkan'})
 
+    def test_classic_java17_backports_cover_catalog_profiles_and_rgba16f_scenarios(self):
+        for name in ('1.18.2-fabric', '1.19.2-fabric'):
+            with self.subTest(target=name):
+                target, = select_targets(load_catalog(), name)
+                contract = read_json(ROOT / 'runtime-locks' / (name + '-scenarios.json'))
+                runs = required_runs(target, contract)
+                self.assertEqual({run['backend'] for run in runs}, {'opengl'})
+                profiles = set(target['compatibilityProfiles'])
+                expected = {('ordinary', profile) for profile in profiles}
+                expected.add(('locales', 'modmenu'))
+                for suite in ('opengl-lifecycle', 'opengl-pixels', 'opengl-shader-recovery',
+                              'cache-cold', 'cache-warm', 'cache-damaged', 'mode-restart'):
+                    expected.update((suite, profile) for profile in ('none', 'sodium'))
+                for profile in profiles:
+                    if 'iris' in profile.split('+'):
+                        expected.update({('iris', profile), ('iris-restart', profile)})
+                    if 'immediatelyfast' in profile.split('+'):
+                        expected.add(('stack', profile))
+                self.assertCountEqual(expected, [(run['suite'], run['profile']) for run in runs])
+                for run in runs:
+                    self.assertEqual(run['restart'], run['suite'] in ('mode-restart', 'iris-restart'))
+
     def test_classic_opengl_allocation_checks_both_fallbacks_in_both_profiles(self):
         target = select_targets(load_catalog(), '1.20.1-fabric')[0]
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
