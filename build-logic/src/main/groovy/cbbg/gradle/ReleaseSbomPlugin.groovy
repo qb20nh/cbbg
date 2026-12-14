@@ -87,7 +87,8 @@ class ReleaseSbomPlugin implements Plugin<Project> {
                 componentVersion = project.version.toString()
                 def archiveName = project.extensions.findByName('base')?.archivesName?.get() ?: project.name
                 componentName = archiveName
-                includeConfigs.set([PRIVATE_GSON_CONFIGURATION, 'include', 'utilitiesRaw', 'jarJar'].findAll {
+                String nestedJars = project.configurations.findByName('jarJarClasspath') == null ? 'jarJar' : 'jarJarClasspath'
+                includeConfigs.set([PRIVATE_GSON_CONFIGURATION, 'include', 'utilitiesRaw', nestedJars].findAll {
                     project.configurations.findByName(it) != null
                 })
                 jsonOutput = project.layout.buildDirectory.file("libs/${archiveName}-${project.version}.cdx.json")
