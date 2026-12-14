@@ -107,6 +107,16 @@ class ForgeLauncherTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 launcher.observe_gl2(self.game, invalid)
 
+    def test_gl2_embeddium_requires_loader_evidence(self):
+        args = SimpleNamespace(target='1.16.5-forge', loader='forge', compat='embeddium')
+        target = launcher.selected_target(launcher.load_catalog(), args)
+        self.assertEqual(launcher.required_dependencies(target, args.compat), {'embeddium'})
+        with self.assertRaisesRegex(ValueError, 'Embeddium'):
+            observe(self.game, self.gl2_log(), None, args.compat, target_id=args.target)
+        log = '[main/INFO] [Embeddium/]: Loaded configuration file for Embeddium: 36 options available\n'
+        result, _ = observe(self.game, log + self.gl2_log(), None, args.compat, target_id=args.target)
+        self.assertEqual(result['divider'], 191)
+
     def test_gl2_rejects_unimplemented_scenarios(self):
         for flag in ('pixels', 'lifecycle', 'notifications', 'commands', 'cache_lifecycle', 'gameplay'):
             with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'plain smoke'):
