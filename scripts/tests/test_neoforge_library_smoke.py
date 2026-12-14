@@ -34,6 +34,22 @@ class NeoForgeLibrarySmokeTests(unittest.TestCase):
             with self.subTest(backend=backend, log=log), self.assertRaisesRegex(ValueError, 'mismatched'):
                 observe(log, backend, SHADER_SHA256)
 
+    def test_opengl_only_clients_require_live_gl_and_standalone_files(self):
+        log = LOG.replace('Using graphics backend OpenGL, using drivers: NVIDIA', 'CBBG_LIBRARY_GL driver=NVIDIA')
+        legacy = ''.join(f'Found mod file "{name}" [locator: {{mods folder locator at /game/mods}}]\n'
+                         for name in (LIBRARY_JAR, CONSUMER_JAR)) + '\n'.join(log.splitlines()[2:])
+        for target, sample in (('1.21.1-neoforge', legacy), ('1.21.11-neoforge', log), ('26.1.2-neoforge', log)):
+            with self.subTest(target=target):
+                self.assertEqual(observe(sample, 'opengl', SHADER_SHA256, target)['graphics_driver'], 'NVIDIA')
+                for invalid in (sample.replace('CBBG_LIBRARY_GL', 'missing'),
+                                sample.replace(LIBRARY_JAR, 'nested.jar'), sample + 'CBBG_LIBRARY_GL driver=dup'):
+                    with self.assertRaises(ValueError):
+                        observe(invalid, 'opengl', SHADER_SHA256, target)
+                with self.assertRaises(ValueError):
+                    observe(sample, 'vulkan', SHADER_SHA256, target)
+        with self.assertRaises(ValueError):
+            observe(log, 'opengl', SHADER_SHA256, '26.2-neoforge')
+
     def test_replays_exact_installed_pair_and_receipt(self):
         with tempfile.TemporaryDirectory() as temporary:
             results = Path(temporary).resolve()
@@ -44,7 +60,8 @@ class NeoForgeLibrarySmokeTests(unittest.TestCase):
             library.write_bytes(b'library')
             consumer.write_bytes(b'consumer')
             inputs = SimpleNamespace(shader_sha256=SHADER_SHA256, identity={
-                'manifest_sha256': 'f' * 64, 'candidate_sha256': digest(library), 'driver_sha256': digest(consumer),
+                'target': '26.3-neoforge', 'manifest_sha256': 'f' * 64,
+                'candidate_sha256': digest(library), 'driver_sha256': digest(consumer),
             })
             log = game / CLIENT_LOG
             log.write_text(LOG)
