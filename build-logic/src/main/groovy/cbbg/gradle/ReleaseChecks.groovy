@@ -165,7 +165,7 @@ class ReleaseChecks {
         switch (specification.loader) {
             case 'forge':
                 return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
-                        '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
+                        '--candidate', manifest.absolutePath, '--target', target, '--bundle', results.absolutePath]
             case 'neoforge':
                 return ['python3', new File(root, neoForgeRunner(product)).absolutePath,
                         '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
