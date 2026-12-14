@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
   "target": "1.18.2-fabric",
-  "verification": "Cached Maven JARs matched the corresponding Quilt catalog digests for the same pins.",
+  "verification": "The candidate downloader verified the Modrinth primary JARs against these SHA-256 digests.",
   "dependencies": {
     "fabricApi": {
       "pin": "0.77.0+1.18.2",
-      "sha256": "131c74c0409a004f5227781700de190e97630e0fe0a85dc9a3a88af2bbc5a38c",
-      "source": "net.fabricmc.fabric-api:fabric-api:0.77.0+1.18.2"
+      "sha256": "6f822fb5aa481b4a6c1cfb8612bbfecc62a58e69d2c792f61a0eafa580e75999",
+      "source": "https://api.modrinth.com/v2/version_file/adb62b0d73e83cf9302a59a55ffe7ca2cf6f4ebb34312ec09e0f56b99ebc173e02dd4f0b8ec059d7262a14857dc1911645b090e460f20fd8e2d48aa5f2fdbefa?algorithm=sha512"
     },
     "modMenu": {
       "pin": "nVxObSbX",
       "sha256": "b756c3fdc00a3ff048d6f1d0561076766dc47df57a120e87413bf765e8eec145",
-      "source": "maven.modrinth:modmenu:nVxObSbX"
+      "source": "https://api.modrinth.com/v2/version/nVxObSbX"
     },
     "sodium": {
       "pin": "mc1.18.2-0.4.1",
       "sha256": "776fb3cd8c8ddee898eb1d9dc88a72d899aaa8792f21914b39ad990cea253784",
-      "source": "maven.modrinth:sodium:mc1.18.2-0.4.1"
+      "source": "https://api.modrinth.com/v2/version_file/86eb4db8fdb9f0bb06274c4f150b55273b5b770ffc89e0ba68011152a231b79ebe0b1adda0dd194f92cdcb386f7a60863d9fee5d15c1c3547ffa22a19083a1ee?algorithm=sha512"
     }
   }
 }
