@@ -8,12 +8,15 @@ import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.platform.Text;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.NullMarked;
 
@@ -38,7 +41,13 @@ public final class CbbgClientCommands<S> {
   private final BiConsumer<S, Component> feedback;
   private final BiConsumer<S, Component> error;
 
-  private CbbgClientCommands(BiConsumer<S, Component> feedback, BiConsumer<S, Component> error) {
+  private final Function<String[], SuggestionProvider<S>> suggestions;
+
+  private CbbgClientCommands(
+      BiConsumer<S, Component> feedback,
+      BiConsumer<S, Component> error,
+      Function<String[], SuggestionProvider<S>> suggestions) {
+    this.suggestions = suggestions;
     this.feedback = feedback;
     this.error = error;
   }
@@ -69,7 +78,29 @@ public final class CbbgClientCommands<S> {
       Consumer<Boolean> reloadStbn,
       BiConsumer<S, Component> feedback,
       BiConsumer<S, Component> error) {
-    new CbbgClientCommands<S>(feedback, error)
+    registerCommands(
+        dispatcher,
+        resetAfterToggle,
+        reloadStbn,
+        feedback,
+        error,
+        values ->
+            (ctx, builder) -> {
+              for (String value : values) {
+                builder.suggest(value);
+              }
+              return builder.buildFuture();
+            });
+  }
+
+  static <S> void registerCommands(
+      CommandDispatcher<S> dispatcher,
+      Runnable resetAfterToggle,
+      Consumer<Boolean> reloadStbn,
+      BiConsumer<S, Component> feedback,
+      BiConsumer<S, Component> error,
+      Function<String[], SuggestionProvider<S>> suggestions) {
+    new CbbgClientCommands<S>(feedback, error, suggestions)
         .registerTree(dispatcher, resetAfterToggle, reloadStbn);
   }
 
@@ -114,12 +145,10 @@ public final class CbbgClientCommands<S> {
                 .then(
                     argument(ARG_MODE, STRING_ARG)
                         .suggests(
-                            (ctx, builder) -> {
-                              for (CbbgConfig.Mode mode : CbbgConfig.Mode.values()) {
-                                builder.suggest(mode.getSerializedName());
-                              }
-                              return builder.buildFuture();
-                            })
+                            suggestions.apply(
+                                Arrays.stream(CbbgConfig.Mode.values())
+                                    .map(CbbgConfig.Mode::getSerializedName)
+                                    .toArray(String[]::new)))
                         .executes(
                             ctx -> {
                               String modeName = StringArgumentType.getString(ctx, ARG_MODE);
@@ -166,11 +195,11 @@ public final class CbbgClientCommands<S> {
                 .then(
                     argument(ARG_FORMAT, STRING_ARG)
                         .suggests(
-                            (ctx, builder) -> {
-                              builder.suggest(CbbgConfig.PixelFormat.RGBA16F.getSerializedName());
-                              builder.suggest(CbbgConfig.PixelFormat.RGBA32F.getSerializedName());
-                              return builder.buildFuture();
-                            })
+                            suggestions.apply(
+                                new String[] {
+                                  CbbgConfig.PixelFormat.RGBA16F.getSerializedName(),
+                                  CbbgConfig.PixelFormat.RGBA32F.getSerializedName()
+                                }))
                         .executes(
                             ctx -> {
                               String fmtName = StringArgumentType.getString(ctx, ARG_FORMAT);

@@ -162,7 +162,7 @@ class ReleaseChecks {
                         '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
             case 'neoforge':
                 return ['python3', new File(root, neoForgeRunner(product)).absolutePath,
-                        '--candidate', manifest.absolutePath, '--results', results.absolutePath, 'verify']
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
             default:
                 return ['python3', new File(root, 'scripts/fabric_acceptance.py').absolutePath,
                         '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath]

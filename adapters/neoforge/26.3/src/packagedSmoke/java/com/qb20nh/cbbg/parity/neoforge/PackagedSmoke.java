@@ -55,7 +55,7 @@ public final class PackagedSmoke {
   private @Nullable LocaleSmoke locales;
 
   public PackagedSmoke(IEventBus modBus) {
-    modBus.addListener(DebugSmoke::registerProbe);
+    DebugProfiles.register(modBus);
     NeoForge.EVENT_BUS.addListener(this::tick);
     NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post event) -> renderedFrames++);
   }
@@ -122,7 +122,7 @@ public final class PackagedSmoke {
       enterWorld(client);
       return;
     }
-    DebugSmoke.checkProfiles();
+    DebugProfiles.checkProfiles();
     locales = new LocaleSmoke(client, () -> settingsScreen(Objects.requireNonNull(menu)));
     stage = 24;
   }

@@ -13,10 +13,10 @@ def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
 def target = catalog.select(targetId).first()
-if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3'])) {
+if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])) {
     throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
 }
-boolean hasInstalledSmoke = target.minecraft == '26.3'
+boolean hasInstalledSmoke = target.renderer == 'renderpearl'
 boolean hasNativeWindowSmoke = target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2']
 boolean gl3 = target.renderer == 'gl3'
 boolean textureFormat = target.renderer == 'blaze-texture-format'
@@ -58,7 +58,7 @@ tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducible
 def fabric = catalog.select("${target.minecraft}-fabric").first()
 def fabricOwner = fabric.artifactOf ? catalog.select(fabric.artifactOf).first() : fabric
 def layoutSources = NeoForgeSources.layout(target, fabric, fabricOwner)
-def adapter = "adapters/neoforge/${target.minecraft}/src"
+def adapter = NeoForgeSources.adapterRoot(target)
 def smokeAdapter = hasNativeWindowSmoke ? 'adapters/neoforge/native-window/src' : adapter
 def librarySourceRoot = NeoForgeSources.librarySourceRoot()
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
@@ -75,7 +75,15 @@ sourceSets {
         resources.srcDir new File(repositoryRoot, adapter + '/libraryConsumer/resources')
     }
     packagedSmoke {
-        java.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
+        if (cbbg.gradle.TargetCatalog.usesRenderSubpasses(target)) {
+            def sharedSmoke = objects.sourceDirectorySet('sharedSmoke', 'Shared NeoForge smoke')
+            sharedSmoke.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
+            sharedSmoke.exclude '**/DebugProfiles.java', '**/ScreenshotCopy.java'
+            java.source sharedSmoke
+            java.srcDir new File(repositoryRoot, "adapters/neoforge/${target.minecraft}/src/packagedSmoke/java")
+        } else {
+            java.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
+        }
         resources.srcDir new File(repositoryRoot, (gl3 ? adapter : smokeAdapter) + '/packagedSmoke/resources')
     }
 }
@@ -97,9 +105,14 @@ if (hasInstalledSmoke) {
     renderFixtureSources.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
     renderFixtureSources.srcDir new File(repositoryRoot, 'core/src/testSupport/java')
     renderFixtureSources.include 'com/qb20nh/cbbg/gametest/PackagedTargetAllocation.java',
-            'com/qb20nh/cbbg/gametest/PackagedReadback.java', 'com/qb20nh/cbbg/gametest/ReadbackPass.java',
-            'com/qb20nh/cbbg/gametest/PackagedShaderFailure.java', 'com/qb20nh/cbbg/gametest/ReleaseDebugState.java',
+            'com/qb20nh/cbbg/gametest/PackagedReadback.java',
+            'com/qb20nh/cbbg/gametest/PackagedShaderFailure.java',
             'com/qb20nh/cbbg/reference/DitherReference.java'
+    if (cbbg.gradle.TargetCatalog.usesRenderSubpasses(target)) {
+        sourceSets.packagedSmoke.java.srcDir new File(repositoryRoot, 'renderers/renderpearl-subpass/src/processedGametest/java')
+    } else {
+        renderFixtureSources.include 'com/qb20nh/cbbg/gametest/BrokenPipeline.java', 'com/qb20nh/cbbg/gametest/ReadbackPass.java', 'com/qb20nh/cbbg/gametest/ReleaseDebugState.java'
+    }
     sourceSets.packagedSmoke.java.source(renderFixtureSources)
 } else if (hasNativeWindowSmoke) {
     String windowDriver = target.minecraft == '1.21.11' ? adapter : "adapters/minecraft/${fabricOwner.minecraft}/src"
