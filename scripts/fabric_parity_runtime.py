@@ -88,7 +88,7 @@ def java_identity(executable, *, legacy=False):
     version_output = (result.stdout + result.stderr).strip()
     if legacy:
         if 'version "1.8.0_' not in version_output:
-            raise ValueError('Legacy Fabric acceptance requires Java 8')
+            raise ValueError('This Fabric target requires Java 8')
         release = home.parent / 'release' if home.name == 'jre' else home / 'release'
         runtime = home / 'jre' if (home / 'jre').is_dir() else home
         files = {'release': release, 'rt.jar': runtime / 'lib/rt.jar',
@@ -319,7 +319,7 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
         'jvmArguments': jvm_arguments, 'customResolution': True,
         'resolutionWidth': str(width), 'resolutionHeight': str(height)})
-    if legacy:
+    if legacy or target.get('minecraft') == '1.16.5':
         command = resolve_fabric_command(runtime, identity, command)
     elif not classic:
         command += ['--graphicsBackend', args.backend, '--vulkanValidation', '--renderDebugLabels']
@@ -596,7 +596,7 @@ def main():
     command, runtime_bytes = _build_launch_command(
         args, get_minecraft_command, target, gametest_target, classic, runtime,
         game, evidence, identity, driver_id, probe_agent, legacy=legacy)
-    java = java_identity(args.java, legacy=legacy)
+    java = java_identity(args.java, legacy=legacy or target['java'] == 8)
     environment = _launch_environment(args, classic)
 
     mods, sources = _stage_game_directory(args, game, dependencies, packaged)

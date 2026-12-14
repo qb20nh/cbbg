@@ -91,12 +91,31 @@ def verify_runtime(runtime, profile, command, expected):
         raise ValueError('Runtime inputs differ from the recorded lock')
 
 
+def fabric_1165_libraries():
+    """Use the same Java 8 libraries for installed 1.16.5 checks as the packaged smoke."""
+    for group, name, old, new, digest in (
+        ('net/sf/jopt-simple', 'jopt-simple', '5.0.3', '5.0.4',
+         'df26cc58f235f477db07f753ba5a3ab243ebe5789d9f89ecf68dd62ea9a66c28'),
+        ('org/apache/logging/log4j', 'log4j-api', '2.8.1', '2.25.3',
+         'e886682920fa0fb9d6eb6395dcb4de088443f8646c89c5e5846e168e327f406f'),
+        ('org/apache/logging/log4j', 'log4j-core', '2.8.1', '2.25.3',
+         '362b7fcb65b73aa46cc4bc53abf4eb216f444a83b5d1a037cb6fdfff0ae9f0f9'),
+    ):
+        directory = Path(group, name)
+        yield directory / old / f'{name}-{old}.jar', directory / new / f'{name}-{new}.jar', digest
+
+
 def resolve_fabric_command(runtime, profile, command):
-    """Resolve Legacy Fabric’s client and native-only archives before locking or launching."""
+    """Resolve installed client libraries before locking or launching."""
     runtime = Path(runtime).absolute()
     path = runtime / 'versions' / profile / (profile + '.json')
     metadata = json.loads(path.read_text(encoding='utf-8'))
     libraries = metadata.get('libraries', [])
+    if metadata.get('inheritsFrom') == '1.16.5':
+        directory = runtime / 'libraries'
+        replacements = {str(directory / old): str(directory / new)
+                        for old, new, _ in fabric_1165_libraries()}
+        return _replace_classpath(command, replacements)
     if not any(lib['name'].startswith('net.legacyfabric:intermediary:') for lib in libraries):
         return command
 
@@ -121,6 +140,10 @@ def resolve_fabric_command(runtime, profile, command):
                 replacements[str(directory / (library_version + '-' + classifier) / filename)] = (
                     str(directory / library_version / filename))
 
+    return _replace_classpath(command, replacements)
+
+
+def _replace_classpath(command, replacements):
     index = command.index('-cp') + 1
     entries = [replacements.get(entry, entry) for entry in command[index].split(os.pathsep)]
     return command[:index] + [os.pathsep.join(entry for entry in entries if entry is not None)] + command[index + 1:]
