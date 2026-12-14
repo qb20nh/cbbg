@@ -25,6 +25,13 @@ class CodeqlScanTest {
         }
     }
 
+    private static void disableArtifact(Map data, String owner) {
+        data.targets.findAll { it.id == owner || it.artifactOf == owner }.each { target ->
+            data.ciTargets.remove(target.id)
+            target.implemented = false
+        }
+    }
+
     @Test
     void coversArtifactOwnersAndPreservesHistoricalCategory() {
         Map data = catalog()
@@ -35,8 +42,7 @@ class CodeqlScanTest {
         assertEquals('/language:java-kotlin', rows.find { it.id == '26.2-fabric' }.category)
         assertEquals('/language:java-kotlin/target:26.1-fabric', rows.find { it.id == '26.1-fabric' }.category)
         assertEquals(owners.size(), rows*.category.toSet().size())
-        data.ciTargets.remove('26.2-fabric')
-        data.targets.find { it.id == '26.2-fabric' }.implemented = false
+        disableArtifact(data, '26.2-fabric')
         assertFalse(CodeqlScan.targets(new TargetCatalog(data), '')*.id.contains('26.2-fabric'))
         assertEquals(rows, CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric'))
     }
@@ -45,10 +51,9 @@ class CodeqlScanTest {
     void includesNewImplementedOwnersEvenOutsideCiSelection() {
         for (String id : ['1.21.11-fabric', '1.12.2-legacy-fabric', '1.7.10-legacy-fabric']) {
             Map data = catalog()
-            data.ciTargets.remove(id)
-            Map target = data.targets.find { it.id == id }
-            target.implemented = false
+            disableArtifact(data, id)
             assertFalse(CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')*.id.contains(id))
+            Map target = data.targets.find { it.id == id }
             target.implemented = true
             Map scan = CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric').find { it.id == id }
             assertEquals(target.buildProfile, scan.buildProfile)

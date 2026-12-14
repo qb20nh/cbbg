@@ -14,9 +14,11 @@ class SulkanSuiteTest {
         project.pluginManager.apply('java')
         project.sourceSets.create('gametest')
         project.sourceSets.create('processedGametest')
-        int processedStart = profile.indexOf('    [MaximumNoiseCache:')
-        String processed = profile.substring(processedStart,
-                profile.indexOf("    tasks.register('prepareProcessedRuntime')", processedStart))
+        int suites = profile.indexOf('    [MaximumNoiseCache:')
+        int processedStart = profile.lastIndexOf("if (target.renderer == 'renderpearl' && !usesRenderSubpasses)", suites)
+        int processedEnd = profile.indexOf("tasks.named('jar')", suites)
+        assertTrue(processedStart >= 0 && processedEnd > suites, 'Missing processed driver registration block')
+        String processed = profile.substring(processedStart, processedEnd)
         String development = profile.substring(profile.indexOf('// Startup-state and slow maximum-size'),
                 profile.indexOf("tasks.named('checkPackages', cbbg.gradle.CheckPackages)"))
         Map target = TargetCatalog.read(new File(repository, 'targets.json')).select('26.3-fabric').first()
