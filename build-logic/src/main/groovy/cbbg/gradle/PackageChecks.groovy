@@ -473,7 +473,7 @@ class PackageChecks {
                                       String libraryVersion, File sourceRoot) {
         verifyNeoForgeLibrary(library, target, libraryVersion, sourceRoot)
         String entry = 'META-INF/neoforge.mods.toml'
-        File resources = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/main/resources")
+        File resources = new File(sourceRoot, NeoForgeSources.adapterRoot(target) + '/main/resources')
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             verifyMetadataTemplate(zip, new File(resources, entry), entry,

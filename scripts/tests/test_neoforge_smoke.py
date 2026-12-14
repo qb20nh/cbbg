@@ -3,7 +3,11 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
+
+import neoforge_library_smoke
+import neoforge_smoke
 
 from neoforge_smoke import (
     CACHE_DAMAGE, CACHE_FRAMES, CACHE_MANIFEST, COLD_MANIFEST, CONFIG, DAMAGED_FRAME,
@@ -71,6 +75,16 @@ def write_cache(game):
 
 
 class NeoForgeSmokeTests(unittest.TestCase):
+    def test_selects_requested_candidate_and_preserves_default(self):
+        for runner in (neoforge_smoke, neoforge_library_smoke):
+            for options, expected in (([], '26.3-neoforge'), (['--target', '26.4-neoforge'], '26.4-neoforge')):
+                argv = ['smoke', '--candidate', 'candidate.json', '--results', 'out', *options, 'verify']
+                with self.subTest(runner=runner.__name__, target=expected), patch('sys.argv', argv), \
+                        patch.object(runner, 'client_candidate', side_effect=StopIteration) as select:
+                    with self.assertRaises(StopIteration):
+                        runner.main()
+                    select.assert_called_once_with(Path('candidate.json'), expected)
+
     def test_iris_receipt_requires_at_least_one_rendered_frame(self):
         with tempfile.TemporaryDirectory() as temporary:
             game = Path(temporary)

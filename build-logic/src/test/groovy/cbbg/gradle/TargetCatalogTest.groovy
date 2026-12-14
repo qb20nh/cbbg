@@ -50,7 +50,7 @@ class TargetCatalogTest {
         assertEquals(owners, catalog.matrix(implemented.join(','), true)*.id)
         assertEquals(['26.3-fabric'], catalog.matrix('26.3-fabric', true)*.id)
         assertEquals(['26.3-neoforge'], catalog.artifacts('26.3-neoforge')*.id)
-        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge'],
+        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge', '26.4-neoforge'],
                 catalog.selectProfile('neoforge-modern')*.id)
         assertEquals(['26.3-fabric', '26.3-quilt'], catalog.select('26.3-quilt,26.3-fabric')*.id)
         assertEquals(['26.3-fabric'], catalog.artifacts('26.3-quilt,26.3-fabric')*.id)

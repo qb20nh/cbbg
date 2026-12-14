@@ -24,8 +24,8 @@ CONSUMER_JAR = 'cbbg-library-consumer.jar'
 CLIENT_LOG = 'client.log'
 
 
-def candidate_inputs(path):
-    manifest, record, target = client_candidate(path, launcher.TARGET)
+def candidate_inputs(path, target_id=launcher.TARGET):
+    manifest, record, target = client_candidate(path, target_id)
     tests = record['client_tests']
     base = path.parent
     contract = read_json(checked_file(base, tests['contract']))
@@ -33,9 +33,9 @@ def candidate_inputs(path):
     lock = read_json(checked_file(base, tests['dependency_lock']))
     if (manifest.get('product') != 'lib' or target['loader'] != 'neoforge'
             or contract['scope'] != 'installed-library'
-            or contract['target'] != launcher.TARGET or contract['schemaVersion'] != 1
+            or contract['target'] != target_id or contract['schemaVersion'] != 1
             or contract['profiles'] != {'none': {'backends': list(launcher.BACKENDS), 'dependencies': []}}
-            or contract['additionalRuns'] != [] or lock['target'] != launcher.TARGET or lock['schemaVersion'] != 1
+            or contract['additionalRuns'] != [] or lock['target'] != target_id or lock['schemaVersion'] != 1
             or runtime['scope'] != 'neoforge-installed-libraries'
             or runtime['profile'] != 'neoforge-' + target['dependencies']['loader']):
         raise ValueError('Candidate does not contain the standalone NeoForge library contract')
@@ -46,7 +46,7 @@ def candidate_inputs(path):
         shader_sha256 = sha256(archive.read(SHADER)).hexdigest()
     return SimpleNamespace(
         artifact=library, driver=checked_file(base, driver), runtime=runtime, shader_sha256=shader_sha256,
-        identity={'target': launcher.TARGET, 'release': manifest['release'], 'source_commit': manifest['commit'],
+        identity={'target': target_id, 'release': manifest['release'], 'source_commit': manifest['commit'],
                   'manifest_sha256': digest(path), 'runner_sha256': digest(__file__),
                   'launcher_sha256': digest(launcher.__file__),
                   'runtime_lock_sha256': tests['runtime_lock']['sha256'],
@@ -129,6 +129,7 @@ def run_case(args, inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate', type=Path, required=True)
+    parser.add_argument('--target', default=launcher.TARGET)
     parser.add_argument('--results', type=Path, required=True)
     commands = parser.add_subparsers(dest='command', required=True)
     run = commands.add_parser('run')
@@ -140,7 +141,7 @@ def main():
     args = parser.parse_args()
     try:
         args.results = args.results.resolve()
-        inputs = candidate_inputs(args.candidate)
+        inputs = candidate_inputs(args.candidate, args.target)
         if args.command == 'run':
             report = run_case(args, inputs)
         else:

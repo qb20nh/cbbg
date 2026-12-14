@@ -6,6 +6,10 @@ final class NeoForgeSources {
 
     private NeoForgeSources() {}
 
+    static String adapterRoot(Map target) {
+        target.renderer == 'renderpearl' ? EXISTING_ADAPTER : "adapters/neoforge/${target.minecraft}/src"
+    }
+
     static String librarySourceRoot() {
         EXISTING_ADAPTER + '/library'
     }
@@ -53,14 +57,19 @@ final class NeoForgeSources {
         }
         result.main.java.each { it.excludes += excluded }
         result.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
-        String adapter = "adapters/neoforge/${target.minecraft}/src/main"
-        result.main.java << [path: adapter + '/java']
+        String adapter = adapterRoot(target) + '/main'
+        if (TargetCatalog.usesRenderSubpasses(target)) {
+            result.main.java << [path: adapter + '/java', excludes: [PACKAGE + 'command/CommandPlatform.java', PACKAGE + 'ClientEvents.java', PACKAGE + 'render/WindowRenderPass.java']]
+            result.main.java << [path: "adapters/neoforge/${target.minecraft}/src/main/java".toString()]
+        } else {
+            result.main.java << [path: adapter + '/java']
+        }
         result.main.resources << [path: adapter + '/resources']
 
         // The shader pipeline classes share the mod's render package.
         result.main.java << [path: "libraries/fabric/src/${target.renderer}/java".toString()]
         if (textureFormat) {
-            List<String> sharedLoader = loaderServices + [PACKAGE + 'CbbgClient.java']
+            List<String> sharedLoader = loaderServices + [PACKAGE + 'CbbgClient.java', PACKAGE + 'ClientEvents.java']
             if (!validationTextures) {
                 sharedLoader << PACKAGE + 'render/NeoForgeHudText.java'
             }
@@ -73,7 +82,7 @@ final class NeoForgeSources {
         } else if (nativeGpuFormat) {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: loaderServices]
         } else {
-            result.main.java << [path: 'libraries/fabric/src/renderpearl-single-pass/java']
+            result.main.java << [path: "libraries/fabric/src/${TargetCatalog.renderPearlPipelineSources(owner)}/java".toString()]
         }
         result
     }

@@ -77,23 +77,19 @@ final class WorldScreenshot {
     int size = width * height * 8;
     var buffer = device.createBuffer(() -> "CBBG screenshot source", 9, size);
     try {
-      device
-          .createCommandEncoder()
-          .copyTextureToBuffer(
-              Objects.requireNonNull(target.getColorTexture()),
-              buffer,
-              0,
-              () -> {
-                try (buffer;
-                    var mapped = buffer.map(true, false)) {
-                  byte[] raw = new byte[size];
-                  mapped.data().get(raw);
-                  result.complete(raw);
-                } catch (RuntimeException failure) {
-                  result.completeExceptionally(failure);
-                }
-              },
-              0);
+      ScreenshotCopy.copy(
+          Objects.requireNonNull(target.getColorTexture()),
+          buffer,
+          () -> {
+            try (buffer;
+                var mapped = buffer.map(true, false)) {
+              byte[] raw = new byte[size];
+              mapped.data().get(raw);
+              result.complete(raw);
+            } catch (RuntimeException failure) {
+              result.completeExceptionally(failure);
+            }
+          });
     } catch (RuntimeException failure) {
       buffer.close();
       result.completeExceptionally(failure);
