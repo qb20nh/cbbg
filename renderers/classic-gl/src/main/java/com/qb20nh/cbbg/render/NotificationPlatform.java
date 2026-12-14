@@ -1,10 +1,10 @@
 package com.qb20nh.cbbg.render;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.components.toasts.ToastComponent;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 final class NotificationPlatform {
   private NotificationPlatform() {}
@@ -15,8 +15,7 @@ final class NotificationPlatform {
 
   static void toast(Component title, Component message) {
     var toasts = Minecraft.getInstance().getToasts();
-    GenerationToast existing =
-        toasts.getToast(GenerationToast.class, SystemToast.SystemToastIds.PERIODIC_NOTIFICATION);
+    GenerationToast existing = current(toasts);
     if (existing == null || existing.hidden) {
       toasts.addToast(new GenerationToast(title, message));
     } else {
@@ -25,23 +24,11 @@ final class NotificationPlatform {
   }
 
   static void hideToast() {
-    GenerationToast existing =
-        Minecraft.getInstance()
-            .getToasts()
-            .getToast(GenerationToast.class, SystemToast.SystemToastIds.PERIODIC_NOTIFICATION);
+    GenerationToast existing = current(Minecraft.getInstance().getToasts());
     if (existing != null) existing.hidden = true;
   }
 
-  private static final class GenerationToast extends SystemToast {
-    private boolean hidden;
-
-    GenerationToast(Component title, Component message) {
-      super(SystemToastIds.PERIODIC_NOTIFICATION, title, message);
-    }
-
-    @Override
-    public Visibility render(PoseStack graphics, ToastComponent component, long time) {
-      return hidden ? Visibility.HIDE : super.render(graphics, component, time);
-    }
+  private static @Nullable GenerationToast current(ToastComponent toasts) {
+    return toasts.getToast(GenerationToast.class, SystemToast.SystemToastIds.PERIODIC_NOTIFICATION);
   }
 }
