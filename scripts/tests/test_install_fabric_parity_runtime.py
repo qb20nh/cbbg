@@ -152,23 +152,24 @@ class FabricProfileTests(unittest.TestCase):
               patch.dict(installer.MOJANG_PACKAGES, {digest: 'a' * 40})):
             path = Path(directory) / '26.3.json'
             with self.assertRaisesRegex(ValueError, 'No pinned Mojang package'):
-                installer._install_parent(path, '0' * 64, download, {})
+                installer.download_locked_metadata(path, '0' * 64, download, {})
             download.assert_not_called()
             path.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'Runtime checksum mismatch'):
-                installer._install_parent(path, digest, download, {})
+                installer.download_locked_metadata(path, digest, download, {})
             download.assert_called_once_with('https://piston-meta.mojang.com/v1/packages/' + 'a' * 40 + '/26.3.json',
                                              str(path), {}, sha1='a' * 40)
+            path.write_bytes(b'{}')
+            self.assertEqual({}, installer.download_locked_metadata(path, digest, download, {}))
 
     def test_fabric_lock_is_optional_and_requires_catalog_loader(self):
-        args = ['installer', '--target', '26.3-fabric', '--runtime', 'runtime']
-        with patch.object(sys, 'argv', args):
-            self.assertFalse(installer._installation_options()[2])
-            args.extend(['--runtime-lock', 'lock.json'])
-            self.assertTrue(installer._installation_options()[2])
-            args.extend(['--loader-version', '0.18.3'])
-            with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
-                installer._installation_options()
+        args = ['--target', '26.3-fabric', '--runtime', 'runtime']
+        self.assertFalse(installer.parse_installation_options(args)[2])
+        args.extend(['--runtime-lock', 'lock.json'])
+        self.assertTrue(installer.parse_installation_options(args)[2])
+        args.extend(['--loader-version', '0.18.3'])
+        with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            installer.parse_installation_options(args)
 
     def test_legacy_install_resumes_only_the_same_locked_profile(self):
         target = {'id': '1.7.10-legacy-fabric', 'loader': 'legacy-fabric', 'minecraft': '1.7.10',

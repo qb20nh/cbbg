@@ -84,26 +84,26 @@ MOJANG_PACKAGES = {
 }
 
 
-def _install_parent(path, digest, download, callback):
+def download_locked_metadata(path, digest, download, callback):
     package = MOJANG_PACKAGES.get(digest)
     if not package:
         raise ValueError(f'No pinned Mojang package for {path.name} ({digest})')
     url = f'https://piston-meta.mojang.com/v1/packages/{package}/{path.name}'
     download(url, str(path), callback, sha1=package)
     require_hash(path, 'sha256', digest)
+    return json.loads(path.read_bytes())
 
 
 def install_locked(runtime, profile, lock, callback):
     identity = profile['id']
     parent = profile['inheritsFrom']
     from minecraft_launcher_lib.command import inherit_json
-    from minecraft_launcher_lib.install import download_file, install_assets, install_libraries
+    from minecraft_launcher_lib.install import download_file, install_libraries
     from minecraft_launcher_lib.natives import get_natives
 
     base_name = f'versions/{parent}/{parent}.json'
     base = runtime / base_name
-    _install_parent(base, lock['files'][base_name], download_file, callback)
-    metadata = json.loads(base.read_bytes())
+    metadata = download_locked_metadata(base, lock['files'][base_name], download_file, callback)
     client = metadata['downloads']['client']
     download_file(client['url'], str(base.with_suffix('.jar')), callback, sha1=client['sha1'])
 
@@ -141,6 +141,12 @@ def install_locked(runtime, profile, lock, callback):
     install_libraries(identity, libraries, str(runtime), callback, max_workers=4)
     verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
 
+    _install_locked_assets(runtime, metadata, callback)
+
+
+def _install_locked_assets(runtime, metadata, callback):
+    from minecraft_launcher_lib.install import download_file, install_assets
+
     install_assets(metadata, str(runtime), callback, max_workers=4)
     assets = metadata['assetIndex']
     asset_index = runtime / 'assets' / 'indexes' / (metadata['assets'] + '.json')
@@ -155,15 +161,15 @@ def install_locked(runtime, profile, lock, callback):
         require_hash(path, 'sha1', file['sha1'])
 
 
-def _installation_options():
+def parse_installation_options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--shared-runtime", type=Path)
-    parser.add_argument("--runtime-lock", type=Path, help="Pinned Linux x86-64 lock for Legacy Fabric and Quilt")
+    parser.add_argument("--runtime-lock", type=Path, help="Pinned Linux x86-64 lock (required for Legacy Fabric and Quilt)")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--loader-version", help="Loader under compatibility testing")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     selected = select_targets(load_catalog(), args.target)
     if len(selected) != 1 or selected[0]["loader"] not in ("fabric", "legacy-fabric", "quilt"):
         parser.error("Select exactly one Fabric, Legacy Fabric or Quilt target")
@@ -247,7 +253,7 @@ def _install_runtime(args, runtime, target, profile, profile_bytes, lock, lock_b
 
 
 def main():
-    args, target, locked = _installation_options()
+    args, target, locked = parse_installation_options()
     loader = args.loader_version or target["dependencies"]["loader"]
     if version("minecraft-launcher-lib") != "8.0":
         raise ValueError("Use minecraft-launcher-lib==8.0 in an isolated environment")
