@@ -38,7 +38,7 @@ class FabricAcceptanceTests(unittest.TestCase):
 
     def test_fabric_locks_use_downloadable_version_sources(self):
         for spec in select_targets(load_catalog()):
-            if spec['loader'] not in ('fabric', 'legacy-fabric') or not spec['implemented']:
+            if spec['loader'] not in ('fabric', 'legacy-fabric', 'quilt') or not spec['implemented']:
                 continue
             target = spec['id']
             lock = read_json(ROOT / 'runtime-locks' / (target + '-mods.json'))
@@ -47,34 +47,37 @@ class FabricAcceptanceTests(unittest.TestCase):
                     self.assertRegex(entry['source'], r'^https://api\.modrinth\.com/v2/'
                                      r'(version/[A-Za-z0-9]+|version_file/[0-9a-f]{128}\?algorithm=sha512)$')
 
-    def test_modern_quilt_runs_match_shared_driver_for_declared_profiles(self):
+    def test_quilt_runs_match_shared_driver_for_declared_profiles(self):
         catalog = load_catalog()
         for target in catalog['targets']:
             if target['loader'] != 'quilt' or not target['implemented']:
                 continue
             owner, = select_targets(catalog, target['artifactOf'])
-            if owner['buildProfile'] == 'fabric-classic':
-                continue
             with self.subTest(target=target['id']):
                 fabric, = select_targets(catalog, target['minecraft'] + '-fabric')
                 locks = ROOT / 'runtime-locks'
                 shared = read_json(locks / (fabric['id'] + '-scenarios.json'))
                 contract = read_json(locks / (target['id'] + '-scenarios.json'))
                 profiles = target['compatibilityProfiles']
-                expected = [run for run in required_runs(fabric, shared)
+                # Quilt can exercise a profile that the Fabric matrix groups into a larger stack.
+                combined = dict(fabric, compatibilityProfiles={**profiles, **fabric['compatibilityProfiles']})
+                expected = [run for run in required_runs(combined, shared)
                             if run['backend'] in profiles.get(run['profile'], [])]
                 self.assertEqual(required_runs(target, contract), expected)
                 lock = read_json(locks / (target['id'] + '-mods.json'))
                 shared_lock = read_json(locks / (fabric['id'] + '-mods.json'))
-                self.assertEqual(lock['gametestApi'], shared_lock['gametestApi'])
-                self.assertEqual(lock['gametestApi']['fabricApiPin'],
-                                 target['dependencies']['fabricApi'])
+                if owner['buildProfile'] != 'fabric-classic':
+                    self.assertEqual(lock['gametestApi'], shared_lock['gametestApi'])
+                    self.assertEqual(lock['gametestApi']['fabricApiPin'],
+                                     target['dependencies']['fabricApi'])
+                hashes = {name.lower(): entry['sha256']
+                          for name, entry in shared_lock['dependencies'].items()}
                 for profile in profiles:
                     entries = locked_dependencies(target, profile, lock)
                     self.assertEqual(entries['fabricApi']['sha256'],
                                      target['dependencies']['fabricApiSha256'])
                     for name, entry in entries.items():
-                        self.assertEqual(entry['sha256'], shared_lock['dependencies'][name]['sha256'])
+                        self.assertEqual(entry['sha256'], hashes[name.lower()])
 
     def test_gl2_fabric_driver_covers_every_installed_profile(self):
         target, = select_targets(load_catalog(), '1.16.5-fabric')

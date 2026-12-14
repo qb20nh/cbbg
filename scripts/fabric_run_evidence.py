@@ -15,7 +15,7 @@ from fabric_legacy_scenarios import LEGACY_EVIDENCE, legacy_result, legacy_scena
 from fabric_parity_runtime import restart_state, validate_restart_choice, verify_external_library
 from fabric_scenario_evidence import graphics_identity, validate_scenarios, validate_shutdown, validate_startup
 from parity_evidence import EvidenceError, checked_file, digest, read_json
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, select_targets, uses_classic_fabric_driver
 
 
 def _verify_run_identity(report, target, source_commit):
@@ -174,7 +174,7 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
     _verify_run_inputs(report, target, catalog_path, runtime_lock_path, dependency_lock_path, restart_phase)
     installed, lock = _verify_installed_jars(
         report, game, target, profile, candidate_sha256, driver_sha256, dependency_lock_path)
-    classic = target.get('buildProfile') == 'fabric-classic'
+    classic = uses_classic_fabric_driver(target)
     expected = _expected_run_scenarios(report, target, installed, lock, profile, backend, classic)
     results, graphics, evidence_files = _verify_saved_evidence(
         report, game, installed, target, profile, backend, expected, classic, restart_phase)
@@ -256,7 +256,7 @@ def verify_restart(receipt_path, target, *, control_receipt_path, **inputs):
         if prepare[key] != control.get(key):
             raise EvidenceError('Restart control identity differs: ' + key)
     before, after, scenario = _verify_restart_state(game, prepare, verified)
-    if target.get('buildProfile') == 'fabric-classic':
+    if uses_classic_fabric_driver(target):
         verify_classic_restart_snapshots(prepare, verified, before, after, scenario)
     second.update(prepare_receipt_sha256=first['receipt_sha256'],
                   control_receipt_sha256=control_result['receipt_sha256'], restart=True,

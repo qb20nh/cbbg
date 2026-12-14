@@ -31,7 +31,7 @@ from fabric_legacy_scenarios import (LEGACY_CONFIG, LEGACY_EVIDENCE, LEGACY_OPTI
 from fabric_runtime_lock import resolve_fabric_command, verify_runtime
 from fabric_scenario_evidence import (STARTUP_CACHE_FILES, STARTUP_DRIVER, graphics_identity,
                                       validate_scenarios, validate_shutdown, validate_startup)
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, select_targets, uses_classic_fabric_driver
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -572,7 +572,7 @@ def main():
     parser, args = _parse_launch_options()
     initial_config = _read_initial_config(args, parser)
     target = select_targets(load_catalog(), args.target)[0]
-    classic = target.get('buildProfile') == 'fabric-classic'
+    classic = uses_classic_fabric_driver(target)
     legacy = target['loader'] == 'legacy-fabric'
     packaged = classic or legacy
     initial_config = _validate_target_options(args, parser, classic, initial_config, legacy=legacy)

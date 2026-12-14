@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "target": "1.20.1-quilt",
+  "verifiedDate": "2026-12-14",
+  "verification": "Distributed mod JARs matched the corresponding Fabric runtime lock. Optional JARs also matched the Quilt catalog SHA-512 pins.",
+  "dependencies": {
+    "chatpatches": {
+      "pin": "qGRpQZNY",
+      "source": "https://api.modrinth.com/v2/version/qGRpQZNY",
+      "sha256": "e4d6a012ddf5b2c58aa6420f7124dd6e92610000eae1ab9df449b8bb7bf6b0fa"
+    },
+    "clothconfig": {
+      "pin": "11.1.136",
+      "source": "https://api.modrinth.com/v2/version/2xQdCMyG",
+      "sha256": "844f49c339c8f3144e167ab21b7d0059f0d571054e26285a0749348da25c49fa"
+    },
+    "fabricApi": {
+      "pin": "0.92.12+1.20.1",
+      "source": "https://api.modrinth.com/v2/version/rvI2dfzR",
+      "sha256": "4197ff4fbdac13cffccd267c1bc59e9fbabb2b5683a9d5f8023f4b5ea16a1c1e"
+    },
+    "immediatelyfast": {
+      "pin": "iwYUrQJO",
+      "source": "https://api.modrinth.com/v2/version/iwYUrQJO",
+      "sha256": "5eea426af467564618e017e8f3a62f1c5c4224ab32a0a1726313de130a2d783d"
+    },
+    "iris": {
+      "pin": "s5eFLITc",
+      "source": "https://api.modrinth.com/v2/version/s5eFLITc",
+      "sha256": "9eb15e563e0c9ae6eff15b7863f8432dd290cf9f724c7373e9b15b14aa829ed5"
+    },
+    "modmenu": {
+      "pin": "lEkperf6",
+      "source": "https://api.modrinth.com/v2/version/lEkperf6",
+      "sha256": "a041b0f0305ffa5eb90120aa23768e1cfbb27583904b1751e3783c0f69382f1a"
+    },
+    "renderscale": {
+      "pin": "iblXBD5E",
+      "source": "https://api.modrinth.com/v2/version/iblXBD5E",
+      "sha256": "726c98d0d73dfa57e82d629c43ca6a9ee47f5e7944bb877b26ad19595d5b13b4"
+    },
+    "satin": {
+      "pin": "e3HU1vAD",
+      "source": "https://api.modrinth.com/v2/version/e3HU1vAD",
+      "sha256": "9191d74a4be2b6e493792a5b67e55acd91b1c614e5c835c5cd874f0e29358d95"
+    },
+    "sodium": {
+      "pin": "OihdIimA",
+      "source": "https://api.modrinth.com/v2/version/OihdIimA",
+      "sha256": "688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22"
+    },
+    "yacl": {
+      "pin": "3.6.6+1.20.1-fabric",
+      "source": "https://api.modrinth.com/v2/version/dvS5DjUA",
+      "sha256": "7a2389ca436ea8f7abee787d6373f9526deece5d06785f3623b7fe89bd9b31ac"
+    }
+  }
+}
