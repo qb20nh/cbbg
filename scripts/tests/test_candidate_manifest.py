@@ -180,6 +180,9 @@ class CandidateManifestTest(unittest.TestCase):
             self.read()
         self.manifest['schema'] = 2
         self.manifest['selected_targets'] = ['26.2-fabric']
+        with self.assertRaisesRegex(EvidenceError, 'omits a shared-artifact runtime: 26[.]2-quilt'):
+            self.read()
+        self.manifest['selected_targets'].append('26.2-quilt')
         with self.assertRaisesRegex(EvidenceError, 'catalog or target selection'):
             self.read()
 

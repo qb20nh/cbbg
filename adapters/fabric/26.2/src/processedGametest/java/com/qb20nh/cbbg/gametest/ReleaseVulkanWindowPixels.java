@@ -110,6 +110,15 @@ public final class ReleaseVulkanWindowPixels {
           GLFW.glfwSetWindowSize(client.getWindow().handle(), width, height);
         });
     context.getInput().resizeWindow(width, height);
+    // The native resize event can arrive after GameTest has changed its virtual window size.
+    int[] actualWidth = new int[1];
+    int[] actualHeight = new int[1];
+    context.waitFor(
+        client -> {
+          GLFW.glfwGetFramebufferSize(client.getWindow().handle(), actualWidth, actualHeight);
+          return actualWidth[0] == width && actualHeight[0] == height;
+        },
+        600);
     context.runOnClient(Minecraft::invalidateSurfaceConfiguration);
     context.waitTicks(10);
   }
