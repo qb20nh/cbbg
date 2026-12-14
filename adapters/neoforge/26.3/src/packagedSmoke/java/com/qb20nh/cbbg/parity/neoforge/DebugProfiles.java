@@ -6,6 +6,7 @@ import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.components.debug.DebugScreenProfile;
 import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.RegisterDebugEntriesEvent;
 import org.jspecify.annotations.NullMarked;
 
@@ -37,6 +38,13 @@ final class DebugProfiles {
     if (DebugScreenEntries.PROFILES.values().stream()
         .anyMatch(profile -> profile.get(PROBE) != DebugScreenEntryStatus.IN_OVERLAY)) {
       throw new AssertionError("CBBG prevented another mod from updating the debug profiles");
+    }
+    if (ModList.get().isLoaded("immediatelyfast")) {
+      var entry = Identifier.fromNamespaceAndPath("immediatelyfast", "immediatelyfast");
+      if (DebugScreenEntries.PROFILES.values().stream()
+          .anyMatch(profile -> profile.get(entry) != DebugScreenEntryStatus.IN_OVERLAY)) {
+        throw new AssertionError("ImmediatelyFast is absent from a default debug profile");
+      }
     }
   }
 }
