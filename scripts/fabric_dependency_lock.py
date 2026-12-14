@@ -27,7 +27,7 @@ def locked_dependencies(target, profile, lock):
         selected.add('sodium')
     if 'renderscale' in selected:
         selected.add('clothconfig')
-    if 'chatpatches' in selected:
+    if 'chatpatches' in selected and 'yacl' in effective_pins:
         selected.add('yacl')
     selected.add('fabricapi')
     if not selected <= aliases.keys():

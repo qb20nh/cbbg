@@ -111,7 +111,14 @@ class DependencyLockTests(unittest.TestCase):
                 self.assertEqual(set(entries), {'fabricApi', 'sodium', 'immediatelyFast'})
                 self.assertEqual(target['compatibilityProfiles']['sodium+immediatelyfast'], ['opengl'])
 
-    def test_chatpatches_requires_yacl(self):
+    def test_chatpatches_without_a_yacl_pin(self):
+        self.target['dependencies']['chatPatches'] = 'pin'
+        self.target['compatibilityProfiles']['chatpatches'] = ['opengl']
+        self.lock['dependencies']['chatPatches'] = dict(self.lock['dependencies']['fabricApi'])
+        paths = dict.fromkeys(('fabricApi', 'chatPatches'), self.jar)
+        verify_dependencies(self.target, 'chatpatches', paths, self.lock)
+
+    def test_chatpatches_requires_pinned_yacl(self):
         self.target['dependencies'].update(chatPatches='pin', yacl='pin')
         self.target['compatibilityProfiles']['chatpatches'] = ['opengl']
         for name in ('chatPatches', 'yacl'):
