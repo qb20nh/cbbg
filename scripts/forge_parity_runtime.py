@@ -238,6 +238,8 @@ def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pix
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
     if target_id in GL2_TARGETS:
+        if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
+            raise ValueError('Missing Forge GL2 Embeddium initialization')
         return observe_gl2(game, log)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
@@ -780,7 +782,7 @@ def selected_target(catalog, args):
         unsupported = ('restart', 'restart_phase', 'gameplay', 'pixels', 'lifecycle', 'cache_lifecycle',
                        'cache_scenario', 'shader_recovery', 'allocation_fallback', 'notifications',
                        'locales', 'commands', 'resource_lifetime', 'mesa_gl3', 'measure_generation')
-        profiles = ('none', 'angelica') if target['id'] == '1.7.10-forge' else ('none',)
+        profiles = target.get('compatibilityProfiles', {'none': ['opengl']})
         if args.compat not in profiles or any(getattr(args, flag, False) for flag in unsupported):
             raise ValueError(f"{target['id']} supports only the plain smoke scenario for {profiles}")
     return target

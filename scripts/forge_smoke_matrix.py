@@ -42,9 +42,10 @@ def required_runs(catalog, target_id=launcher.TARGET):
             raise ValueError('Expected plain and Angelica OpenGL profiles')
         return [('forge', 'smoke', 'none'), ('forge', 'smoke', 'angelica')]
     if target_id != launcher.TARGET:
-        if profiles != {'none': ['opengl']}:
-            raise ValueError('Expected the plain Forge OpenGL profile')
-        return [('forge', 'smoke', 'none')]
+        expected = ('none',) if target_id == '1.12.2-forge' else launcher.GRAPHICS_PROFILES
+        if profiles != {name: ['opengl'] for name in expected}:
+            raise ValueError(f'Expected Forge OpenGL profiles {expected}')
+        return [('forge', 'smoke', name) for name in expected]
     if 'none' not in profiles or 'oculus' not in profiles or any(
             backends != ['opengl'] for backends in profiles.values()):
         raise ValueError('Expected the Forge OpenGL smoke profiles and Oculus restart')
@@ -79,9 +80,8 @@ def candidate_runs(catalog, contract_path=None, target_id=launcher.TARGET):
         if not {'forcegl2', *launcher.GRAPHICS_PROFILES} <= target['compatibilityProfiles'].keys():
             raise ValueError('Incomplete or invalid Forge candidate scenario contract')
     loaders = launcher.LOADERS if target_id == launcher.TARGET else ('forge',)
-    profiles = launcher.GRAPHICS_PROFILES if target_id == launcher.TARGET else ('none',)
     runs.extend((loader, suite, profile) for loader in loaders
-                for suite in suites if suite in GRAPHICS_SUITES for profile in profiles)
+                for suite in suites if suite in GRAPHICS_SUITES for profile in launcher.GRAPHICS_PROFILES)
     return runs
 
 
