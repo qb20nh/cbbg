@@ -35,6 +35,14 @@ class FabricAcceptanceTests(unittest.TestCase):
         self.assertEqual({run['backend'] for run in runs if run.get('externalLibrary')},
                          {'opengl', 'vulkan'})
 
+    def test_classic_java17_backport_locks_use_downloadable_version_sources(self):
+        for target in ('1.18.2-fabric', '1.19.2-fabric'):
+            lock = read_json(ROOT / 'runtime-locks' / (target + '-mods.json'))
+            for name, entry in lock['dependencies'].items():
+                with self.subTest(target=target, dependency=name):
+                    self.assertRegex(entry['source'], r'^https://api\.modrinth\.com/v2/'
+                                     r'(version/[A-Za-z0-9]+|version_file/[0-9a-f]{128}\?algorithm=sha512)$')
+
     def test_classic_java17_backports_cover_catalog_profiles_and_rgba16f_scenarios(self):
         for name in ('1.18.2-fabric', '1.19.2-fabric'):
             with self.subTest(target=name):

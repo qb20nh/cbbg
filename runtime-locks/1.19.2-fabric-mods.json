@@ -1,42 +1,42 @@
 {
   "schemaVersion": 1,
   "target": "1.19.2-fabric",
-  "verification": "Cached Maven JARs matched the corresponding Quilt catalog digests for the same pins.",
+  "verification": "The candidate downloader verified the Modrinth primary JARs against these SHA-256 digests.",
   "dependencies": {
     "chatPatches": {
       "pin": "mkSBPVio",
       "sha256": "19b5a118d2d3d5198a5cebc6aa6d6def2769acebf2bdba3653a69ac6f4597f10",
-      "source": "maven.modrinth:chatpatches:mkSBPVio"
+      "source": "https://api.modrinth.com/v2/version/mkSBPVio"
     },
     "fabricApi": {
       "pin": "0.77.0+1.19.2",
       "sha256": "0fc62744a38f629fe0840893713e6a111ed1263719f93e499c990688811824ec",
-      "source": "net.fabricmc.fabric-api:fabric-api:0.77.0+1.19.2"
+      "source": "https://api.modrinth.com/v2/version_file/1b8f180fe24a971b1a28758f1fa2cb4afa7f52d8bac6c9e68e6dcf0c4fc6cf2024becb1dabfa17e5a24b7c47aecd945af3531d1b3c72319d986011f1d0067338?algorithm=sha512"
     },
     "immediatelyFast": {
       "pin": "gPV1o5PO",
       "sha256": "b20334d690d60c96d12e3274f61f2642072e1a19dce26129d66ff66de476b25d",
-      "source": "maven.modrinth:immediatelyfast:gPV1o5PO"
+      "source": "https://api.modrinth.com/v2/version/gPV1o5PO"
     },
     "iris": {
       "pin": "LgOJIpIS",
       "sha256": "6a06a609c749c78b098f1664ea33d1b54e6d335ef6ae7f9eff2029e814e393e5",
-      "source": "maven.modrinth:iris:LgOJIpIS"
+      "source": "https://api.modrinth.com/v2/version/LgOJIpIS"
     },
     "modMenu": {
       "pin": "V4hnfgRO",
       "sha256": "b4c3f4d2a3d97272a34cd410434f180d9c8f018c620a1cd9dd04f490c8d8d681",
-      "source": "maven.modrinth:modmenu:V4hnfgRO"
+      "source": "https://api.modrinth.com/v2/version/V4hnfgRO"
     },
     "satin": {
       "pin": "Jkb76bex",
       "sha256": "a36a85f082d7ec3c3aa79f270f5ad9de2b19fa0c49da0894d5e4dd2090de87dd",
-      "source": "maven.modrinth:satin-api:Jkb76bex"
+      "source": "https://api.modrinth.com/v2/version/Jkb76bex"
     },
     "sodium": {
       "pin": "rAfhHfow",
       "sha256": "12ecf3a81bcc18ae87e879124ccbc5d079e500be10e238bf61f56da5c3f7cf53",
-      "source": "maven.modrinth:sodium:rAfhHfow"
+      "source": "https://api.modrinth.com/v2/version/rAfhHfow"
     }
   }
 }
