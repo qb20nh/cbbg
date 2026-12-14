@@ -39,11 +39,16 @@ final class DebugProfiles {
         .anyMatch(profile -> profile.get(PROBE) != DebugScreenEntryStatus.IN_OVERLAY)) {
       throw new AssertionError("CBBG prevented another mod from updating the debug profiles");
     }
-    if (ModList.get().isLoaded("immediatelyfast")) {
-      var entry = Identifier.fromNamespaceAndPath("immediatelyfast", "immediatelyfast");
+    checkModEntry("immediatelyfast", "immediatelyfast");
+    checkModEntry("renderscale", "render_scale");
+  }
+
+  private static void checkModEntry(String mod, String path) {
+    if (ModList.get().isLoaded(mod)) {
+      var entry = Identifier.fromNamespaceAndPath(mod, path);
       if (DebugScreenEntries.PROFILES.values().stream()
           .anyMatch(profile -> profile.get(entry) != DebugScreenEntryStatus.IN_OVERLAY)) {
-        throw new AssertionError("ImmediatelyFast is absent from a default debug profile");
+        throw new AssertionError(entry + " is absent from a default debug profile");
       }
     }
   }
