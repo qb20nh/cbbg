@@ -74,7 +74,7 @@ class CandidateManifest {
     }
 
     static Set<String> forgeLoaders(String targetId) {
-        targetId in ['1.18.2-forge', '1.19.2-forge'] ? ['forge'] as Set : FORGE_LOADERS
+        targetId in ['1.18.2-forge', '1.19.2-forge'] ? Collections.singleton('forge') : FORGE_LOADERS
     }
 
     static boolean usesClassicForgeLocks(Map target) {
