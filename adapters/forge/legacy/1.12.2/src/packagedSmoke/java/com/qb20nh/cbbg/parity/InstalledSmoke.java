@@ -12,6 +12,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.FMLClientHandler;
 import net.minecraftforge.fml.client.IModGuiFactory;
 import net.minecraftforge.fml.client.config.GuiConfig;
+import net.minecraftforge.fml.client.config.GuiConfigEntries;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
@@ -46,6 +47,14 @@ public final class InstalledSmoke {
     if (!names.equals("mode,strength,size,depth,seed,notify_chat,notify_toast,generate")) {
       throw new AssertionError("Unexpected Forge settings: " + names);
     }
+    GuiConfigEntries.ButtonEntry chat =
+        (GuiConfigEntries.ButtonEntry) screen.entryList.listEntries.get(5);
+    ForgeGl2Smoke.checkToggle(
+        GuiConfigEntries.ButtonEntry.class,
+        chat,
+        chat::getCurrentValue,
+        () -> chat.valueButtonPressed(5),
+        chat::undoChanges);
     System.out.println("CBBG_FORGE_SETTINGS_PASS " + names);
   }
 
