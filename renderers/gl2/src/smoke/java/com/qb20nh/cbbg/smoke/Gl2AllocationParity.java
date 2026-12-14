@@ -30,39 +30,13 @@ public final class Gl2AllocationParity {
       GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
       for (int rejected = 0; rejected <= 1; rejected++) {
         supported.clear();
-        final int failures = rejected;
-        java.util.List<Integer> attempts = new java.util.ArrayList<>();
-        try {
-          Gl2Framebuffers.allocateColor(
-              PixelFormat.RGBA16F,
-              GL11.GL_RGBA8,
-              format -> {
-                attempts.add(format);
-                int storage = format == GL30.GL_RGBA16F && failures == 1 ? GL11.GL_RGBA8 : format;
-                GL11.glTexImage2D(
-                    GL11.GL_TEXTURE_2D,
-                    0,
-                    storage,
-                    8,
-                    8,
-                    0,
-                    GL11.GL_RGBA,
-                    GL11.GL_UNSIGNED_BYTE,
-                    (ByteBuffer) null);
-              });
-          if (failures == 1) throw new AssertionError("Rejected RGBA16F succeeded");
-        } catch (IllegalStateException failure) {
-          if (failures != 1 || !String.valueOf(failure.getMessage()).contains("RGBA16F"))
-            throw failure;
-        }
+        verifyAllocation(rejected == 1);
+        checks++;
         int expected = rejected == 0 ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
         if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
             != expected) {
-          throw new AssertionError("Wrong allocation fallback storage");
+          throw new AssertionError("Wrong texture storage after allocation probe");
         }
-        checks++;
-        if (!attempts.equals(java.util.Collections.singletonList(GL30.GL_RGBA16F)))
-          throw new AssertionError("Wrong allocation order: " + attempts);
         checks++;
         if (GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING) != read
             || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != draw
@@ -85,5 +59,33 @@ public final class Gl2AllocationParity {
       GL30.glDeleteFramebuffers(draw);
       GL11.glDeleteTextures(texture);
     }
+  }
+
+  private static void verifyAllocation(boolean reject) {
+    java.util.List<Integer> attempts = new java.util.ArrayList<>();
+    try {
+      Gl2Framebuffers.allocateColor(
+          PixelFormat.RGBA16F,
+          GL11.GL_RGBA8,
+          format -> {
+            attempts.add(format);
+            int storage = reject && format == GL30.GL_RGBA16F ? GL11.GL_RGBA8 : format;
+            GL11.glTexImage2D(
+                GL11.GL_TEXTURE_2D,
+                0,
+                storage,
+                8,
+                8,
+                0,
+                GL11.GL_RGBA,
+                GL11.GL_UNSIGNED_BYTE,
+                (ByteBuffer) null);
+          });
+      if (reject) throw new AssertionError("Rejected RGBA16F succeeded");
+    } catch (IllegalStateException failure) {
+      if (!reject || !String.valueOf(failure.getMessage()).contains("RGBA16F")) throw failure;
+    }
+    if (!attempts.equals(java.util.Collections.singletonList(GL30.GL_RGBA16F)))
+      throw new AssertionError("Wrong allocation order: " + attempts);
   }
 }

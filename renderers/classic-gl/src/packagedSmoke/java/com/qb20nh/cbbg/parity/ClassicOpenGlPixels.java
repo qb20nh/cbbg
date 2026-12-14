@@ -21,7 +21,7 @@ import org.lwjgl.opengl.GL30;
 public final class ClassicOpenGlPixels {
   private static final String[] MODES = {"demo", "enabled", "disabled"};
   private static final int STRIPS = 32;
-  private static boolean rejectingAllocation;
+  private static boolean rejectingAllocation = false;
   private static int phase = 0;
   private static int readyAt = -1;
   private static boolean requested = false;
