@@ -17,7 +17,7 @@ if (target == null || target.buildProfile != 'legacy-fabric'
 }
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
-version = "${modProperties.mod_version}+mc${target.minecraft}-${target.loader}"
+version = cbbg.gradle.CandidateManifest.packageVersion('v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
 group = modProperties.maven_group
 base.archivesName = modProperties.archives_base_name
 layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
