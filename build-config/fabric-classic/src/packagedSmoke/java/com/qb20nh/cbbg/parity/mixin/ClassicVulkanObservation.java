@@ -21,6 +21,8 @@ abstract class ClassicVulkanObservation {
               value = "INVOKE",
               target =
                   "Lnet/vulkanmod/vulkan/pass/MainPass;begin(Lorg/lwjgl/vulkan/VkCommandBuffer;Lorg/lwjgl/system/MemoryStack;)V"))
+  // Mixin invokes this wrapper at MainPass.begin in VulkanMod.
+  // skipcq: JAVA-W0324
   private void cbbg$observeAllocation(
       @Coerce Object pass,
       @Coerce Object commands,

@@ -61,34 +61,15 @@ public abstract class RenderTargetCreateBuffersMixin {
     // false by release optimization before Mixin merges the class.
     boolean isMainTarget = MainTarget.class.isInstance(this);
 
-    // --- ImmediatelyFast compat: do not remove ---
-    // Rationale: ImmediatelyFast (and many other mods) define their own custom RenderTargets
-    // with explicit labels (e.g. "ImmediatelyFast Sign Atlas FBO"). Vanilla post-processing
-    // chains allocate internal targets as TextureTarget(null, ...), which get labels like
-    // "FBO N". We only upgrade those vanilla internal targets while the menu blur chain is
-    // executing, to avoid accidentally changing mod-owned RenderTargets.
-    String menuBlurLabel =
-        !isMainTarget && MenuBlurGuard.isActive() && label != null ? label.get() : null;
-    boolean isMenuBlurPostChainInternal = menuBlurLabel != null && menuBlurLabel.startsWith("FBO ");
-
-    // RenderScale renders the world into its own intermediate TextureTarget labelled
-    // "RenderScale", then blits into the true main target. If that intermediate target stays
-    // RGBA8, skybox/lighting precision is lost before cbbg's final dither.
-    boolean isRenderScaleColor =
-        !isMainTarget && RenderScaleCompat.isRenderScaleColorTextureLabel(label);
-
-    if (!isMainTarget && !isRenderScaleColor && !isMenuBlurPostChainInternal) {
+    String menuBlurLabel = cbbg$menuBlurLabel(isMainTarget, label);
+    if (!cbbg$needsFloatColor(isMainTarget, menuBlurLabel, label)) {
       return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
     }
 
     CbbgConfig.PixelFormat requested = CbbgConfig.get().pixelFormat();
+    CbbgConfig.PixelFormat blur = menuBlurLabel == null ? null : MenuBlurGuard.getActiveFormat();
     CbbgConfig.PixelFormat effective =
-        isMenuBlurPostChainInternal
-            ? MenuBlurGuard.getActiveFormat()
-            : MainTargetFormatSupport.getEffective(requested);
-    if (effective == null) {
-      effective = MainTargetFormatSupport.getEffective(requested);
-    }
+        blur != null ? blur : MainTargetFormatSupport.getEffective(requested);
     if (effective == CbbgConfig.PixelFormat.RGBA8) {
       return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
     }
@@ -123,7 +104,42 @@ public abstract class RenderTargetCreateBuffersMixin {
       }
     }
 
-    if (isMenuBlurPostChainInternal && loggedMenuBlurAllocInfo.compareAndSet(false, true)) {
+    if (menuBlurLabel != null) cbbg$logMenuBlur(menuBlurLabel, requested, effective, texture);
+    return texture;
+  }
+
+  @Unique
+  private static boolean cbbg$needsFloatColor(
+      boolean isMainTarget, @Nullable String menuBlurLabel, @Nullable Supplier<String> label) {
+    // RenderScale renders the world into its own intermediate TextureTarget labelled
+    // "RenderScale", then blits into the true main target. If that intermediate target stays
+    // RGBA8, skybox/lighting precision is lost before cbbg's final dither.
+    return isMainTarget
+        || RenderScaleCompat.isRenderScaleColorTextureLabel(label)
+        || menuBlurLabel != null;
+  }
+
+  @Unique
+  private static @Nullable String cbbg$menuBlurLabel(
+      boolean isMainTarget, @Nullable Supplier<String> label) {
+    // --- ImmediatelyFast compat: do not remove ---
+    // Rationale: ImmediatelyFast (and many other mods) define their own custom RenderTargets
+    // with explicit labels (e.g. "ImmediatelyFast Sign Atlas FBO"). Vanilla post-processing
+    // chains allocate internal targets as TextureTarget(null, ...), which get labels like
+    // "FBO N". We only upgrade those vanilla internal targets while the menu blur chain is
+    // executing, to avoid accidentally changing mod-owned RenderTargets.
+    if (isMainTarget || !MenuBlurGuard.isActive() || label == null) return null;
+    String name = label.get();
+    return name != null && name.startsWith("FBO ") ? name : null;
+  }
+
+  @Unique
+  private static void cbbg$logMenuBlur(
+      String menuBlurLabel,
+      CbbgConfig.PixelFormat requested,
+      CbbgConfig.PixelFormat effective,
+      GpuTexture texture) {
+    if (loggedMenuBlurAllocInfo.compareAndSet(false, true)) {
       // Diagnostic only: confirm the blur post-chain internal target is actually float.
       // This helps distinguish "blur re-quantizes to RGBA8" from "dither strength needs
       // adjustment for blurred gradients".
@@ -136,7 +152,6 @@ public abstract class RenderTargetCreateBuffersMixin {
               ? CbbgGlNames.glInternalName(getTextureInternalFormat(texture))
               : texture.getFormat());
     }
-    return texture;
   }
 
   private static int toGlInternalFormat(CbbgConfig.PixelFormat format) {

@@ -38,7 +38,7 @@ public final class ClassicVulkanSmoke {
   private ClassicVulkanSamplerFailure sampler;
   private ClassicVulkanWarning warning;
 
-  static boolean allocationFailed;
+  static boolean allocationFailed = false;
 
   public static void checkAllocationFailure(RuntimeException failure) {
     if (allocationFailed) throw failure;
