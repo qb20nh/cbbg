@@ -58,10 +58,12 @@ class TargetCatalogTest {
         assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'],
                 catalog.matrix('26.1.2-fabric,26.1.1-fabric,26.1-fabric')[0].runtimeTargets)
         assertEquals(['26.1-fabric'], catalog.artifacts('26.1.2-quilt')*.id)
-        assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'] as Set,
-                catalog.releaseTargets(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric']).keySet())
-        assertThrows(IllegalArgumentException) {
-            catalog.releaseTargets(['26.1.1-fabric', '26.1.2-fabric'])
+        def shared = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.1.2-quilt']
+        assertEquals(shared as Set, catalog.releaseTargets(shared).keySet())
+        shared.each { omitted ->
+            assertThrows(IllegalArgumentException) {
+                catalog.releaseTargets(shared - omitted)
+            }
         }
     }
 

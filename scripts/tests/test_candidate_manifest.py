@@ -106,7 +106,7 @@ class CandidateManifestTest(unittest.TestCase):
                 self.read()
 
     def test_targeted_release_accepts_shared_patch_runtimes(self):
-        selection = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric']
+        selection = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.1.2-quilt']
         self.manifest['selected_targets'] = selection
         self.manifest['targets'] = []
         for identifier in selection:
