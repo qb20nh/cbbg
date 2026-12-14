@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "target": "26.3-quilt",
+  "gametestApi": {
+    "fabricApiPin": "0.161.0+26.3",
+    "coordinate": "net.fabricmc.fabric-api:fabric-client-gametest-api-v1:6.0.7+4be74c3f5d",
+    "sha256": "09d7d48475eef47a347c12c51bd32c6cffc065a6785f3023f5aa6be4b815cd38",
+    "verification": "Resolved Fabric API module used by the packaged test driver; checksum captured from the actual jar used in the integrated matrix."
+  },
+  "verifiedDate": "2026-12-14",
+  "verification": "Local Fabric API and Sodium JARs matched the Quilt catalog hashes and the corresponding Fabric runtime dependency lock.",
+  "dependencies": {
+    "fabricApi": {
+      "pin": "0.161.0+26.3",
+      "sha256": "86f16178a3cecc887a85a4cfe9a79d92fa7341d8f39b5951a4d6ad800ab657a6",
+      "source": "https://api.modrinth.com/v2/version/bNnaTiuM"
+    },
+    "sodium": {
+      "pin": "bAZQdGpg",
+      "sha256": "87a5bb39f7e6e41106e77f122f82fc93f9d3bc0b6ebcb746b314172a446a287a",
+      "source": "https://api.modrinth.com/v2/version/bAZQdGpg"
+    }
+  }
+}
