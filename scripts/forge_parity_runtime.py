@@ -236,23 +236,31 @@ def observe_gl2(game, log):
             'formats': [list(row) for row in formats]}, captures
 
 
+def verify_gl2_profile(log, profile):
+    if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
+        raise ValueError('Missing Forge GL2 Embeddium initialization')
+    if profile == 'nothirium' and not re.search(r'CBBG_FORGE_PROFILE_PASS nothirium$', log, re.M):
+        raise ValueError('Missing Nothirium and RenderLib initialization')
+
+
+def verify_render_log(log, lifecycle, shader):
+    if lifecycle and 'GL_INVALID_OPERATION' in log:
+        raise ValueError('OpenGL invalid operation during the lifecycle check')
+    if not shader and 'Could not load the classic CBBG dither shader' in log:
+        raise ValueError('CBBG shader failed to load during the installed smoke test')
+
+
 def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pixels=False, cache=None, shader=False,
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
     if target_id in GL2_TARGETS:
-        if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
-            raise ValueError('Missing Forge GL2 Embeddium initialization')
-        if profile == 'nothirium' and not re.search(r'CBBG_FORGE_PROFILE_PASS nothirium$', log, re.M):
-            raise ValueError('Missing Nothirium and RenderLib initialization')
+        verify_gl2_profile(log, profile)
         return observe_gl2(game, log)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
     verify_smoke_completion(game, log, scenario, marker, profile)
-    if lifecycle and 'GL_INVALID_OPERATION' in log:
-        raise ValueError('OpenGL invalid operation during the lifecycle check')
-    if not shader and 'Could not load the classic CBBG dither shader' in log:
-        raise ValueError('CBBG shader failed to load during the installed smoke test')
+    verify_render_log(log, lifecycle, shader)
     expected = expected_framebuffers(phase, shader, allocation, notifications, locales, commands)
     formats, renderer = observe_framebuffers(
         log, expected, shader, allocation, notifications, locales, mesa_gl3)

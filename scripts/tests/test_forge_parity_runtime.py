@@ -616,6 +616,16 @@ class ForgeLauncherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'did not regenerate the cold-start bytes'):
             verify(cache_group, lifecycle_args)
 
+    def check_tampered_evidence(self, game, expected):
+        for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
+            with self.subTest(name=name):
+                file = game / name
+                original = file.read_bytes()
+                file.write_bytes(original + b'changed')
+                with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
+                    verify(game, expected)
+                file.write_bytes(original)
+
     def test_checks_runtime_and_records_inputs_before_starting_client(self):
         candidate, driver = self.game / 'mod.jar', self.game / 'driver.jar'
         bundle = self.game / 'bundle'
@@ -711,14 +721,7 @@ class ForgeLauncherTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'expected run inputs'):
                     verify(game.parent / target, expected)
         self.check_cache_receipts(cache_group, invalid, expected)
-        for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
-            with self.subTest(name=name):
-                file = args.game_dir / name
-                original = file.read_bytes()
-                file.write_bytes(original + b'changed')
-                with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
-                    verify(args.game_dir, expected)
-                file.write_bytes(original)
+        self.check_tampered_evidence(game, expected)
 
         matrix_args = SimpleNamespace(bundle=bundle, catalog=expected.catalog, source_commit=expected.source_commit,
                                       runner_sha256=expected.runner_sha256, candidate_sha256=expected.candidate_sha256,

@@ -139,6 +139,14 @@ def profile_mods(inputs, profile):
     return inputs.mods
 
 
+def verify_sodium_loaded(game, inputs):
+    mc, version_number = inputs.sodium['version'].removesuffix('-neoforge').split('-', 1)
+    marker = f'Sodium {version_number}+{mc} (sodium)'
+    log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+    if not any(line.strip() == marker for line in log.splitlines()):
+        raise ValueError('Missing pinned Sodium loader evidence')
+
+
 def verify_case(inputs, results, backend, profile='none'):
     mods = profile_mods(inputs, profile)
     game = results / backend / profile
@@ -159,11 +167,7 @@ def verify_case(inputs, results, backend, profile='none'):
     for name, checksum in receipt['files'].items():
         checked_file(game, {'path': name, 'sha256': checksum})
     if profile == 'sodium':
-        mc, version_number = inputs.sodium['version'].removesuffix('-neoforge').split('-', 1)
-        marker = f'Sodium {version_number}+{mc} (sodium)'
-        log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
-        if not any(line.strip() == marker for line in log.splitlines()):
-            raise ValueError('Missing pinned Sodium loader evidence')
+        verify_sodium_loaded(game, inputs)
     return {'backend': backend, 'profile': profile, 'receipt_sha256': digest(game / 'result.json'),
             'observations': observe(game, backend, inputs, wayland)}
 

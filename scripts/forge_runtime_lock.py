@@ -89,15 +89,19 @@ def launchwrapper_command(runtime, profile, command):
     return [f'-Djava.library.path={native}' if arg.startswith('-Djava.library.path=') else arg for arg in result]
 
 
-def launchwrapper_files(runtime, command, installer_profile, relative):
-    parent = installer_profile['inheritsFrom']
+def verify_tweaker(parent, installer_profile, game):
     prefix = {'1.7.10': 'cpw.mods', '1.12.2': 'net.minecraftforge'}.get(parent)
     tweaker = f'{prefix}.fml.common.launcher.FMLTweaker'
-    game = command[command.index(LAUNCHWRAPPER) + 1:]
     for args in (installer_profile['minecraftArguments'].split(), game):
         if (not prefix or args.count('--tweakClass') != 1 or any(arg.startswith('--tweakClass=') for arg in args)
                 or args[args.index('--tweakClass') + 1:][:1] != [tweaker]):
             raise ValueError('Unexpected Forge LaunchWrapper tweaker')
+
+
+def launchwrapper_files(runtime, command, installer_profile, relative):
+    parent = installer_profile['inheritsFrom']
+    game = command[command.index(LAUNCHWRAPPER) + 1:]
+    verify_tweaker(parent, installer_profile, game)
     native = runtime / 'versions' / parent / 'natives'
     paths = [arg for arg in command if arg.startswith('-Djava.library.path=')]
     if (paths != [f'-Djava.library.path={native}'] or paths[0] in game
