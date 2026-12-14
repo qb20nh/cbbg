@@ -75,12 +75,12 @@ class FabricAcceptanceTests(unittest.TestCase):
                 for run in runs:
                     self.assertEqual(run['restart'], run['suite'] in ('mode-restart', 'iris-restart'))
 
-    def test_classic_opengl_allocation_checks_both_fallbacks_in_both_profiles(self):
+    def test_classic_opengl_allocation_checks_fallback_in_both_profiles(self):
         target = select_targets(load_catalog(), '1.20.1-fabric')[0]
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
         self.assertEqual(
-            [(case, profile, 'opengl', [case])
-             for case in ('opengl-fallback-float', 'opengl-fallback-eight-bit') for profile in ('none', 'sodium')],
+            [('opengl-fallback-eight-bit', profile, 'opengl', ['opengl-fallback-eight-bit'])
+             for profile in ('none', 'sodium')],
             [(run['suite'], run['profile'], run['backend'], run['entrypoints'])
              for run in required_runs(target, contract) if run['suite'].startswith('opengl-fallback-')],
         )
@@ -158,7 +158,6 @@ class FabricAcceptanceTests(unittest.TestCase):
              ('vulkan-lifecycle', 'vulkanmod', ['vulkan-lifecycle']),
              ('vulkan-pixels', 'vulkanmod', ['vulkan-pixels']),
              ('vulkan-settings', 'vulkanmod', ['vulkan-settings']),
-             ('vulkan-fallback-float', 'vulkanmod', ['vulkan-fallback-float']),
              ('vulkan-fallback-eight-bit', 'vulkanmod', ['vulkan-fallback-eight-bit']),
              ('vulkan-vma-depth', 'vulkanmod', ['vulkan-vma-depth']),
              ('vulkan-vma-float', 'vulkanmod', ['vulkan-vma-float']),

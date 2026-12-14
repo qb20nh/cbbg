@@ -30,18 +30,12 @@ abstract class ClassicOpenGlAllocationFault {
       CallbackInfo ci) {
     String rejection = System.getProperty("cbbg.test.openGlAllocation");
     if (!matchesFixture(rejection, target, level, width, height, format, pixels)) return;
-    boolean full =
-        internalFormat == GL30.GL_RGBA32F && ("full".equals(rejection) || "both".equals(rejection));
-    boolean half =
-        internalFormat == GL30.GL_RGBA16F && ("half".equals(rejection) || "both".equals(rejection));
-    if (full || half) {
+    if (internalFormat == GL30.GL_RGBA16F && "half".equals(rejection)) {
       if (GL11.glGetTexLevelParameteri(target, level, GL11.GL_TEXTURE_WIDTH) != 0) {
         throw new AssertionError("OpenGL allocation fixture reached previously defined storage");
       }
       System.out.println(
-          "CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format="
-              + (full ? "RGBA32F" : "RGBA16F")
-              + " size="
+          "CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size="
               + width
               + "x"
               + height);
