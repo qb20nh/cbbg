@@ -188,12 +188,13 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
 }
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
-if (gl2) {
-    tasks.register('ciCheck') { dependsOn tasks.named('check') }
-    return
-}
-
 sourceSets.create('packagedSmoke') {
+    compileClasspath += sourceSets.main.compileClasspath
+    if (gl2) {
+        java.setSrcDirs(['src/1.16.5/java'])
+        resources.setSrcDirs(['src/1.16.5/resources'])
+        return
+    }
     java.srcDir("src/${target.minecraft}/java")
     java.srcDir(legacyFabric ? 'src/legacySmoke/java' : 'src/modernSmoke/java')
     if (!target.dependencies.vulkanMod) java.exclude '**/ClassicFormatWarningObservation.java'
@@ -203,12 +204,12 @@ sourceSets.create('packagedSmoke') {
         java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
     }
     java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
-    compileClasspath += sourceSets.main.compileClasspath
     if (target.dependencies.vulkanMod) {
         java.srcDir('src/vulkanSmoke/java')
     }
 }
 tasks.named('compilePackagedSmokeJava', JavaCompile) {
+    if (gl2) return
     source(new File(repositoryRoot, 'renderers/modern/src/gametest/java/com/qb20nh/cbbg/gametest/IrisFixture.java'),
             new File(repositoryRoot, 'renderers/gl3/src/gametest/java/com/qb20nh/cbbg/gametest/IrisImagePixels.java'),
             new File(repositoryRoot, 'renderers/classic-gl/src/packagedSmoke/java'),
@@ -216,6 +217,7 @@ tasks.named('compilePackagedSmokeJava', JavaCompile) {
             new File(repositoryRoot, 'core/src/testSupport/java/com/qb20nh/cbbg/reference/DitherReference.java'))
 }
 tasks.named('processPackagedSmokeResources') {
+    if (gl2) return
     dependsOn tasks.named('optimizeReleaseJar')
     if (!target.dependencies.vulkanMod) {
         doLast {
@@ -269,6 +271,7 @@ def smokeJar = tasks.register('packagedSmokeJar', Jar) {
                 'com/qb20nh/cbbg/parity/ClassicSamplerProbe*.class',
                 'com/qb20nh/cbbg/parity/ClassicPipelineProbe*.class'
     }
+    if (gl2) return
     from(formatProbeAgent.flatMap { it.archiveFile }) {
         rename { 'cbbg-format-probe-agent.jar' }
     }
