@@ -45,8 +45,8 @@ print(json.dumps({'runs':runs,'dependencies':{p:locked_dependencies(spec,p,lock)
         List<String> targets = options.targets ?: candidate.records.keySet().toList()
         if (!targets || targets.unique(false).size() != targets.size() ||
                 targets.any { !candidate.records.containsKey(it) ||
-                    !(candidate.specifications[it].loader in ['fabric', 'legacy-fabric']) }) {
-            throw new GradleException('Acceptance requires distinct Fabric or Legacy Fabric targets present in the candidate')
+                    !(candidate.specifications[it].loader in ['fabric', 'legacy-fabric', 'quilt']) }) {
+            throw new GradleException('Acceptance requires distinct Fabric, Legacy Fabric or Quilt targets present in the candidate')
         }
         List<String> legacyTargets = targets.findAll { candidate.specifications[it].loader == 'legacy-fabric' }
         if (options.xDisplay != null && !legacyTargets.isEmpty() && !(options.displayDirectory as File)?.isDirectory()) {
@@ -156,7 +156,8 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
             }
             File suppliedRuntime = options.runtimes?.get(id) as File
             File runtime = suppliedRuntime ?: new File(output, 'runtimes/' + id)
-            String profile = 'fabric-loader-' + target.dependencies.loader + '-' + target.minecraft
+            String prefix = target.loader == 'quilt' ? 'quilt-loader-' : 'fabric-loader-'
+            String profile = prefix + target.dependencies.loader + '-' + target.minecraft
             boolean legacy = target.loader == 'legacy-fabric'
             boolean externallyInstalled = legacy && suppliedRuntime?.isDirectory() &&
                     !new File(runtime, 'cbbg-install-receipt.json').exists()
@@ -164,7 +165,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
                 FabricRuntimeInstallation.ensure(runtime, id, profile) { boolean resume ->
                     List install = [options.python, new File(root, 'scripts/install_fabric_parity_runtime.py'),
                                     TARGET_OPTION, id, '--runtime', runtime]
-                    if (legacy) {
+                    if (legacy || target.loader == 'quilt') {
                         install.addAll(['--runtime-lock', files.runtime_lock])
                     }
                     if (resume) {
@@ -250,7 +251,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
              apiVersion: target.dependencies.fabricApi, loaderVersion: target.dependencies.loader,
              optionalMods: dependencies.findAll { name, entry -> name != 'fabricApi' },
              runtime: [directory: context.runtime, lock: context.files.runtime_lock], dependencyLock: context.files.dependency_lock,
-             classicScenario: target.buildProfile == 'fabric-classic' ? requirement.entrypoints.first() : null,
+             classicScenario: FabricCompatibilityProbe.usesClassicDriver(target) ? requirement.entrypoints.first() : null,
              profile: requirement.profile, backend: requirement.backend, restart: requirement.restart,
              config: context.config, startupMode: requirement.startupMode, startupCache: startupCache]
         }, probe, { Map job, Map result ->
@@ -375,8 +376,8 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
         }
     }
 
-    private static boolean usesGameTest(Map target) {
-        target.buildProfile != 'fabric-classic' && target.loader != 'legacy-fabric'
+    static boolean usesGameTest(Map target) {
+        !FabricCompatibilityProbe.usesClassicDriver(target) && target.loader != 'legacy-fabric'
     }
 
     private static Map hostInputs(Map options) {

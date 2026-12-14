@@ -191,8 +191,25 @@ class FabricRunEvidenceTest(unittest.TestCase):
 
     def test_fabric_run_cannot_validate_quilt(self):
         self.target['loader'] = 'quilt'
-        with self.assertRaisesRegex(ValueError, 'requires a Fabric target'):
+        with self.assertRaisesRegex(ValueError, 'loader profile differs'):
             self.verify()
+
+    def test_quilt_requires_its_own_profile_and_lock(self):
+        self.target.update(loader='quilt', id='26.3-quilt', artifactOf='26.3-fabric')
+        self.target['dependencies']['loader'] = '0.30.2'
+        self.catalog.write_text(json.dumps({'targets': [self.target]}))
+        self.lock.write_text(json.dumps(dict(json.loads(self.lock.read_text()), target=self.target['id'])))
+        self.report.update(target=self.target['id'], loaderProfile='quilt-loader-0.30.2-26.3',
+                           catalogSha256=digest(self.catalog), dependencyLockSha256=digest(self.lock))
+        self.runtime.write_text(json.dumps({'profile': 'fabric-loader-0.19.5-26.3'}))
+        self.report['runtimeLockSha256'] = digest(self.runtime)
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'runtime lock profile differs'):
+            self.verify()
+        self.runtime.write_text(json.dumps({'profile': self.report['loaderProfile']}))
+        self.report['runtimeLockSha256'] = digest(self.runtime)
+        self.save()
+        self.verify()
 
     def test_changed_file_rejected(self):
         (self.game / 'launch.log').write_text('changed')
