@@ -128,14 +128,57 @@ class FabricProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_profile(profile, self.target, '0.19.4')
 
-    def test_missing_minecraft_version_reports_the_requested_parent(self):
-        requests = types.ModuleType('requests')
-        requests.get = unittest.mock.Mock(return_value=types.SimpleNamespace(
-            json=lambda: {'versions': [{'id': '1.12.2'}]}, raise_for_status=lambda: None))
-        profile = {'id': 'fabric-loader-0.18.3-1.7.10', 'inheritsFrom': '1.7.10'}
-        with (patch.dict(sys.modules, {'requests': requests}),
-              self.assertRaisesRegex(ValueError, 'Minecraft 1.7.10 is missing from the Mojang manifest')):
-            installer.install_locked(Path('unused'), profile, {}, {})
+    def test_locked_parent_uses_exact_package_for_every_loader(self):
+        packages = {}
+        root = Path(__file__).resolve().parents[2] / 'runtime-locks'
+        for path in root.glob('*-linux-x86_64.json'):
+            if not path.name.endswith(('-fabric-linux-x86_64.json', '-quilt-linux-x86_64.json')):
+                continue
+            minecraft = path.name.split('-')[0]
+            files = json.loads(path.read_bytes())['files']
+            if minecraft in ('1.16.5', '1.18.2'):
+                self.assertFalse(any('/natives/META-INF/' in name for name in files), path.name)
+            digest = files[f'versions/{minecraft}/{minecraft}.json']
+            with self.subTest(lock=path.name):
+                package = installer.MOJANG_PACKAGES[digest]
+                self.assertRegex(package, '^[a-f0-9]{40}$')
+                packages[path.name] = package
+        self.assertNotEqual(packages['26.3-fabric-linux-x86_64.json'], packages['26.3-quilt-linux-x86_64.json'])
+
+    def test_library_batches_serialize_writes_to_the_same_base_jar(self):
+        base = {'name': 'org.lwjgl:lwjgl-opengl:3.2.2'}
+        native = dict(base, natives={'linux': 'natives-linux'})
+        classified = {'name': base['name'] + ':natives-linux'}
+        other = {'name': 'org.lwjgl:lwjgl-openal:3.2.2'}
+        libraries = [base, native, other, classified]
+        self.assertEqual([[base, other], [native], [classified]], installer.library_batches(libraries))
+        self.assertEqual([base, native, other, classified], libraries)
+
+    def test_parent_checked_before_use(self):
+        digest = hashlib.sha256(b'{}').hexdigest()
+        download = unittest.mock.Mock()
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.dict(installer.MOJANG_PACKAGES, {digest: 'a' * 40})):
+            path = Path(directory) / '26.3.json'
+            with self.assertRaisesRegex(ValueError, 'No pinned Mojang package'):
+                installer.download_locked_metadata(path, '0' * 64, download, {})
+            download.assert_not_called()
+            path.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Runtime checksum mismatch'):
+                installer.download_locked_metadata(path, digest, download, {})
+            download.assert_called_once_with('https://piston-meta.mojang.com/v1/packages/' + 'a' * 40 + '/26.3.json',
+                                             str(path), {}, sha1='a' * 40)
+            path.write_bytes(b'{}')
+            self.assertEqual({}, installer.download_locked_metadata(path, digest, download, {}))
+
+    def test_fabric_lock_is_optional_and_requires_catalog_loader(self):
+        args = ['--target', '26.3-fabric', '--runtime', 'runtime']
+        self.assertFalse(installer.parse_installation_options(args)[2])
+        args.extend(['--runtime-lock', 'lock.json'])
+        self.assertTrue(installer.parse_installation_options(args)[2])
+        args.extend(['--loader-version', '0.18.3'])
+        with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit):
+            installer.parse_installation_options(args)
 
     def test_legacy_install_resumes_only_the_same_locked_profile(self):
         target = {'id': '1.7.10-legacy-fabric', 'loader': 'legacy-fabric', 'minecraft': '1.7.10',
@@ -181,6 +224,16 @@ class FabricProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'differs from the runtime lock'):
                     installer.main()
                 self.assertEqual(2, stage.call_count)
+                profile['libraries'].pop()
+                response.content = json.dumps(profile).encode()
+                loader = runtime / 'libraries/net/fabricmc/fabric-loader/0.18.3/fabric-loader-0.18.3.jar'
+                loader.parent.mkdir(parents=True)
+                loader.write_bytes(b'loader')
+                stage.side_effect = None
+                installer.main()
+                self.assertEqual(lock.read_bytes(), (runtime / 'cbbg-runtime-lock.json').read_bytes())
+                saved = json.loads(receipt.read_bytes())
+                self.assertEqual(saved['expectedRuntimeLockSha256'], saved['runtimeLockSha256'])
             install.install_minecraft_version.assert_not_called()
 
     def test_wrong_runtime_identity(self):
