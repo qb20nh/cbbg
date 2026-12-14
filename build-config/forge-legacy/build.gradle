@@ -237,7 +237,7 @@ tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets {
     packagedSmoke {
-        java.setSrcDirs(sourceGroups.findAll { it.startsWith('adapters/') }.collect {
+        java.setSrcDirs(sourceGroups.collect {
             new File(repositoryRoot, "${it}/src/packagedSmoke/java")
         })
         compileClasspath += sourceSets.main.compileClasspath

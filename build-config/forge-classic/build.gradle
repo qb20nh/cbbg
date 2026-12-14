@@ -244,6 +244,7 @@ tasks.named('check') { dependsOn tasks.named('checkPackages') }
 sourceSets.create('packagedSmoke') {
     if (gl2) {
         java.setSrcDirs([new File(repositoryRoot, 'adapters/forge/1.16.5/src/packagedSmoke/java')])
+        java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/packagedSmoke/java'))
         resources.exclude 'cbbg.forge.smoke.mixins.json'
         compileClasspath += sourceSets.main.compileClasspath
         return
