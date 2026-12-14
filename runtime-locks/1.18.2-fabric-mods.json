@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "target": "1.18.2-fabric",
+  "verification": "Cached Maven JARs matched the corresponding Quilt catalog digests for the same pins.",
+  "dependencies": {
+    "fabricApi": {
+      "pin": "0.77.0+1.18.2",
+      "sha256": "131c74c0409a004f5227781700de190e97630e0fe0a85dc9a3a88af2bbc5a38c",
+      "source": "net.fabricmc.fabric-api:fabric-api:0.77.0+1.18.2"
+    },
+    "modMenu": {
+      "pin": "nVxObSbX",
+      "sha256": "b756c3fdc00a3ff048d6f1d0561076766dc47df57a120e87413bf765e8eec145",
+      "source": "maven.modrinth:modmenu:nVxObSbX"
+    },
+    "sodium": {
+      "pin": "mc1.18.2-0.4.1",
+      "sha256": "776fb3cd8c8ddee898eb1d9dc88a72d899aaa8792f21914b39ad990cea253784",
+      "source": "maven.modrinth:sodium:mc1.18.2-0.4.1"
+    }
+  }
+}
