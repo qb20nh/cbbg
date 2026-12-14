@@ -24,7 +24,8 @@ from parity_evidence import digest, read_json
 from runtime_catalog import ROOT, load_catalog, select_targets
 
 TARGET = '1.20.1-forge'
-TARGETS = ('1.18.2-forge', '1.19.2-forge', TARGET)
+GL2_TARGET = '1.16.5-forge'
+TARGETS = (GL2_TARGET, '1.18.2-forge', '1.19.2-forge', TARGET)
 LOADERS = {'forge': 'forge', 'early-neoforge': 'earlyNeoForge'}
 GRAPHICS_PROFILES = ('none', 'embeddium')
 GAMEPLAY_VARIANTS = ('absent', 'disabled', 'enabled')
@@ -186,9 +187,28 @@ def initial_config(pixels, cache=None, allocation=False, notifications=False, *,
     return dict(CONFIG, stbnSize=16, stbnSeed=0) if cache else CONFIG
 
 
-def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=None, shader=False,
+def observe_gl2(game, log):
+    # Forge 36 wraps stdout with the source class, method and line number.
+    rows = re.findall(r'\[com\.qb20nh\.cbbg\.parity\.ForgeGl2Smoke:\w+:\d+\]: (CBBG .+|CBBG_FORGE_.+)$',
+                      log, re.M)
+    if len(rows) != 6 or rows[-1] != 'CBBG GL2 PASS':
+        raise ValueError('Incomplete Forge GL2 smoke sequence')
+    demo = re.fullmatch(r'CBBG GL2 demo divider=(189|19[0-3]) varied=true', rows[1])
+    if not demo:
+        raise ValueError('Missing Forge GL2 demo pixel observations')
+    expected = expected_framebuffers(None, False, False, False, False, False)
+    formats, renderer = observe_framebuffers('\n'.join(rows), expected, False, False, False, False, False)
+    captures = [name for name, _ in expected]
+    verify_capture_dimensions(game, dict.fromkeys(captures, scenario_viewport(False)))
+    return {'backend': 'opengl', 'renderer': renderer, 'divider': int(demo[1]),
+            'formats': [list(row) for row in formats]}, captures
+
+
+def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pixels=False, cache=None, shader=False,
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
+    if target_id == GL2_TARGET:
+        return observe_gl2(game, log)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
@@ -586,8 +606,9 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
 
     version_id = f'{target["minecraft"]}-forge-{target["dependencies"][LOADERS[args.loader]]}'
     lock = ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
-    java = java_identity(args.java)
-    if not re.search(r'version "17(?:\.|\")', java['versionOutput']):
+    legacy = target['id'] == GL2_TARGET
+    java = java_identity(args.java, legacy=legacy)
+    if not legacy and not re.search(r'version "17(?:\.|\")', java['versionOutput']):
         raise ValueError('The Forge smoke driver requires Java 17')
     jvm = launch_arguments(profile, phase, gameplay, options)
     command = get_minecraft_command(version_id, runtime, {
@@ -710,18 +731,24 @@ def input_receipt(game, phase, prefix, identity, config_files, available, free_d
     return receipt
 
 
-def observe_run(game, log, phase, profile, gameplay, options):
+def observe_run(game, log, phase, profile, gameplay, options, target_id):
     if gameplay:
         return observe_gameplay(game, log, gameplay, profile)
     if options['cache']:
         retain_classic_cache(game, game, options['cache'])
-    return observe(game, log, phase, profile, **options)
+    return observe(game, log, phase, profile, target_id=target_id, **options)
 
 
 def selected_target(catalog, args):
     target, = select_targets(catalog, getattr(args, 'target', TARGET))
     if LOADERS[args.loader] not in target['dependencies']:
         raise ValueError(f"Unsupported loader for {target['id']}: {args.loader}")
+    if target['id'] == GL2_TARGET:
+        unsupported = ('restart', 'restart_phase', 'gameplay', 'pixels', 'lifecycle', 'cache_lifecycle',
+                       'cache_scenario', 'shader_recovery', 'allocation_fallback', 'notifications',
+                       'locales', 'commands', 'resource_lifetime', 'mesa_gl3', 'measure_generation')
+        if args.compat != 'none' or any(getattr(args, flag, False) for flag in unsupported):
+            raise ValueError('Forge 1.16.5 supports only the plain smoke scenario')
     return target
 
 
@@ -780,7 +807,8 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
         if result.returncode != 0:
             raise ValueError(f'Client exited with code {result.returncode}')
         log = log_path.read_text(errors='replace')
-        receipt['result'], observed_files = observe_run(game, log, phase, profile, gameplay, options)
+        receipt['result'], observed_files = observe_run(
+            game, log, phase, profile, gameplay, options, receipt['identity']['target'])
         files.extend(observed_files)
         if phase:
             shader_state(game, phase == 'write')

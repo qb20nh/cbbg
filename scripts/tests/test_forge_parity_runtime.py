@@ -16,9 +16,37 @@ from parity_evidence import digest
 
 class ForgeLauncherTests(unittest.TestCase):
     def test_older_forge_targets_cannot_select_early_neoforge(self):
-        for target in ('1.18.2-forge', '1.19.2-forge'):
+        for target in ('1.16.5-forge', '1.18.2-forge', '1.19.2-forge'):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'Unsupported loader for ' + target):
                 run(SimpleNamespace(target=target, loader='early-neoforge'))
+
+    @staticmethod
+    def gl2_log():
+        prefix = '[13:09:51] [Render thread/INFO] [STDOUT/]: [com.qb20nh.cbbg.parity.ForgeGl2Smoke:tick:44]: '
+        return ''.join(prefix + line + '\n' for line in (
+            'CBBG_FORGE_FORMAT_PASS enabled.png format=34842 renderer=Hardware GPU',
+            'CBBG GL2 demo divider=191 varied=true',
+            'CBBG_FORGE_FORMAT_PASS demo.png format=34842 renderer=Hardware GPU',
+            'CBBG_FORGE_FORMAT_PASS disabled.png format=32856 renderer=Hardware GPU',
+            'CBBG_FORGE_FORMAT_PASS restored.png format=34842 renderer=Hardware GPU',
+            'CBBG GL2 PASS'))
+
+    def test_gl2_receipt_requires_ordered_hardware_captures_and_demo(self):
+        log = self.gl2_log()
+        result, files = launcher.observe_gl2(self.game, log)
+        self.assertEqual(result['divider'], 191)
+        self.assertEqual(files, ['enabled.png', 'demo.png', 'disabled.png', 'restored.png'])
+        for invalid in (log.replace('191', '200'), log.replace('true', 'false'),
+                        log.replace('32856', '34842'), log.replace('Hardware GPU', 'llvmpipe'),
+                        log.replace('GL2 PASS', 'GL2 FAIL'), log + log, self.log):
+            with self.assertRaises(ValueError):
+                launcher.observe_gl2(self.game, invalid)
+
+    def test_gl2_rejects_unimplemented_scenarios(self):
+        for flag in ('pixels', 'lifecycle', 'notifications', 'commands', 'cache_lifecycle', 'gameplay'):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'plain smoke'):
+                launcher.selected_target(launcher.load_catalog(), SimpleNamespace(
+                    target='1.16.5-forge', loader='forge', compat='none', **{flag: True}))
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -519,7 +547,7 @@ class ForgeLauncherTests(unittest.TestCase):
             self.assertEqual(command, ['java', 'test'])
             inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
             self.assertEqual(inputs['identity']['mods'][candidate.name], args.candidate_sha256)
-            stdout.write(self.log)
+            stdout.write(self.gl2_log() if cwd.name == launcher.GL2_TARGET else self.log)
             for file in self.game.glob('*.png'):
                 (cwd / file.name).write_bytes(file.read_bytes())
             (cwd / 'smoke-pass.txt').write_text('CBBG_FORGE_SMOKE_PASS\n')
@@ -555,6 +583,13 @@ class ForgeLauncherTests(unittest.TestCase):
                 verified_runtime.reset_mock()
                 run(SimpleNamespace(**(vars(args) | {'target': target, 'game_dir': game.parent / target})))
 
+            verified_runtime.reset_mock()
+            with patch('forge_parity_runtime.java_identity', return_value={
+                    'executable': 'java', 'versionOutput': 'openjdk version "1.8.0_514"'}) as java8:
+                run(SimpleNamespace(**(vars(args) | {'target': launcher.GL2_TARGET,
+                                                     'game_dir': game.parent / launcher.GL2_TARGET})))
+                java8.assert_called_once_with(args.java, legacy=True)
+
             def fake_disabled_client(command, cwd, **unused):
                 settings = json.loads((cwd / 'config/cbbg.json').read_text())
                 self.assertEqual(settings['mode'], 'DISABLED')
@@ -581,7 +616,7 @@ class ForgeLauncherTests(unittest.TestCase):
         result = verify(args.game_dir, expected)
         self.assertEqual(result['receipts']['smoke.json'], digest(args.game_dir / 'smoke.json'))
         self.assertFalse(result['releaseAcceptance'])
-        for target in ('1.18.2-forge', '1.19.2-forge'):
+        for target in (launcher.GL2_TARGET, '1.18.2-forge', '1.19.2-forge'):
             with self.subTest(target=target):
                 older = SimpleNamespace(**vars(expected), target=target)
                 report = verify(game.parent / target, older)

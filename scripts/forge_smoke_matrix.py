@@ -52,6 +52,8 @@ def required_runs(catalog, target_id=launcher.TARGET):
 
 
 def required_suites(target_id):
+    if target_id == launcher.GL2_TARGET:
+        return set()
     return CANDIDATE_SUITES if target_id == launcher.TARGET else set(GRAPHICS_SUITES)
 
 
