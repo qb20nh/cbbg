@@ -402,8 +402,10 @@ def checkLibraryPackages = tasks.register('checkLibraryPackages') {
         cbbg.gradle.PackageChecks.verifyNeoForgeLibrary(libraryArchive, target, libraryModVersion, repositoryRoot)
     }
 }
-if (hasInstalledSmoke) {
+if (hasNativeWindowSmoke || hasInstalledSmoke) {
     apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
+}
+if (hasInstalledSmoke) {
     tasks.register('libraryCandidateBuildOutputs') {
         group = 'distribution'
         dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')

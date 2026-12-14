@@ -342,6 +342,14 @@ class ReleaseChecksTest {
     }
 
     @Test
+    void routesOnlyNativeNeoForgeModsToTheModernForgeRunner() {
+        Map target = [loader: 'neoforge', buildProfile: 'neoforge-modern', renderer: 'blaze-gpu-format']
+        assertTrue(ReleaseChecks.usesModernForgeRunner(target, 'cbbg'))
+        assertFalse(ReleaseChecks.usesModernForgeRunner(target, 'lib'))
+        assertFalse(ReleaseChecks.usesModernForgeRunner(target + [renderer: 'renderpearl'], 'cbbg'))
+    }
+
+    @Test
     void requiresTheExactNeoForgeRuntimeMatrixAndItsCandidateIdentities() {
         File root = new File(directory, 'neoforge-source')
         File contract = new File(root, 'runtime-locks/26.3-neoforge-scenarios.json')

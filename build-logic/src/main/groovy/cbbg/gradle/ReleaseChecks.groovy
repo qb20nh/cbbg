@@ -127,11 +127,11 @@ class ReleaseChecks {
             if (CandidateManifest.usesClassicForgeLocks(specification) && runtime.candidateMatrixComplete != true) {
                 throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
             }
-            if (loader == 'neoforge') {
-                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
-            } else if (specification.buildProfile == 'forge-modern') {
+            if (usesModernForgeRunner(specification, candidate.identity.product)) {
                 verifyInstalledRuntime(runtime, candidate.records[id] as Map, sourceRoot, 'cbbg',
-                        'scripts/forge_modern_smoke.py', 'Forge')
+                        'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge')
+            } else if (loader == 'neoforge') {
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
             }
             targets[id] = [package: packageReport, runtime: runtime]
         }
@@ -150,14 +150,20 @@ class ReleaseChecks {
         product == 'lib' ? 'scripts/neoforge_library_smoke.py' : 'scripts/neoforge_smoke.py'
     }
 
+    static boolean usesModernForgeRunner(Map specification, String product) {
+        specification.buildProfile == 'forge-modern' ||
+                (product == 'cbbg' && specification.buildProfile == 'neoforge-modern' &&
+                        specification.renderer in ['gl3', 'blaze-texture-format', 'blaze-gpu-format'])
+    }
+
     private static List<String> runtimeCommand(Map specification, String product, File manifest, String target,
                                                File results, File root) {
+        if (usesModernForgeRunner(specification, product)) {
+            return ['python3', new File(root, 'scripts/forge_modern_smoke.py').absolutePath,
+                    '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
+        }
         switch (specification.loader) {
             case 'forge':
-                if (specification.buildProfile == 'forge-modern') {
-                    return ['python3', new File(root, 'scripts/forge_modern_smoke.py').absolutePath,
-                            '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
-                }
                 return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
                         '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
             case 'neoforge':
