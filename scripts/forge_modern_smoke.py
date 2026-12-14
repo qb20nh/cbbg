@@ -38,10 +38,23 @@ def supports_modern_forge(target, backends):
             and set(backends) <= BACKENDS.keys())
 
 
-def matches_smoke_contract(contract, target_id, backends):
+def matches_smoke_contract(contract, target_id, backends, lock):
+    profiles = {'none': {'backends': backends, 'dependencies': []}}
+    dependencies = lock['dependencies']
+    if not isinstance(dependencies, dict):
+        return False
+    if dependencies:
+        minecraft = re.escape(target_id.removesuffix('-neoforge'))
+        if (not target_id.endswith('-neoforge') or dependencies.keys() != {'sodium'}
+                or not re.fullmatch(rf'mc{minecraft}-[0-9]+(?:[.][0-9]+)+-neoforge', dependencies['sodium']['version'])
+                or not re.fullmatch(r'[a-f0-9]{64}', dependencies['sodium']['sha256'])):
+            return False
+        profiles['sodium'] = {'backends': backends, 'dependencies': ['sodium']}
+    if lock != {'schemaVersion': 1, 'target': target_id, 'dependencies': dependencies}:
+        return False
     return (contract['schemaVersion'] == 1 and contract['target'] == target_id
             and contract['scope'] == 'installed-smoke' and contract['additionalRuns'] == []
-            and contract['profiles'] == {'none': {'backends': backends, 'dependencies': []}})
+            and contract['profiles'] == profiles)
 
 
 def candidate_inputs(path, target_id):
@@ -56,13 +69,12 @@ def candidate_inputs(path, target_id):
     profile = ('neoforge-' + target['dependencies']['loader'] if loader == 'neoforge'
                else f"{target['minecraft']}-forge-{target['dependencies']['forge']}")
     if (not supports_modern_forge(target, backends)
-            or not matches_smoke_contract(contract, target_id, backends)
-            or dependencies != {'schemaVersion': 1, 'target': target_id, 'dependencies': {}}
+            or not matches_smoke_contract(contract, target_id, backends, dependencies)
             or runtime['scope'] != loader + '-installed-libraries' or runtime['profile'] != profile):
         raise ValueError('Candidate does not contain the modern Forge smoke contract')
     packages = {'cbbg.jar': record['artifact'], 'parity-driver.jar': tests['drivers']['ordinary']}
     return SimpleNamespace(
-        backends=backends, runtime=runtime, target=target,
+        backends=backends, runtime=runtime, target=target, sodium=dependencies['dependencies'].get('sodium'),
         packages={name: checked_file(base, ref) for name, ref in packages.items()},
         mods={name: ref['sha256'] for name, ref in packages.items()},
         identity={'target': target_id, 'release': manifest['release'], 'source_commit': manifest['commit'],
@@ -112,22 +124,43 @@ def observe(game, backend, inputs):
     return {'graphics_driver': renderers[0][1], 'presentations': smoke['presentations']}
 
 
-def verify_case(inputs, results, backend):
-    game = results / backend / 'none'
-    if game.resolve() != game or {p.name for p in game.parent.iterdir()} != {'none'}:
-        raise ValueError('Modern Forge evidence must contain only the requested plain-loader profile')
+def profiles_for(inputs):
+    return ('none', 'sodium') if inputs.sodium else ('none',)
+
+
+def profile_mods(inputs, profile):
+    if profile not in profiles_for(inputs):
+        raise ValueError('Unsupported modern Forge smoke profile')
+    if profile == 'sodium':
+        return {**inputs.mods, 'sodium.jar': inputs.sodium['sha256']}
+    return inputs.mods
+
+
+def verify_case(inputs, results, backend, profile='none'):
+    mods = profile_mods(inputs, profile)
+    game = results / backend / profile
+    if game.resolve() != game or not game.is_dir():
+        raise ValueError('Missing or invalid modern Forge evidence profile')
+    if any(p.name not in profiles_for(inputs) for p in game.parent.iterdir()):
+        raise ValueError('Unexpected modern Forge evidence profile')
     receipt = read_json(game / 'result.json')
-    if (receipt['identity'] != dict(inputs.identity, backend=backend, profile='none', mods=inputs.mods)
+    if (receipt['identity'] != dict(inputs.identity, backend=backend, profile=profile, mods=mods)
             or type(receipt['exit_code']) is not int or receipt['exit_code'] != 0
             or receipt['files'].keys() != set(evidence_files(inputs, backend))):
         raise ValueError('Modern Forge receipt differs from the candidate inputs')
-    if {p.name for p in (game / 'mods').iterdir()} != inputs.mods.keys():
+    if {p.name for p in (game / 'mods').iterdir()} != mods.keys():
         raise ValueError('Modern Forge installed mod set differs')
-    for name, checksum in inputs.mods.items():
+    for name, checksum in mods.items():
         checked_file(game, {'path': 'mods/' + name, 'sha256': checksum})
     for name, checksum in receipt['files'].items():
         checked_file(game, {'path': name, 'sha256': checksum})
-    return {'backend': backend, 'profile': 'none', 'receipt_sha256': digest(game / 'result.json'),
+    if profile == 'sodium':
+        mc, version_number = inputs.sodium['version'].removesuffix('-neoforge').split('-', 1)
+        marker = f'Sodium {version_number}+{mc} (sodium)'
+        log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+        if not any(line.strip() == marker for line in log.splitlines()):
+            raise ValueError('Missing pinned Sodium loader evidence')
+    return {'backend': backend, 'profile': profile, 'receipt_sha256': digest(game / 'result.json'),
             'observations': observe(game, backend, inputs)}
 
 
@@ -164,7 +197,12 @@ def run_case(args, inputs):
         raise ValueError('Run modern Forge smoke from the clean candidate commit')
     if args.backend not in inputs.backends or not (args.world / 'level.dat').is_file():
         raise ValueError('Invalid modern Forge backend or world fixture')
-    game = args.results / args.backend / 'none'
+    profile = 'sodium' if args.sodium else 'none'
+    expected = profile_mods(inputs, profile)
+    packages = dict(inputs.packages)
+    if args.sodium:
+        packages['sodium.jar'] = args.sodium
+    game = args.results / args.backend / profile
     if game.resolve() != game or game.exists():
         raise ValueError('Choose a new modern Forge smoke result directory')
     game.parent.mkdir(parents=True, exist_ok=True)
@@ -172,8 +210,10 @@ def run_case(args, inputs):
     command = launch_command(args, inputs, game)
     mods = game / 'mods'
     mods.mkdir(parents=True)
-    for name, package in inputs.packages.items():
+    for name, package in packages.items():
         shutil.copyfile(package, mods / name)
+        if digest(mods / name) != expected[name]:
+            raise ValueError('Staged modern Forge mod differs from the candidate lock')
     shutil.copytree(args.world, game / 'saves/CbbgSmoke', ignore=shutil.ignore_patterns('session.lock'))
     if window_driver(inputs):
         (game / 'config').mkdir()
@@ -188,12 +228,12 @@ def run_case(args, inputs):
     if result.returncode != 0:
         raise ValueError(f'Forge client exited {result.returncode}. See {game / "client.log"}')
     observe(game, args.backend, inputs)
-    receipt = {'identity': dict(inputs.identity, backend=args.backend, profile='none', mods=inputs.mods),
+    receipt = {'identity': dict(inputs.identity, backend=args.backend, profile=profile, mods=expected),
                'exit_code': result.returncode, 'files': {name: digest(game / name) for name in evidence_files(inputs, args.backend)}}
     with (game / 'result.json').open('x', encoding='utf-8') as stream:
         json.dump(receipt, stream, indent=2)
         stream.write('\n')
-    return verify_case(inputs, args.results, args.backend)
+    return verify_case(inputs, args.results, args.backend, profile)
 
 
 def main():
@@ -207,6 +247,7 @@ def main():
     run.add_argument('--backend', choices=BACKENDS, required=True)
     for value in ('java', 'runtime', 'installer', 'world', 'xdg-runtime-dir'):
         run.add_argument('--' + value, type=Path, required=True)
+    run.add_argument('--sodium', type=Path, help='Run the Sodium profile with this locked JAR')
     run.add_argument('--assets', type=Path, help='Minecraft asset directory for native window drivers')
     display = run.add_mutually_exclusive_group(required=True)
     display.add_argument('--wayland-display')
@@ -221,7 +262,8 @@ def main():
             if {p.name for p in args.results.iterdir()} != set(inputs.backends):
                 raise ValueError('Modern Forge results must cover exactly the selected backends')
             report = dict(inputs.identity, smokeComplete=True, releaseAcceptance=False,
-                          runs=[verify_case(inputs, args.results, backend) for backend in inputs.backends])
+                          runs=[verify_case(inputs, args.results, backend, profile)
+                                for backend in inputs.backends for profile in profiles_for(inputs)])
         print(json.dumps(report, sort_keys=True))
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as failure:
         parser.error(str(failure))

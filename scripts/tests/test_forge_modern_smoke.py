@@ -1,10 +1,12 @@
 import json
+import shutil
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 
-from forge_modern_smoke import EVIDENCE, READBACKS, evidence_files, supports_modern_forge, verify_case
+from forge_modern_smoke import (EVIDENCE, READBACKS, evidence_files, matches_smoke_contract,
+                                supports_modern_forge, verify_case)
 from parity_evidence import digest
 
 
@@ -38,7 +40,7 @@ class ModernForgeSmokeTests(unittest.TestCase):
         jar.write_bytes(b'candidate')
         driver = self.game / 'mods/parity-driver.jar'
         driver.write_bytes(b'driver')
-        self.inputs = SimpleNamespace(identity={'target': '26.3-forge'},
+        self.inputs = SimpleNamespace(identity={'target': '26.3-forge'}, sodium=None,
                                       mods={p.name: digest(p) for p in (jar, driver)})
         self.smoke = {'passed': True, 'backend': 'OpenGL', 'presentations': 6, 'worldReadback': True}
         self.write_smoke()
@@ -97,6 +99,43 @@ class ModernForgeSmokeTests(unittest.TestCase):
         self.write_receipt()
         with self.assertRaisesRegex(ValueError, 'receipt differs'):
             self.verify()
+
+    def test_neo_sodium_contract_requires_both_backends_and_matching_lock(self):
+        locks = Path(__file__).resolve().parents[2] / 'runtime-locks'
+        contract = json.loads((locks / '26.2-neoforge-scenarios.json').read_text())
+        lock = json.loads((locks / '26.2-neoforge-mods.json').read_text())
+        args = contract, '26.2-neoforge', ['opengl', 'vulkan'], lock
+        self.assertTrue(matches_smoke_contract(*args))
+        contract['profiles']['sodium']['backends'].remove('vulkan')
+        self.assertFalse(matches_smoke_contract(*args))
+        del contract['profiles']['sodium']
+        self.assertFalse(matches_smoke_contract(*args))
+        lock['dependencies'].clear()
+        self.assertTrue(matches_smoke_contract(*args))
+
+    def test_sodium_profile_requires_its_own_locked_jar_and_loaded_mod(self):
+        source = self.results / 'dependency.jar'
+        source.write_bytes(b'sodium')
+        self.inputs.sodium = {'sha256': digest(source), 'version': 'mc26.2-0.9.2-neoforge'}
+        with self.assertRaises(ValueError):
+            verify_case(self.inputs, self.results, 'opengl', 'sodium')
+        game = self.game.parent / 'sodium'
+        shutil.copytree(self.game, game)
+        jar = game / 'mods/sodium.jar'
+        shutil.copyfile(source, jar)
+        self.receipt['identity'].update(profile='sodium', mods={**self.inputs.mods, 'sodium.jar': digest(jar)})
+        log = game / 'client.log'
+        receipt = game / 'result.json'
+        receipt.write_text(json.dumps(self.receipt))
+        with self.assertRaisesRegex(ValueError, 'Sodium'):
+            verify_case(self.inputs, self.results, 'opengl', 'sodium')
+        log.write_text('Sodium 0.9.2+mc26.2 (sodium)\n' + log.read_text())
+        self.receipt['files']['client.log'] = digest(log)
+        receipt.write_text(json.dumps(self.receipt))
+        self.assertEqual(verify_case(self.inputs, self.results, 'opengl', 'sodium')['profile'], 'sodium')
+        jar.write_bytes(b'replaced')
+        with self.assertRaises(ValueError):
+            verify_case(self.inputs, self.results, 'opengl', 'sodium')
 
     def test_rejects_replaced_driver(self):
         (self.game / 'mods/parity-driver.jar').write_bytes(b'replaced')
