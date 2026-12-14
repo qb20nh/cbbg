@@ -24,6 +24,12 @@ def formatted(lines):
 
 
 class NativeWindowSmokeTests(unittest.TestCase):
+    def test_reports_window_startup_failure_even_if_client_exits_zero(self):
+        failure = ('com.mojang.blaze3d.platform.Window$WindowInitFailed: GLFW error 65540: Vulkan: '
+                   'Window surface creation requires the window to have the client API set to GLFW_NO_API')
+        with self.assertRaisesRegex(ValueError, 'GLFW error 65540: Vulkan: .*GLFW_NO_API'):
+            observe(failure, 'vulkan')
+
     def test_accepts_complete_stages_with_backend_and_vendor(self):
         self.assertEqual(observe(formatted(LOG), 'opengl'), {
             'backend': 'opengl', 'vendor': 'Intel(R) Corporation',

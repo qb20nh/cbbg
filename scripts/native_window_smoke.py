@@ -29,6 +29,9 @@ CONFIG = {'mode': 'ENABLED', 'pixelFormat': 'RGBA16F', 'stbnSize': 16, 'stbnDept
 
 
 def observe(log, backend):
+    failure = re.search(r'Window\$WindowInitFailed: (GLFW error [^\r\n]+)', log)
+    if failure:
+        raise ValueError(f'Window initialization failed: {failure[1]}')
     if re.search(r"Couldn't load mod:cbbg(?:_smoke)? pack metadata:", log):
         raise ValueError('Invalid CBBG pack metadata')
     markers = re.findall(r'\bCBBG_SMOKE_([A-Z_]+)([^\r\n]*)', log)
