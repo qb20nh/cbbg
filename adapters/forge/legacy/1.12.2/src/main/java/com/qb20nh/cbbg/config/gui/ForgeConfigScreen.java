@@ -1,11 +1,9 @@
 package com.qb20nh.cbbg.config.gui;
 
-import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.render.ForgeDither;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.GuiYesNo;
 import net.minecraft.client.gui.GuiYesNoCallback;
 import net.minecraft.client.resources.I18n;
 import net.minecraftforge.fml.client.config.ConfigGuiType;
@@ -40,23 +38,9 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     return entries;
   }
 
-  private boolean editable(String name) {
-    if (ForgeDither.renderer().hasFailed()) return false;
-    if (name.equals("mode")) return true;
-    Object mode =
-        entryList == null || entryList.listEntries.isEmpty()
-            ? CbbgConfig.get().mode().getSerializedName()
-            : entryList.listEntries.get(0).getCurrentValue();
-    return !"disabled".equals(mode);
-  }
-
-  private boolean canGenerate() {
-    return editable("generate") && ((SeedEntry) entryList.listEntries.get(4)).valid();
-  }
-
   @Override
   public void confirmClicked(boolean confirmed, int id) {
-    if (confirmed && id == 0 && canGenerate()) {
+    if (confirmed && id == 0 && LegacyControls.canGenerate(this)) {
       entryList.saveConfigElements();
       ForgeDither.renderer().regenerate();
       needsRefresh = true;
@@ -64,112 +48,51 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     mc.displayGuiScreen(this);
   }
 
-  public static final class GenerateEntry extends GuiConfigEntries.CategoryEntry {
-    public GenerateEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
-      super(screen, entries, element);
-    }
+  static final class EntryArgs {
+    final GuiConfig screen;
+    final GuiConfigEntries entries;
+    final IConfigElement element;
 
-    @Override
-    protected GuiScreen buildChildScreen() {
-      return null;
-    }
-
-    @Override
-    public boolean enabled() {
-      return ((ForgeConfigScreen) owningScreen).canGenerate();
-    }
-
-    @Override
-    public boolean mousePressed(int index, int x, int y, int button, int relativeX, int relativeY) {
-      if (!enabled()) return false;
-      String seed = owningScreen.entryList.listEntries.get(4).getCurrentValue().toString();
-      childScreen =
-          new GuiYesNo(
-              (ForgeConfigScreen) owningScreen,
-              I18n.format("cbbg.config.confirm.regenerate_stbn.title"),
-              I18n.format(
-                  "cbbg.config.confirm.regenerate_stbn.message",
-                  owningScreen.entryList.listEntries.get(2).getCurrentValue(),
-                  owningScreen.entryList.listEntries.get(3).getCurrentValue(),
-                  seed.isEmpty() ? "0" : seed),
-              0);
-      return super.mousePressed(index, x, y, button, relativeX, relativeY);
+    EntryArgs(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
+      this.screen = screen;
+      this.entries = entries;
+      this.element = element;
     }
   }
 
-  public static final class ChoiceEntry extends GuiConfigEntries.ButtonEntry {
-    private final Object before;
-    private Object current;
+  abstract static class ButtonEntry extends GuiConfigEntries.ButtonEntry {
+    ButtonEntry(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
+    }
+  }
 
+  public static final class ChoiceEntry extends LegacyControls.Choice {
     public ChoiceEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
-      super(screen, entries, element);
-      before = current = element.get();
-      updateValueButtonText();
+      super(new EntryArgs(screen, entries, element));
     }
+  }
 
-    @Override
-    public boolean enabled() {
-      return ((ForgeConfigScreen) owningScreen).editable(configElement.getName());
+  abstract static class CategoryEntry extends GuiConfigEntries.CategoryEntry {
+    CategoryEntry(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
     }
+  }
 
-    @Override
-    public void updateValueButtonText() {
-      String name = configElement.getName();
-      btnValue.displayString = I18n.format(LegacySetting.choiceKey(name, current));
-      if (name.equals("mode")) {
-        toolTip =
-            mc.fontRenderer.listFormattedStringToWidth(
-                I18n.format("cbbg.config.mode.tooltip." + current), 300);
-      }
+  public static final class GenerateEntry extends LegacyControls.Generate {
+    public GenerateEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
+      super(new EntryArgs(screen, entries, element));
     }
+  }
 
-    @Override
-    public void valueButtonPressed(int index) {
-      if (!enabled()) return;
-      current = LegacySetting.nextChoice(current, configElement.getValidValues());
-      updateValueButtonText();
+  abstract static class StringEntry extends GuiConfigEntries.StringEntry {
+    StringEntry(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
     }
+  }
 
-    @Override
-    public boolean isDefault() {
-      return current.equals(configElement.getDefault());
-    }
-
-    @Override
-    public boolean isChanged() {
-      return !current.equals(before);
-    }
-
-    @Override
-    public Object getCurrentValue() {
-      return current;
-    }
-
-    @Override
-    public Object[] getCurrentValues() {
-      return new Object[] {current};
-    }
-
-    @Override
-    public void setToDefault() {
-      if (enabled()) {
-        current = configElement.getDefault();
-        updateValueButtonText();
-      }
-    }
-
-    @Override
-    public void undoChanges() {
-      if (enabled()) {
-        current = before;
-        updateValueButtonText();
-      }
-    }
-
-    @Override
-    public boolean saveConfigElement() {
-      if (enabled() && isChanged()) configElement.set(current);
-      return false;
+  public static final class SeedEntry extends LegacyControls.Seed {
+    public SeedEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
+      super(new EntryArgs(screen, entries, element));
     }
   }
 
@@ -180,7 +103,7 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
 
     @Override
     public boolean enabled() {
-      return ((ForgeConfigScreen) owningScreen).editable("strength");
+      return LegacyControls.editable((ForgeConfigScreen) owningScreen, "strength");
     }
   }
 
@@ -228,33 +151,6 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     @Override
     public void setToDefault() {
       set(getDefault());
-    }
-  }
-
-  public static final class SeedEntry extends GuiConfigEntries.StringEntry {
-    public SeedEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement element) {
-      super(screen, entries, element);
-    }
-
-    @Override
-    public boolean enabled() {
-      return ((ForgeConfigScreen) owningScreen).editable("seed");
-    }
-
-    private boolean valid() {
-      return LegacySetting.validSeed(textFieldValue.getText());
-    }
-
-    @Override
-    public void keyTyped(char character, int key) {
-      super.keyTyped(character, key);
-      isValidValue = valid();
-    }
-
-    @Override
-    public boolean saveConfigElement() {
-      isValidValue = valid();
-      return isValidValue && super.saveConfigElement();
     }
   }
 }
