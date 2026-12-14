@@ -10,7 +10,7 @@ plugins {
 def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def target = catalog.select(providers.gradleProperty('target').getOrElse('26.3-forge')).first()
-if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3'])) {
+if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])) {
     throw new GradleException("Target ${target.id} is not configured for this Forge profile")
 }
 
@@ -36,6 +36,7 @@ ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 
 def adapter = "adapters/forge/${target.minecraft}/src"
+def adapterCode = renderPearl ? 'adapters/forge/26.3/src' : adapter
 def fabric = catalog.select("${target.minecraft}-fabric").first()
 def fabricOwner = fabric.artifactOf ? catalog.select(fabric.artifactOf).first() : fabric
 def layoutSources = cbbg.gradle.FabricSources.layout(fabric, fabricOwner)
@@ -51,7 +52,7 @@ if (gl3) excludedJava << 'com/qb20nh/cbbg/render/Gl3Platform.java'
 layoutSources.main.java.each { it.excludes += excludedJava }
 layoutSources.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
 layoutSources.main.java += [
-        [path: adapter + '/main/java'],
+        [path: adapterCode + '/main/java'],
         [path: "libraries/fabric/src/${target.renderer}/java".toString()]
 ]
 if (gl3) {
@@ -59,7 +60,7 @@ if (gl3) {
     layoutSources.main.java << [path: 'adapters/forge/1.21.11/src/main/java', includes: ['com/qb20nh/cbbg/platform/LoaderPlatform.java', 'com/qb20nh/cbbg/render/ForgeHudText.java']]
     layoutSources.main.java << [path: 'adapters/forge/26.3/src/main/java', includes: ['com/qb20nh/cbbg/CbbgForge.java']]
 } else if (renderPearl) {
-    layoutSources.main.java << [path: 'libraries/fabric/src/renderpearl-single-pass/java']
+    layoutSources.main.java << [path: "libraries/fabric/src/${cbbg.gradle.TargetCatalog.renderPearlPipelineSources(target)}/java".toString()]
 } else {
     def forgeClasses = [
             'com/qb20nh/cbbg/command/CommandPlatform.java'
@@ -79,7 +80,7 @@ cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'mai
 
 sourceSets {
     packagedSmoke {
-        java.srcDir(new File(repositoryRoot, (textureFormat && !forge61 ? 'adapters/forge/26.2/src' : adapter) + '/packagedSmoke/java'))
+        java.srcDir(new File(repositoryRoot, (textureFormat && !forge61 ? 'adapters/forge/26.2/src' : adapterCode) + '/packagedSmoke/java'))
         resources.srcDir(new File(repositoryRoot, adapter + '/packagedSmoke/resources'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     }
@@ -92,6 +93,11 @@ if (renderPearl) {
     def readbackFixture = objects.sourceDirectorySet('readbackFixture', 'Shared RenderPearl pixel fixture')
     readbackFixture.srcDir new File(repositoryRoot, 'renderers/renderpearl/src/processedGametest/java')
     readbackFixture.include 'com/qb20nh/cbbg/gametest/PackagedReadback.java'
+    if (cbbg.gradle.TargetCatalog.usesRenderSubpasses(target)) {
+        sourceSets.packagedSmoke.java.srcDir(new File(repositoryRoot, 'renderers/renderpearl-subpass/src/processedGametest/java'))
+    } else {
+        readbackFixture.include 'com/qb20nh/cbbg/gametest/ReadbackPass.java'
+    }
     sourceSets.packagedSmoke.java.source(readbackFixture)
 } else {
     String minecraftSmoke = textureFormat ? '26.1' : target.minecraft
