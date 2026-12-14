@@ -73,11 +73,7 @@ final class ReleaseAllocationFormat {
     return List.of("rgba8", "rgba8");
   }
 
-  static List<String> firstFallbackAttempts() {
-    return List.of("rgba32f", "rgba16f");
-  }
-
-  static List<String> secondFallbackAttempts() {
+  static List<String> fallbackAttempts() {
     return List.of("rgba16f", "rgba8");
   }
 

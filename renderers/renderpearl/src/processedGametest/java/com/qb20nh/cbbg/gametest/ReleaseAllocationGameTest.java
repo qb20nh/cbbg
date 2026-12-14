@@ -18,15 +18,11 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       world.getConnection().waitForChunksRender();
       try {
         ReleaseClient.command(context, "mode set enabled");
-        for (String precision : new String[] {"rgba32f", "rgba16f"}) {
-          ReleaseClient.command(context, "format set " + precision);
-          context.waitTicks(3);
-          List<GpuFormat> order =
-              precision.equals("rgba32f")
-                  ? List.of(GpuFormat.RGBA32_FLOAT, GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM)
-                  : List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
-          context.runOnClient(client -> PackagedTargetAllocation.verify(order));
-        }
+
+        ReleaseClient.command(context, "format set rgba16f");
+        context.waitTicks(3);
+        List<GpuFormat> order = List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
+        context.runOnClient(client -> PackagedTargetAllocation.verify(order));
       } finally {
         ReleaseClient.command(
             context,

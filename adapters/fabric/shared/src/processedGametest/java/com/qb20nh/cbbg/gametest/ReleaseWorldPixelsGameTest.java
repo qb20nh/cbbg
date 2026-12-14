@@ -80,7 +80,7 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
               command(dispatcher, source, "stbn size " + SIZE);
               command(dispatcher, source, "stbn depth " + DEPTH);
               command(dispatcher, source, "stbn seed " + SEED);
-              command(dispatcher, source, "format set rgba32f");
+              command(dispatcher, source, "format set rgba16f");
               command(dispatcher, source, "stbn generate");
             });
         context.waitFor(client -> Files.isRegularFile(noisePath()), WAIT_TICKS);
@@ -141,7 +141,7 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
               int width = main.width;
               int height = main.height;
               if (width <= 0 || height <= 0) throw new AssertionError("Empty world viewport");
-              String format = floating ? "rgba32f" : "rgba8";
+              String format = floating ? "rgba16f" : "rgba8";
               if (!format.equals(ReleaseWorldCapture.format(main))) {
                 throw new AssertionError("World main target is not " + format);
               }
@@ -322,7 +322,7 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
           Objects.requireNonNull(capture.image().getParent()).resolve("expected.png");
       expectedImage.writeToFile(expectedPath);
       Path directory = Objects.requireNonNull(capture.image().getParent());
-      Files.write(directory.resolve("source-rgba32f.bin"), raw);
+      Files.write(directory.resolve("source-rgba-float.bin"), raw);
       Files.write(directory.resolve("noise-rgba8.bin"), noise);
       JsonObject receipt = new JsonObject();
       receipt.addProperty("width", width);

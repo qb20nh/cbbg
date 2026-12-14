@@ -37,13 +37,13 @@ public final class FloatAttachmentsGameTest implements FabricClientGameTest {
             namedLikeMain.destroyBuffers();
           }
           MenuBlurScope.run(
-              GpuFormat.RGBA32_FLOAT,
+              GpuFormat.RGBA16_FLOAT,
               () -> {
                 assertOriginalAllocation(null);
                 assertOriginalAllocation(FloatAttachmentsGameTest::nullReturningLabel);
                 assertOriginalAllocation(() -> "Custom target");
               });
-          for (int rejected = 0; rejected <= 3; rejected++) {
+          for (int rejected = 0; rejected <= 2; rejected++) {
             int failures = rejected;
             List<GpuFormat> attempts = new ArrayList<>();
             GpuDevice actual = RenderSystem.getDevice();
@@ -73,25 +73,23 @@ public final class FloatAttachmentsGameTest implements FabricClientGameTest {
                   default -> () -> "CBBG fallback fixture";
                 };
             try (GpuTexture texture =
-                FloatAttachments.create(device, label, 15, PixelFormat.RGBA32F, 2, 2, 1, 1)) {
+                FloatAttachments.create(device, label, 15, PixelFormat.RGBA16F, 2, 2, 1, 1)) {
               GpuFormat expected =
                   switch (failures) {
-                    case 0 -> GpuFormat.RGBA32_FLOAT;
-                    case 1 -> GpuFormat.RGBA16_FLOAT;
-                    case 2 -> GpuFormat.RGBA8_UNORM;
+                    case 0 -> GpuFormat.RGBA16_FLOAT;
+                    case 1 -> GpuFormat.RGBA8_UNORM;
                     default -> throw new AssertionError("Expected terminal allocation failure");
                   };
               if (texture.getFormat() != expected || attempts.size() != failures + 1) {
                 throw new AssertionError("Wrong precision fallback: " + attempts);
               }
             } catch (GpuOutOfMemoryException failure) {
-              if (failures != 3 || failure.getSuppressed().length != 2) {
+              if (failures != 2 || failure.getSuppressed().length != 1) {
                 throw new AssertionError("Lost allocation failure evidence", failure);
               }
             }
-            List<GpuFormat> expectedOrder =
-                List.of(GpuFormat.RGBA32_FLOAT, GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
-            if (!attempts.equals(expectedOrder.subList(0, Math.min(failures + 1, 3)))) {
+            List<GpuFormat> expectedOrder = List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
+            if (!attempts.equals(expectedOrder.subList(0, Math.min(failures + 1, 2)))) {
               throw new AssertionError("Wrong allocation order: " + attempts);
             }
           }
@@ -120,10 +118,10 @@ public final class FloatAttachmentsGameTest implements FabricClientGameTest {
                 });
     try (GpuTexture ignored =
         FloatAttachments.createMainOrOriginal(
-            false, device, label, 15, GpuFormat.RGBA32_FLOAT, 2, 2, 1, 1)) {
+            false, device, label, 15, GpuFormat.RGBA16_FLOAT, 2, 2, 1, 1)) {
       throw new AssertionError("Original allocation failure was not propagated");
     } catch (GpuOutOfMemoryException expected) {
-      if (!attempts.equals(List.of(GpuFormat.RGBA32_FLOAT))) {
+      if (!attempts.equals(List.of(GpuFormat.RGBA16_FLOAT))) {
         throw new AssertionError(
             "Unexpected precision fallback for a non-blur target: " + attempts);
       }

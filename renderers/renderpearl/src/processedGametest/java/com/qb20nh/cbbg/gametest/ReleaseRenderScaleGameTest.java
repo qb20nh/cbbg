@@ -106,19 +106,6 @@ public final class ReleaseRenderScaleGameTest implements FabricClientGameTest {
             GpuFormat.RGBA16_FLOAT,
             strength,
             "fsr16");
-        ReleaseClient.command(context, "format set rgba32f");
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
-        check(
-            context,
-            renderer,
-            config,
-            0.5f,
-            0.5f,
-            true,
-            false,
-            GpuFormat.RGBA32_FLOAT,
-            strength,
-            "fsr32");
 
         configure(context, renderer, config, 1, false, false);
         // Freeze and capture within one client task: a later frame may adapt the scale.
@@ -130,7 +117,7 @@ public final class ReleaseRenderScaleGameTest implements FabricClientGameTest {
             0.5f,
             false,
             true,
-            GpuFormat.RGBA32_FLOAT,
+            GpuFormat.RGBA16_FLOAT,
             strength,
             "dynamic");
         context.runOnClient(client -> set(config, "targetFrameRate", 0));

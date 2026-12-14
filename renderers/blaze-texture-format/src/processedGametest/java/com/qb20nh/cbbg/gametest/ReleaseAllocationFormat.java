@@ -33,19 +33,15 @@ final class ReleaseAllocationFormat {
   }
 
   static List<String> exhaustedAttempts() {
-    return List.of("rgba32f", "rgba16f", "rgba8", "rgba32f", "rgba16f", "rgba8");
+    return List.of("rgba16f", "rgba8", "rgba16f", "rgba8");
   }
 
-  static List<String> firstFallbackAttempts() {
-    return List.of("rgba32f", "rgba16f");
-  }
-
-  static List<String> secondFallbackAttempts() {
-    return List.of("rgba32f", "rgba16f", "rgba8");
+  static List<String> fallbackAttempts() {
+    return List.of("rgba16f", "rgba8");
   }
 
   static String recoveryFormat() {
-    return "rgba32f";
+    return "rgba16f";
   }
 
   private static String name(int format) {

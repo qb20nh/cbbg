@@ -42,12 +42,10 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
       ReleaseFallbackScreenshots.check(context);
       screenshot(context, "enabled-rgba16f");
 
-      command(context, "format set rgba32f");
-      awaitFormat(context, GL30.GL_RGBA32F);
       command(context, "mode set demo");
       awaitPresentation(context);
       ReleasePixels.check(context, true);
-      screenshot(context, "demo-rgba32f");
+      screenshot(context, "demo-rgba16f");
       ReleaseScreenPassResources.check(context);
 
       int[] original =
@@ -61,7 +59,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
                 client.getMainRenderTarget().width == 854
                     && client.getMainRenderTarget().height == 480,
             600);
-        awaitFormat(context, GL30.GL_RGBA32F);
+        awaitFormat(context, GL30.GL_RGBA16F);
         awaitPresentation(context);
         screenshot(context, "resized");
       } finally {
@@ -91,7 +89,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
             }
           });
       command(context, "mode set enabled");
-      awaitFormat(context, GL30.GL_RGBA32F);
+      awaitFormat(context, GL30.GL_RGBA16F);
       awaitPresentation(context);
     }
     try (var world = context.worldBuilder().create()) {

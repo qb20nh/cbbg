@@ -150,7 +150,7 @@ final class ReleaseNoiseTexturesGameTest {
                   output,
                   image -> {
                     try (image) {
-                      int channel = DitherReference.channel(127.25 / 255, value, 2, 0, 2, false);
+                      int channel = DitherReference.channel(511f / 1024, value, 2, 0, 2, false);
                       int expected = 0xff000000 | channel * 0x010101;
                       for (int y = 0; y < 2; y++)
                         for (int x = 0; x < 2; x++)
@@ -230,7 +230,7 @@ final class ReleaseNoiseTexturesGameTest {
     // skipcq: JAVA-W1025
     private final DitherPass pass = new DitherPass();
     private final TextureTarget source =
-        new TextureTarget("CBBG cache fixture", 2, 2, GpuFormat.RGBA32_FLOAT, null);
+        new TextureTarget("CBBG cache fixture", 2, 2, GpuFormat.RGBA16_FLOAT, null);
 
     Fixture(Tracker tracker) {
       this.tracker = tracker;
@@ -239,7 +239,7 @@ final class ReleaseNoiseTexturesGameTest {
           .createCommandEncoder()
           .clearColorTexture(
               Objects.requireNonNull(source.getColorTexture()),
-              new Vector4f(127.25f / 255, 127.25f / 255, 127.25f / 255, 0.375f));
+              new Vector4f(511f / 1024, 511f / 1024, 511f / 1024, 0.375f));
     }
 
     @Override

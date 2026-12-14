@@ -29,17 +29,14 @@ public final class PersistentBlurGameTest implements FabricClientGameTest {
     PostChain chain = context.computeOnClient(PersistentBlurGameTest::createChain);
     try {
       for (String format :
-          new String[] {"RGBA16_FLOAT", "RGBA32_FLOAT", "RGBA16_FLOAT", "RGBA8_UNORM"}) {
+          new String[] {"RGBA16_FLOAT", "RGBA8_UNORM", "RGBA16_FLOAT", "RGBA8_UNORM"}) {
         context.runOnClient(
             client -> {
               CbbgConfig.setMode(
                   format.equals("RGBA8_UNORM")
                       ? CbbgConfig.Mode.DISABLED
                       : CbbgConfig.Mode.ENABLED);
-              CbbgConfig.setPixelFormat(
-                  format.equals("RGBA32_FLOAT")
-                      ? CbbgConfig.PixelFormat.RGBA32F
-                      : CbbgConfig.PixelFormat.RGBA16F);
+              CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
             });
         context.waitTicks(3);
         context.runOnClient(

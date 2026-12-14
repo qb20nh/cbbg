@@ -43,28 +43,24 @@ public final class ImmediatelyFastGameTest implements FabricClientGameTest {
       var color = context.computeOnClient(client -> atlas.getColorTexture());
       var depth = context.computeOnClient(client -> atlas.getDepthTexture());
       for (var mode : CbbgConfig.Mode.values()) {
-        for (var format :
-            new CbbgConfig.PixelFormat[] {
-              CbbgConfig.PixelFormat.RGBA16F, CbbgConfig.PixelFormat.RGBA32F
-            }) {
-          context.runOnClient(
-              client -> {
-                CbbgConfig.setMode(mode);
-                CbbgConfig.setPixelFormat(format);
-              });
-          context.waitTicks(3);
-          context.runOnClient(
-              client -> {
-                if (atlas.getColorTexture() != color
-                    || atlas.getDepthTexture() != depth
-                    || Objects.requireNonNull(color).isClosed()
-                    || Objects.requireNonNull(depth).isClosed()) {
-                  throw new AssertionError("CBBG replaced or closed ImmediatelyFast's atlas");
-                }
-                checkAtlas(client, atlas);
-              });
-          checkClearReadback(context, atlas);
-        }
+
+        context.runOnClient(
+            client -> {
+              CbbgConfig.setMode(mode);
+              CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
+            });
+        context.waitTicks(3);
+        context.runOnClient(
+            client -> {
+              if (atlas.getColorTexture() != color
+                  || atlas.getDepthTexture() != depth
+                  || Objects.requireNonNull(color).isClosed()
+                  || Objects.requireNonNull(depth).isClosed()) {
+                throw new AssertionError("CBBG replaced or closed ImmediatelyFast's atlas");
+              }
+              checkAtlas(client, atlas);
+            });
+        checkClearReadback(context, atlas);
       }
       if (FabricLoader.getInstance().isModLoaded("iris")) {
         checkShaderTransitions(context, atlas);

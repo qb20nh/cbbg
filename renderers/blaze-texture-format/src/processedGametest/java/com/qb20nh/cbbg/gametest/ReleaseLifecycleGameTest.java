@@ -54,8 +54,10 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
 
       GpuTexture oldColor =
           context.computeOnClient(client -> client.getMainRenderTarget().getColorTexture());
-      command(context, "format set rgba32f");
-      awaitFormat(context, GL30.GL_RGBA32F);
+      command(context, "mode set disabled");
+      awaitFormat(context, GL11.GL_RGBA8);
+      command(context, "mode set enabled");
+      awaitFormat(context, GL30.GL_RGBA16F);
       context.runOnClient(
           client -> {
             if (!Objects.requireNonNull(oldColor).isClosed()) {
@@ -65,7 +67,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
       command(context, "mode set demo");
       awaitPresentation(context);
       ReleasePixels.check(context, true);
-      screenshot(context, "demo-rgba32f");
+      screenshot(context, "demo-rgba16f");
 
       int[] original =
           context.computeOnClient(
@@ -77,7 +79,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
                 client.getMainRenderTarget().width == 854
                     && client.getMainRenderTarget().height == 480,
             600);
-        awaitFormat(context, GL30.GL_RGBA32F);
+        awaitFormat(context, GL30.GL_RGBA16F);
         awaitPresentation(context);
         screenshot(context, "resized");
       } finally {
@@ -104,7 +106,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
             }
           });
       command(context, "mode set enabled");
-      awaitFormat(context, GL30.GL_RGBA32F);
+      awaitFormat(context, GL30.GL_RGBA16F);
       awaitPresentation(context);
     }
     try (var world = context.worldBuilder().create()) {

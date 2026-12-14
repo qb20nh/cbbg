@@ -135,18 +135,13 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
           owned = target;
           allocationReady = true;
           try {
-            check(target, List.of(), List.of(GL30.GL_RGBA32F), GL30.GL_RGBA32F);
+            check(target, List.of(), List.of(GL30.GL_RGBA16F), GL30.GL_RGBA16F);
             check(
                 target,
-                List.of(GL30.GL_RGBA32F),
-                List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F),
-                GL30.GL_RGBA16F);
-            check(
-                target,
-                List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F),
-                List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8),
+                List.of(GL30.GL_RGBA16F),
+                List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8),
                 GL11.GL_RGBA8);
-            rejected = List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8);
+            rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
             attempts.clear();
             try {
               allocate(target);
@@ -155,9 +150,9 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
               if (!Objects.equals(expected.getMessage(), "Could not allocate RGBA8 render target"))
                 throw new AssertionError("Unexpected allocation failure", expected);
             }
-            if (!attempts.equals(List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8)))
+            if (!attempts.equals(List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8)))
               throw new AssertionError("Exhausted fallback order changed: " + attempts);
-            check(target, List.of(), List.of(GL30.GL_RGBA32F), GL30.GL_RGBA32F);
+            check(target, List.of(), List.of(GL30.GL_RGBA16F), GL30.GL_RGBA16F);
             if (target.getColorTextureId() != color
                 || target.getDepthTextureId() != depth
                 || target.frameBufferId != framebuffer)
@@ -232,12 +227,8 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     try {
       scopedFormat(null);
       command("mode set enabled");
-      command("format set rgba32f");
-      for (List<Integer> reject :
-          List.of(
-              List.<Integer>of(),
-              List.of(GL30.GL_RGBA32F),
-              List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F))) {
+      command("format set rgba16f");
+      for (List<Integer> reject : List.of(List.<Integer>of(), List.of(GL30.GL_RGBA16F))) {
         tested.clear();
         tested.addAll(originalTested);
         unsupported.clear();
@@ -247,16 +238,9 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
         mainScope = true;
         MainTarget target = new MainTarget(64, 48);
         try {
-          int format =
-              reject.isEmpty()
-                  ? GL30.GL_RGBA32F
-                  : reject.size() == 1 ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
+          int format = reject.isEmpty() ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
           List<Integer> expected =
-              reject.isEmpty()
-                  ? List.of(GL30.GL_RGBA32F)
-                  : reject.size() == 1
-                      ? List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F)
-                      : List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8);
+              reject.isEmpty() ? List.of(GL30.GL_RGBA16F) : List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
           if (!attempts.equals(expected))
             throw new AssertionError("Main constructor fallback order changed: " + attempts);
           assertTarget(target, format, 64, 48);
@@ -298,7 +282,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       mainScope = true;
       MainTarget recovered = new MainTarget(64, 48);
       try {
-        assertTarget(recovered, GL30.GL_RGBA32F, 64, 48);
+        assertTarget(recovered, GL30.GL_RGBA16F, 64, 48);
       } finally {
         recovered.destroyBuffers();
         owned = null;
@@ -323,7 +307,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
   }
 
   private static void checkExhaustedMain() {
-    rejected = List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8);
+    rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
     attempts.clear();
     mainScope = true;
     failedTarget = null;
@@ -367,7 +351,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     int before = disposals;
     attempts.clear();
     failedTarget = null;
-    rejected = List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8);
+    rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
     int unsupportedBefore = capabilities("unsupported").size();
     try {
       try {
@@ -376,7 +360,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       } catch (IllegalStateException expected) {
         // Resize first destroys old attachments, then cleans up its failed new allocation.
         assertCleanFailure(expected, before + 2);
-        if (failedTarget != target || capabilities("unsupported").size() != unsupportedBefore + 2)
+        if (failedTarget != target || capabilities("unsupported").size() != unsupportedBefore + 1)
           throw new AssertionError(
               "Failed main resize lost ownership or persistent format rejection");
       }
@@ -399,9 +383,9 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     Object originalScope = scopedFormat();
     int unsupportedBefore = capabilities("unsupported").size();
     try {
-      scopedFormat(rgba32f());
+      scopedFormat(rgba16f());
       for (boolean depth : new boolean[] {true, false}) {
-        rejected = List.of(GL30.GL_RGBA32F, GL30.GL_RGBA16F, GL11.GL_RGBA8);
+        rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
         attempts.clear();
         auxiliaryScope = true;
         failedTarget = null;
@@ -433,7 +417,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
         auxiliaryScope = true;
         TextureTarget recovered = new TextureTarget(64, 48, depth, Minecraft.ON_OSX);
         try {
-          assertTarget(recovered, GL30.GL_RGBA32F, 64, 48);
+          assertTarget(recovered, GL30.GL_RGBA16F, 64, 48);
         } finally {
           recovered.destroyBuffers();
           auxiliaryScope = false;
@@ -492,12 +476,12 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     }
   }
 
-  private static Object rgba32f() {
+  private static Object rgba16f() {
     String owner = "com.qb20nh.cbbg.config.CbbgConfig$PixelFormat";
     try {
       return Objects.requireNonNull(
           Class.forName(ReleaseMapping.className(owner))
-              .getField(ReleaseMapping.memberName(owner, owner + " RGBA32F"))
+              .getField(ReleaseMapping.memberName(owner, owner + " RGBA16F"))
               .get(null));
     } catch (ReflectiveOperationException failure) {
       throw new LinkageError("Cannot inspect packaged pixel formats", failure);
@@ -595,7 +579,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     String formatOwner = "com.qb20nh.cbbg.config.CbbgConfig$PixelFormat";
     try {
       Class<?> format = Class.forName(ReleaseMapping.className(formatOwner));
-      Object requested = rgba32f();
+      Object requested = rgba16f();
       Class.forName(ReleaseMapping.className(owner))
           .getMethod(
               ReleaseMapping.memberName(

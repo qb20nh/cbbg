@@ -18,8 +18,7 @@ public final class ReleaseWindowPassGameTest implements FabricClientGameTest {
       ReleaseLifecycleGameTest.awaitPresentation(context);
       ReleasePixels.check(context, false);
       ReleaseLifecycleGameTest.command(context, "mode set demo");
-      ReleaseLifecycleGameTest.command(context, "format set rgba32f");
-      ReleaseLifecycleGameTest.awaitFormat(context, GL30.GL_RGBA32F);
+      ReleaseLifecycleGameTest.awaitFormat(context, GL30.GL_RGBA16F);
       ReleaseLifecycleGameTest.awaitPresentation(context);
       ReleasePixels.check(context, true);
       ReleaseWindowResources.check(context);

@@ -238,8 +238,7 @@ public final class ReleaseDitherGameTest implements FabricClientGameTest {
         int noiseY = DitherReference.noiseCoordinate(gpuY, expected.scale, 2);
         int noise = ((noiseX + noiseY) & 1) == 0 ? 0 : 255;
         int channel =
-            DitherReference.channel(
-                127.25 / 255, noise, expected.strength, x, width, expected.demo);
+            DitherReference.channel(511f / 1024, noise, expected.strength, x, width, expected.demo);
         int pixel = 0xff000000 | channel * 0x010101;
         if (image.getPixel(x, y) != pixel) {
           throw new AssertionError(
@@ -280,9 +279,9 @@ public final class ReleaseDitherGameTest implements FabricClientGameTest {
     private Fixture() {
       var device = RenderSystem.getDevice();
       source =
-          new TextureTarget("CBBG dither fixture", WIDTH, HEIGHT, GpuFormat.RGBA32_FLOAT, null);
-      small = new TextureTarget("CBBG resize fixture", 3, 2, GpuFormat.RGBA32_FLOAT, null);
-      var color = new Vector4f(127.25f / 255, 127.25f / 255, 127.25f / 255, 0.375f);
+          new TextureTarget("CBBG dither fixture", WIDTH, HEIGHT, GpuFormat.RGBA16_FLOAT, null);
+      small = new TextureTarget("CBBG resize fixture", 3, 2, GpuFormat.RGBA16_FLOAT, null);
+      var color = new Vector4f(511f / 1024, 511f / 1024, 511f / 1024, 0.375f);
       device
           .createCommandEncoder()
           .clearColorTexture(Objects.requireNonNull(source.getColorTexture()), color);

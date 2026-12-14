@@ -36,14 +36,13 @@ public final class ReleasePersistentBlurGameTest implements FabricClientGameTest
         for (GpuFormat format :
             new GpuFormat[] {
               GpuFormat.RGBA16_FLOAT,
-              GpuFormat.RGBA32_FLOAT,
+              GpuFormat.RGBA8_UNORM,
               GpuFormat.RGBA16_FLOAT,
               GpuFormat.RGBA8_UNORM
             }) {
           ReleaseClient.command(
               context, "mode set " + (format == GpuFormat.RGBA8_UNORM ? "disabled" : "enabled"));
-          ReleaseClient.command(
-              context, "format set " + (format == GpuFormat.RGBA32_FLOAT ? "rgba32f" : "rgba16f"));
+          ReleaseClient.command(context, "format set rgba16f");
           ReleaseClient.awaitFormat(context, format);
           context.runOnClient(
               client -> {

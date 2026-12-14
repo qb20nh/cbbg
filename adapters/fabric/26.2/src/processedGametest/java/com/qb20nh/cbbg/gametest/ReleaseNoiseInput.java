@@ -17,7 +17,7 @@ final class ReleaseNoiseInput {
             GpuTexture.USAGE_RENDER_ATTACHMENT
                 | GpuTexture.USAGE_COPY_DST
                 | GpuTexture.USAGE_TEXTURE_BINDING,
-            GpuFormat.RGBA32_FLOAT,
+            GpuFormat.RGBA16_FLOAT,
             2,
             2,
             1,

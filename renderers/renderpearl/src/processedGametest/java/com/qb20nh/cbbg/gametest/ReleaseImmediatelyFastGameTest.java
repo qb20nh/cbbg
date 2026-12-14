@@ -51,20 +51,19 @@ public final class ReleaseImmediatelyFastGameTest implements FabricClientGameTes
         var color = context.computeOnClient(client -> atlas.getColorTexture());
         var depth = context.computeOnClient(client -> atlas.getDepthTexture());
         for (String mode : new String[] {"ENABLED", "DISABLED", "DEMO"}) {
-          for (String format : new String[] {"RGBA16F", "RGBA32F"}) {
-            setSettings(context, mode, format);
-            context.runOnClient(
-                client -> {
-                  if (atlas.getColorTexture() != color
-                      || atlas.getDepthTexture() != depth
-                      || Objects.requireNonNull(color).isClosed()
-                      || Objects.requireNonNull(depth).isClosed()) {
-                    throw new AssertionError("CBBG replaced or closed ImmediatelyFast's atlas");
-                  }
-                  checkAtlas(client, atlas);
-                });
-            checkClearReadback(context, atlas);
-          }
+
+          setSettings(context, mode, "RGBA16F");
+          context.runOnClient(
+              client -> {
+                if (atlas.getColorTexture() != color
+                    || atlas.getDepthTexture() != depth
+                    || Objects.requireNonNull(color).isClosed()
+                    || Objects.requireNonNull(depth).isClosed()) {
+                  throw new AssertionError("CBBG replaced or closed ImmediatelyFast's atlas");
+                }
+                checkAtlas(client, atlas);
+              });
+          checkClearReadback(context, atlas);
         }
         if (iris) checkShaderTransitions(context, atlas);
         context.runOnClient(

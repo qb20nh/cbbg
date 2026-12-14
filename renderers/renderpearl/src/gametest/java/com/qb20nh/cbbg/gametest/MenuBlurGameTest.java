@@ -30,8 +30,6 @@ public final class MenuBlurGameTest implements FabricClientGameTest {
     var pool = context.computeOnClient(client -> new CrossFrameResourcePool(3));
     try {
       check(context, pool, GpuFormat.RGBA16_FLOAT, true);
-      check(context, pool, GpuFormat.RGBA32_FLOAT, true);
-      check(context, pool, GpuFormat.RGBA16_FLOAT, true);
       check(context, pool, GpuFormat.RGBA16_FLOAT, false);
       context.runOnClient(
           client -> {
@@ -82,7 +80,7 @@ public final class MenuBlurGameTest implements FabricClientGameTest {
                       Objects.requireNonNull(unrelated.getColorTexture()),
                       new Vector4f(0.5f, 0.5f, 0.5f, 1));
               MenuBlurScope.run(
-                  GpuFormat.RGBA32_FLOAT,
+                  GpuFormat.RGBA16_FLOAT,
                   () -> {
                     Objects.requireNonNull(other)
                         .process(
@@ -106,7 +104,7 @@ public final class MenuBlurGameTest implements FabricClientGameTest {
                                 GraphicsResourceAllocator.UNPOOLED.release(descriptor, resource);
                               }
                             });
-                    if (MenuBlurScope.format() != GpuFormat.RGBA32_FLOAT) {
+                    if (MenuBlurScope.format() != GpuFormat.RGBA16_FLOAT) {
                       throw new AssertionError("Nested chain did not restore the outer blur scope");
                     }
                   });

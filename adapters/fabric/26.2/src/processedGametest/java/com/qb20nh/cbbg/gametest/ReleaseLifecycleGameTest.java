@@ -96,8 +96,10 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
           context.computeOnClient(
               client ->
                   Objects.requireNonNull(client.gameRenderer.mainRenderTarget().getColorTexture()));
-      command(context, "format set rgba32f");
-      awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+      command(context, "mode set disabled");
+      awaitFormat(context, GpuFormat.RGBA8_UNORM);
+      command(context, "mode set enabled");
+      awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       checkScreenshotFrame(context);
       context.runOnClient(
           client -> {
@@ -105,7 +107,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
           });
       command(context, "mode set demo");
       context.waitTicks(10);
-      context.takeScreenshot("release-demo-rgba32f");
+      context.takeScreenshot("release-demo-rgba16f");
       checkScreenshotFrame(context);
       int[] size =
           context.computeOnClient(
@@ -117,7 +119,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
                 client.gameRenderer.mainRenderTarget().width == 854
                     && client.gameRenderer.mainRenderTarget().height == 480,
             600);
-        awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         context.takeScreenshot("release-resized");
       } finally {
         context.getInput().resizeWindow(size[0], size[1]);
@@ -130,7 +132,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
       var reload = context.computeOnClient(client -> client.reloadResourcePacks());
       context.waitFor(client -> reload.isDone() && client.gui.overlay() == null, 600);
       reload.join();
-      awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+      awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       if (FabricLoader.getInstance().isModLoaded("modmenu")) {
         context.setScreen(() -> com.terraformersmc.modmenu.ModMenu.getConfigScreen("cbbg", null));
         context.waitFor(client -> client.gui.screen() != null, 600);
@@ -154,7 +156,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
                   return Math.abs(target.width - main.width / 2) <= 1
                       && Math.abs(target.height - main.height / 2) <= 1
                       && matchesFormat(
-                          Objects.requireNonNull(target.getColorTexture()), GpuFormat.RGBA32_FLOAT);
+                          Objects.requireNonNull(target.getColorTexture()), GpuFormat.RGBA16_FLOAT);
                 } catch (ReflectiveOperationException failure) {
                   throw new LinkageError("RenderScale API changed", failure);
                 }
@@ -205,7 +207,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
           context.runOnClient(client -> shaders(false));
         }
         context.waitFor(client -> !shaderActive(), 600);
-        awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       }
       command(context, "mode set disabled");
       awaitFormat(context, GpuFormat.RGBA8_UNORM);
@@ -264,10 +266,7 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, gl.glId());
         int actual =
             GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-        int format =
-            expected == GpuFormat.RGBA16_FLOAT
-                ? GL30.GL_RGBA16F
-                : expected == GpuFormat.RGBA32_FLOAT ? GL30.GL_RGBA32F : GL11.GL_RGBA8;
+        int format = expected == GpuFormat.RGBA16_FLOAT ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
         return actual == format;
       } finally {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, binding);
