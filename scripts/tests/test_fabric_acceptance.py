@@ -421,9 +421,10 @@ class FabricCandidateTests(unittest.TestCase):
         for key in ('catalog', 'contract', 'ordinary_metadata', 'runtime_lock', 'dependency_lock'):
             client[key] = reference(client[key])
         client['drivers'] = {suite: reference(name) for suite, name in client['drivers'].items()}
+        inventory.append(dict(record, id='26.3-quilt'))
         self.manifest = {'schema': 2, 'release': 'v2.0.0-rc.1', 'commit': 'a' * 40,
                          'catalog_sha256': catalog_digest(self.catalog),
-                         'selected_targets': [self.target], 'targets': inventory}
+                         'selected_targets': [item['id'] for item in inventory], 'targets': inventory}
         self.path = self.root / 'candidate.json'
         self.path.write_text(json.dumps(self.manifest))
         self.results = self.enterContext(patch('fabric_acceptance.verify_results',
