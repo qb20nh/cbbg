@@ -116,13 +116,10 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     public void updateValueButtonText() {
       String value = String.valueOf(current);
       String name = configElement.getName();
-      btnValue.displayString =
-          I18n.format(
-              name.equals("mode")
-                  ? "cbbg.mode." + value
-                  : current instanceof Boolean
-                      ? ((Boolean) current ? "options.on" : "options.off")
-                      : value);
+      String key = value;
+      if (name.equals("mode")) key = "cbbg.mode." + value;
+      else if (current instanceof Boolean) key = (Boolean) current ? "options.on" : "options.off";
+      btnValue.displayString = I18n.format(key);
       if (name.equals("mode")) {
         toolTip =
             mc.fontRenderer.listFormattedStringToWidth(
