@@ -4,11 +4,22 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from forge_modern_smoke import EVIDENCE, READBACKS, verify_case
+from forge_modern_smoke import EVIDENCE, READBACKS, supports_modern_forge, verify_case
 from parity_evidence import digest
 
 
 class ModernForgeSmokeTests(unittest.TestCase):
+    def test_java_21_only_for_matching_forge_targets(self):
+        target = {'loader': 'forge', 'buildProfile': 'forge-modern', 'java': 21}
+        for target_id in ('1.21.1-forge', '1.21.11-forge'):
+            target['id'] = target_id
+            self.assertTrue(supports_modern_forge(target, ['opengl']))
+            self.assertFalse(supports_modern_forge(target, ['vulkan']))
+        target['id'] = '26.1.2-forge'
+        self.assertFalse(supports_modern_forge(target, ['opengl']))
+        target['java'] = 25
+        self.assertTrue(supports_modern_forge(target, ['opengl']))
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

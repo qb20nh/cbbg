@@ -3,7 +3,6 @@
 import argparse
 from importlib.metadata import version
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -24,8 +23,11 @@ EVIDENCE = ('client.log', 'smoke.json', *READBACKS)
 
 
 def supports_modern_forge(target, backends):
-    return (target['loader'] == 'forge' and target['buildProfile'] == 'forge-modern'
-            and target['java'] == 25 and bool(backends) and len(backends) == len(set(backends))
+    if target['loader'] != 'forge' or target['buildProfile'] != 'forge-modern':
+        return False
+    if target['id'] in ('1.21.1-forge', '1.21.11-forge'):
+        return target['java'] == 21 and backends == ['opengl']
+    return (target['java'] == 25 and bool(backends) and len(backends) == len(set(backends))
             and set(backends) <= BACKENDS.keys())
 
 
@@ -156,11 +158,7 @@ def run_case(args, inputs):
         (game / 'config').mkdir()
         (game / 'config/cbbg.json').write_text(json.dumps(native_window_smoke.CONFIG) + '\n', encoding='utf-8')
     (game / 'options.txt').write_text(native_window_smoke.OPTIONS, encoding='utf-8')
-    env = {k: v for k, v in os.environ.items()
-           if k not in ('DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'LD_PRELOAD')}
-    env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir), WAYLAND_DISPLAY=args.wayland_display,
-               XDG_SESSION_TYPE='wayland', ALSOFT_DRIVERS='null', DISABLE_MANGOHUD='1',
-               DISABLE_VKBASALT='1', DISABLE_GAMESCOPE_WSI='1')
+    env = native_window_smoke.launch_environment(args)
     with (game / 'client.log').open('x', encoding='utf-8') as stream:
         result = subprocess.run(command, cwd=game, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                 timeout=150, check=False)
@@ -187,7 +185,9 @@ def main():
     for value in ('java', 'runtime', 'installer', 'world', 'xdg-runtime-dir'):
         run.add_argument('--' + value, type=Path, required=True)
     run.add_argument('--assets', type=Path, help='Minecraft asset directory for native window drivers')
-    run.add_argument('--wayland-display', required=True)
+    display = run.add_mutually_exclusive_group(required=True)
+    display.add_argument('--wayland-display')
+    display.add_argument('--x-display')
     args = parser.parse_args()
     args.results = args.results.absolute()
     try:
