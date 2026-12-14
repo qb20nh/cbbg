@@ -55,7 +55,8 @@ public final class ClassicVulkanSmoke {
   /** Called only by the fixture agent after the real Vulkan format query. */
   public static void maskFormatFeatures(int format, Object properties) {
     String profile = System.getProperty("cbbg.test.vulkanFormatMask", "");
-    if (format == 97 && profile.equals("half")) {
+    // The settings warning requires both capabilities to be absent, even for an RGBA16F request.
+    if ((format == 97 || format == 109) && profile.equals("both")) {
       try {
         long offset = properties.getClass().getField("OPTIMALTILINGFEATURES").getLong(null);
         long address = ((Pointer) properties).address() + offset;
