@@ -59,7 +59,8 @@ final class NeoForgeSources {
         result.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
         String adapter = adapterRoot(target) + '/main'
         if (TargetCatalog.usesRenderSubpasses(target)) {
-            result.main.java << [path: adapter + '/java', excludes: [PACKAGE + 'command/CommandPlatform.java', PACKAGE + 'ClientEvents.java', PACKAGE + 'render/WindowRenderPass.java']]
+            result.main.java << [path: adapter + '/java', excludes: [PACKAGE + 'command/CommandPlatform.java', PACKAGE + 'ClientEvents.java', PACKAGE + 'render/WindowRenderPass.java',
+                    PACKAGE + 'mixin/DebugProfileCompatibilityMixin.java']]
             result.main.java << [path: "adapters/neoforge/${target.minecraft}/src/main/java".toString()]
         } else {
             result.main.java << [path: adapter + '/java']

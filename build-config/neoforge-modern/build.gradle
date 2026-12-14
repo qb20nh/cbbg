@@ -148,6 +148,7 @@ tasks.named('processResources') {
         File descriptor = new File(destinationDir, mixinConfig)
         Map config = new JsonSlurper().parse(descriptor)
         config.client.remove('DebugScreenEntriesMixin')
+        if (target.minecraft == '26.3') config.client.add('DebugProfileCompatibilityMixin')
         config.compatibilityLevel = "JAVA_${target.java}"
         cbbg.gradle.ReproducibleText.writeJson(descriptor, config)
     }
