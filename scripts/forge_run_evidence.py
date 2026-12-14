@@ -110,6 +110,8 @@ def verify_phase(game, args, target, expected_identity, phase, *, cache=None):
         options['notifications'], locales=options['locales'], commands=options['commands'])
     receipt = passing_receipt(game, name)
     identity = check_identity(receipt, expected_identity)
+    if target['id'] == launcher.GL2_TARGET and 'version "1.8.0_' not in identity['java']['versionOutput']:
+        raise ValueError('Forge 1.16.5 requires Java 8')
     installed = check_installed_jars(game, args, target, identity)
     paths = {path: checked_file(game, {'path': path, 'sha256': checksum})
              for path, checksum in receipt['evidence'].items()}
@@ -118,7 +120,7 @@ def verify_phase(game, args, target, expected_identity, phase, *, cache=None):
         raise ValueError('Forge locale inventory differs from the installed candidate')
     log_name, input_name = name + '-client.log', name + '-inputs.json'
     observations, expected_files = launcher.observe(
-        game, paths[log_name].read_text(errors='replace'), phase, args.compat, **options)
+        game, paths[log_name].read_text(errors='replace'), phase, args.compat, target_id=target['id'], **options)
     if receipt['result'] != observations:
         raise ValueError('Forge observations differ from the client evidence')
     expected_files.extend((log_name, input_name))

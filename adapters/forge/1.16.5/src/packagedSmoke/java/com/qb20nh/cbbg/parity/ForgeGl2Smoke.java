@@ -1,5 +1,7 @@
 package com.qb20nh.cbbg.parity;
 
+import java.io.File;
+import java.io.IOException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.MainMenuScreen;
 import net.minecraft.client.renderer.texture.NativeImage;
@@ -27,7 +29,7 @@ public final class ForgeGl2Smoke {
   }
 
   @SubscribeEvent
-  public void tick(TickEvent.RenderTickEvent event) {
+  public void tick(TickEvent.RenderTickEvent event) throws IOException {
     if (event.phase != TickEvent.Phase.END || step == MODES.length) return;
     Minecraft client = Minecraft.getInstance();
     if (!(client.screen instanceof MainMenuScreen)
@@ -37,11 +39,18 @@ public final class ForgeGl2Smoke {
     int format = textureFormat(target);
     if (format != (step == 2 ? GL11.GL_RGBA8 : GL30.GL_RGBA16F))
       throw new IllegalStateException("Unexpected framebuffer format " + format + " at " + step);
-    if (!checkPixels(target)) {
+    String capture = (step == 3 ? "restored" : MODES[step]) + ".png";
+    if (!checkPixels(target, capture)) {
       if (frames >= 1800) throw new IllegalStateException("Noise did not become ready");
       return;
     }
-    System.out.println("CBBG GL2 " + MODES[step] + " format=" + format);
+    System.out.println(
+        "CBBG_FORGE_FORMAT_PASS "
+            + capture
+            + " format="
+            + format
+            + " renderer="
+            + GL11.glGetString(GL11.GL_RENDERER));
     frames = 0;
     if (++step == MODES.length) {
       System.out.println("CBBG GL2 PASS");
@@ -62,7 +71,7 @@ public final class ForgeGl2Smoke {
     }
   }
 
-  private boolean checkPixels(Framebuffer target) {
+  private boolean checkPixels(Framebuffer target, String capture) throws IOException {
     int previous = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
     GL11.glPushAttrib(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_SCISSOR_BIT);
     try {
@@ -92,14 +101,15 @@ public final class ForgeGl2Smoke {
         if (red < 62 || red > 65) throw new IllegalStateException("Invalid dithered pixel");
         varied |= red != first;
       }
-      if (step == 0 || step == 3) return leftVaried && varied;
+      if ((step == 0 || step == 3) && !(leftVaried && varied)) return false;
       if (step == 2) {
         if (varied || first != 64) throw new IllegalStateException("Noise while disabled");
-      } else {
+      } else if (step == 1) {
         System.out.println("CBBG GL2 demo divider=" + divider + " varied=" + varied);
         if (!varied || divider < 189 || divider > 193)
           throw new IllegalStateException("Missing demo noise or divider");
       }
+      image.writeToFile(new File(capture));
       return true;
     }
   }
