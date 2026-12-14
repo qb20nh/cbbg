@@ -9,7 +9,6 @@ import org.lwjgl.PointerBuffer;
 public final class ClassicVulkanAllocation {
   private static final int RGBA8 = 37;
   private static final int RGBA16F = 97;
-  private static final int RGBA32F = 109;
   private static final int OUT_OF_DEVICE_MEMORY = -2;
   private static final String PROFILE = System.getProperty("cbbg.test.vulkanAllocation", "");
   private static final String CANDIDATE = System.getProperty("cbbg.test.jar");
@@ -52,8 +51,7 @@ public final class ClassicVulkanAllocation {
   }
 
   private static boolean isColorAttachment(int flags, int colorFormat) {
-    return flags == 0x14
-        && (colorFormat == RGBA8 || colorFormat == RGBA16F || colorFormat == RGBA32F);
+    return flags == 0x14 && (colorFormat == RGBA8 || colorFormat == RGBA16F);
   }
 
   private static boolean rejectsColor(int colorFormat) {
@@ -108,7 +106,7 @@ public final class ClassicVulkanAllocation {
 
   private static boolean isPartialColor(int colorFormat, Object info)
       throws ReflectiveOperationException {
-    if (PROFILE.equals("depth")) return colorFormat == RGBA32F;
+    if (PROFILE.equals("depth")) return colorFormat == RGBA16F;
     if (!PROFILE.equals("resize") || colorFormat != RGBA16F) return false;
     Object extent = info.getClass().getMethod("extent").invoke(info);
     Class<?> type = extent.getClass();

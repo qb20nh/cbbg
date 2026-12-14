@@ -378,13 +378,19 @@ class ClassicScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'noise frame differs'):
             classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
 
+    def test_classic_scenarios_request_half_precision(self):
+        for scenario in self.metadata['custom']['cbbg:scenarios']:
+            backend = 'vulkan' if scenario.startswith('vulkan-') else 'opengl'
+            with self.subTest(scenario=scenario):
+                self.assertEqual('RGBA16F', classic_config(backend, scenario)['pixelFormat'])
+
     def test_vulkan_fallback_requires_capability_mask_real_format_and_saved_preference(self):
         self.write_capture(self.evidence / 'vulkan-format-settings.png', 800, 600)
         for scenario, (mask, observed) in VULKAN_FORMAT_CASES.items():
             with self.subTest(scenario=scenario):
                 validate_classic_choice(self.metadata, scenario, 'vulkanmod', 'vulkan')
                 config = classic_config('vulkan', scenario)
-                self.assertEqual('RGBA32F', config['pixelFormat'])
+                self.assertEqual('RGBA16F', config['pixelFormat'])
                 for name in ('initial-cbbg.json', 'final-cbbg.json'):
                     (self.evidence / name).write_text(json.dumps(config))
                 flags = classic_jvm_arguments('candidate.jar', scenario, 'vulkan', 'vulkanmod')
@@ -393,16 +399,13 @@ class ClassicScenarioTests(unittest.TestCase):
                 log = (self.log.replace('format=97', f'format={observed}')
                        + f'CBBG_CLASSIC_VULKAN_SCENE format={observed} disabled=false\n'
                        'CBBG_FORMAT_AGENT querySites=1\n'
-                       'CBBG_CLASSIC_VULKAN_MASK format=109 feature=blend\n')
-                if mask == 'both':
-                    log += ('CBBG_CLASSIC_VULKAN_MASK format=97 feature=blend\n'
-                            'CBBG_CLASSIC_VULKAN_FORMAT_LABEL x=200 y=243 width=223 height=9 text=Localized warning\n')
-                log += f'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format={observed} draws={4 if mask == "both" else 0}\n'
+                       'CBBG_CLASSIC_VULKAN_MASK format=97 feature=blend\n'
+                       'CBBG_CLASSIC_VULKAN_FORMAT_LABEL x=200 y=243 width=223 height=9 text=Localized warning\n'
+                       f'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format={observed} draws=4\n')
                 classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
                 for bad in (log.replace('querySites=1', 'querySites=2'),
-                            log.replace('format=109 feature=blend', 'format=37 feature=blend'),
-                            log.replace('draws=4' if mask == 'both' else 'draws=0',
-                                        'draws=0' if mask == 'both' else 'draws=1')):
+                            log.replace('format=97 feature=blend', 'format=37 feature=blend'),
+                            log.replace('draws=4', 'draws=0')):
                     with self.assertRaises(ValueError):
                         classic_result(scenario, 'vulkanmod', 'vulkan', bad, self.evidence, 0)
                 (self.evidence / 'final-cbbg.json').write_text(json.dumps({**config, 'pixelFormat': 'RGBA8'}))
@@ -418,9 +421,9 @@ class ClassicScenarioTests(unittest.TestCase):
             (self.evidence / file).write_text(settings)
         reject = 'CBBG_CLASSIC_VULKAN_REJECT depth format=129\n'
         cleanup = 'CBBG_CLASSIC_VULKAN_PARTIAL_FREE count=1\n'
-        failure = ('VulkanMod scene allocation failed for RGBA32F at 800x600: '
+        failure = ('VulkanMod scene allocation failed for RGBA16F at 800x600: '
                    'Failed to create image: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
-        log = self.log + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
+        log = self.log.replace('format=97', 'format=37') + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
         classic_result(scenario, 'vulkanmod', 'vulkan', log + reject + cleanup + failure, self.evidence, 0)
         for invalid in (reject + failure, reject + failure + cleanup, reject + cleanup * 2 + failure):
             with self.assertRaisesRegex(ValueError, 'failure and cleanup'):
@@ -433,7 +436,7 @@ class ClassicScenarioTests(unittest.TestCase):
             (self.evidence / name).write_text(config)
         log = (self.log.replace('format=97 disabled=false', 'format=44 disabled=true')
                + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n')
-        for code, name in ((109, 'RGBA32F'), (97, 'RGBA16F'), (37, 'RGBA8')):
+        for code, name in ((97, 'RGBA16F'), (37, 'RGBA8')):
             log += (f'CBBG_CLASSIC_VULKAN_REJECT color format={code}\n'
                     f'VulkanMod scene allocation failed for {name} at 800x600: '
                     'Failed to create image: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
@@ -491,17 +494,18 @@ class ClassicScenarioTests(unittest.TestCase):
         created = ''.join(f'CBBG_CLASSIC_VULKAN_NATIVE_CREATED resource={name}\n' for name in handles)
         released = ''.join(f'CBBG_CLASSIC_VULKAN_NATIVE_RELEASED resource={name}\n' for name in handles)
         reject = 'CBBG_CLASSIC_VULKAN_NATIVE_FAIL resource=Framebuffer\n'
-        retry = ('VulkanMod scene allocation failed for RGBA32F at 800x600: '
+        retry = ('VulkanMod scene allocation failed for RGBA16F at 800x600: '
                  'Failed to create framebuffer: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
         prefix = hooks + created + reject
-        classic_result(scenario, 'vulkanmod', 'vulkan', prefix + released + retry + self.log, self.evidence, 0)
+        recovered = self.log.replace('format=97', 'format=37')
+        classic_result(scenario, 'vulkanmod', 'vulkan', prefix + released + retry + recovered, self.evidence, 0)
         for bad in (released.replace('resource=ImageView\n', 'resource=Image\n', 1) + retry,
                     retry + released, released + released + retry):
             with self.assertRaisesRegex(ValueError, 'release every handle before retry'):
-                classic_result(scenario, 'vulkanmod', 'vulkan', prefix + bad + self.log, self.evidence, 0)
+                classic_result(scenario, 'vulkanmod', 'vulkan', prefix + bad + recovered, self.evidence, 0)
         with self.assertRaisesRegex(ValueError, 'expected framebuffer'):
             classic_result(scenario, 'vulkanmod', 'vulkan',
-                           self.log + prefix + released + retry, self.evidence, 0)
+                           recovered + prefix + released + retry, self.evidence, 0)
 
     def test_sampler_recovery_requires_correct_resources_and_reloaded_format(self):
         self.write_capture(self.evidence / 'vulkan-sampler-fallback.png', 800, 600)
@@ -709,33 +713,29 @@ class ClassicScenarioTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'OpenGL shader'):
                 classic_result(scenario, 'sodium', 'opengl', bad, self.evidence, 0)
 
-    def test_opengl_allocation_trace_requires_each_failed_format_and_preserved_precision(self):
-        for scenario, mask, formats, selected in (
-                ('opengl-fallback-float', 'full', ('RGBA32F',), 34842),
-                ('opengl-fallback-eight-bit', 'both', ('RGBA32F', 'RGBA16F'), 32856)):
-            with self.subTest(scenario=scenario):
-                validate_classic_choice(self.metadata, scenario, 'sodium', 'opengl')
-                self.assertIn('-Dcbbg.test.openGlAllocation=' + mask,
-                              classic_jvm_arguments('candidate.jar', scenario, 'opengl', 'sodium'))
-                config = classic_config('opengl', scenario)
-                self.assertEqual(config['pixelFormat'], 'RGBA32F')
-                (self.evidence / 'initial-cbbg.json').write_text(json.dumps(config))
-                final = self.evidence / 'final-cbbg.json'
-                final.write_text(json.dumps(dict(config, mode='DISABLED')))
-                log = ''.join(f'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format={name} size=803x601\n'
-                              f'Classic framebuffer allocation failed for {name} (GL 0, stored format 6408); '
-                              'falling back\n' for name in formats)
-                log += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format={pixel_format}\n'
-                               for mode, pixel_format in (('demo', selected), ('enabled', selected), ('disabled', 32856)))
-                classic_result(scenario, 'sodium', 'opengl', self.opengl_pixel_log() + log, self.evidence, 0)
-                for bad in (log.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED', 1),
-                            log.replace(f'format={selected}', 'format=34836', 1),
-                            log.replace('falling back', 'no fallback', 1)):
-                    with self.assertRaisesRegex(ValueError, 'fallback trace'):
-                        validate_opengl_allocation(bad, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
-                final.write_text(json.dumps(dict(config, mode='DISABLED', pixelFormat='RGBA8')))
-                with self.assertRaisesRegex(ValueError, 'stored precision'):
-                    validate_opengl_allocation(log, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
+    def test_opengl_allocation_trace_requires_failed_half_precision_and_preserved_precision(self):
+        scenario = 'opengl-fallback-eight-bit'
+        validate_classic_choice(self.metadata, scenario, 'sodium', 'opengl')
+        self.assertIn('-Dcbbg.test.openGlAllocation=half',
+                      classic_jvm_arguments('candidate.jar', scenario, 'opengl', 'sodium'))
+        config = classic_config('opengl', scenario)
+        self.assertEqual(config['pixelFormat'], 'RGBA16F')
+        (self.evidence / 'initial-cbbg.json').write_text(json.dumps(config))
+        final = self.evidence / 'final-cbbg.json'
+        final.write_text(json.dumps(dict(config, mode='DISABLED')))
+        log = ('CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size=803x601\n'
+               'Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408); falling back\n')
+        log += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format=32856\n'
+                       for mode in ('demo', 'enabled', 'disabled'))
+        classic_result(scenario, 'sodium', 'opengl', self.opengl_pixel_log() + log, self.evidence, 0)
+        for bad in (log.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED', 1),
+                    log.replace('format=32856', 'format=34842', 1),
+                    log.replace('falling back', 'no fallback', 1)):
+            with self.assertRaisesRegex(ValueError, 'fallback trace'):
+                validate_opengl_allocation(bad, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
+        final.write_text(json.dumps(dict(config, mode='DISABLED', pixelFormat='RGBA8')))
+        with self.assertRaisesRegex(ValueError, 'stored precision'):
+            validate_opengl_allocation(log, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
 
     def opengl_pixel_log(self):
         tile = self.evidence / 'pixel-input'

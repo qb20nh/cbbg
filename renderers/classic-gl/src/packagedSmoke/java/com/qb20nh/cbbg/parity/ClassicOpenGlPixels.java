@@ -12,7 +12,6 @@ import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -21,10 +20,8 @@ import org.lwjgl.opengl.GL30;
 public final class ClassicOpenGlPixels {
   private static final String[] MODES = {"demo", "enabled", "disabled"};
   private static final int STRIPS = 32;
-  private static final @Nullable String ALLOCATION_FAULT =
-      System.getProperty("cbbg.test.openGlAllocation");
   private static final boolean EIGHT_BIT =
-      "both".equals(ALLOCATION_FAULT) || "half".equals(ALLOCATION_FAULT);
+      "half".equals(System.getProperty("cbbg.test.openGlAllocation"));
   private static int phase = 0;
   private static int readyAt = -1;
   private static boolean requested = false;

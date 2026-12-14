@@ -13,8 +13,7 @@ CLASSIC_DRIVER = 'cbbg_classic_smoke'
 CLASSIC_ENTRYPOINT = 'com.qb20nh.cbbg.parity.ClassicPackagedSmoke'
 VULKAN_SCENARIOS = {'vulkan-lifecycle': 'vulkanLifecycle', 'vulkan-pixels': 'vulkanPixels',
                     'vulkan-settings': 'vulkanSettings'}
-VULKAN_FORMAT_CASES = {'vulkan-fallback-float': ('full', 97),
-                       'vulkan-fallback-eight-bit': ('both', 37)}
+VULKAN_FORMAT_CASES = {'vulkan-fallback-eight-bit': ('half', 37)}
 FORMAT_PROBE_AGENT = 'cbbg-format-probe-agent.jar'
 VMA_PROBE_AGENT = 'cbbg-vma-probe-agent.jar'
 VULKAN_VMA_CASES = {
@@ -50,8 +49,7 @@ CLASSIC_MODE_RESTART = 'mode-restart'
 CLASSIC_MODE_RESTART_PROFILES = ('none', 'sodium')
 OPENGL_PIXELS = 'opengl-pixels'
 OPENGL_ALLOCATION_CASES = {
-    'opengl-fallback-float': ('full', 34842, ('RGBA32F',)),
-    'opengl-fallback-eight-bit': ('both', 32856, ('RGBA32F', 'RGBA16F')),
+    'opengl-fallback-eight-bit': ('half', 32856, ('RGBA16F',)),
 }
 OPENGL_PIXEL_SCENARIOS = (OPENGL_PIXELS, *OPENGL_ALLOCATION_CASES)
 OPENGL_LIFECYCLE = 'opengl-lifecycle'
@@ -124,13 +122,10 @@ def validate_classic_choice(metadata, scenario, profile, backend):
 
 def classic_config(backend, scenario='world'):
     settings = scenario == 'vulkan-settings'
-    full_precision = (scenario in OPENGL_ALLOCATION_CASES or scenario in VULKAN_FORMAT_CASES
-                      or scenario in VULKAN_NATIVE_CASES
-                      or VULKAN_VMA_CASES.get(scenario) in ('depth', 'float', 'all'))
     demo = backend == 'vulkan' or scenario in (
         'iris', 'stack', *OPENGL_PIXEL_SCENARIOS, OPENGL_LIFECYCLE, OPENGL_SHADER_RECOVERY)
     return {'mode': 'DEMO' if demo else 'ENABLED',
-            'pixelFormat': 'RGBA32F' if full_precision else 'RGBA16F',
+            'pixelFormat': 'RGBA16F',
             'stbnSize': 64 if settings else 16, 'stbnDepth': 8,
             'stbnSeed': 0, 'strength': 2, 'notifyChat': settings, 'notifyToast': settings}
 
@@ -179,13 +174,13 @@ def _vulkan_jvm_arguments(scenario):
             arguments += ['-Dcbbg.test.vulkanLifecycle=true', '-Dcbbg.test.vulkanResizedFormat=37',
                           '-Dcbbg.test.vulkanReloadedFormat=97']
         else:
-            expected = {'depth': 97, 'float': 37, 'all': 44}[mode]
+            expected = {'depth': 37, 'float': 37, 'all': 44}[mode]
             arguments.append('-Dcbbg.test.vulkanSceneFormat=' + str(expected))
             if mode == 'all':
                 arguments.append('-Dcbbg.test.vulkanOriginalTarget=true')
     if scenario in VULKAN_NATIVE_CASES:
         resource, _, _ = VULKAN_NATIVE_CASES[scenario]
-        arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource, '-Dcbbg.test.vulkanSceneFormat=97']
+        arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource, '-Dcbbg.test.vulkanSceneFormat=37']
     if scenario in VULKAN_SAMPLER_CASES:
         arguments += ['-Dcbbg.test.vulkanSamplerRecovery=true',
                       '-Dcbbg.test.vulkanSamplerFault=' + VULKAN_SAMPLER_CASES[scenario]]
@@ -480,11 +475,10 @@ def vulkan_settings_captures(log, evidence, width, height):
 
 
 def vulkan_fallback_captures(log, evidence, scenario, scenes, width, height):
-    mask, expected_format = VULKAN_FORMAT_CASES[scenario]
+    _, expected_format = VULKAN_FORMAT_CASES[scenario]
     queries = int(one_reading(log, r'CBBG_FORMAT_AGENT querySites=(\d+)(?=\r?\n|\Z)'))
     actual_mask = set(re.findall(r'CBBG_CLASSIC_VULKAN_MASK format=(\d+) feature=blend', log))
-    expected_mask = {'97', '109'} if mask == 'both' else {'109'}
-    if (queries != 1 or actual_mask != expected_mask
+    if (queries != 1 or actual_mask != {'97'}
             or scenes != [(str(expected_format), 'false')] * 2):
         raise ValueError('Vulkan format probe or framebuffer fallback differs')
     format_id, draws = one_reading(log, r'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format=(\d+) draws=(\d+)')
@@ -522,10 +516,9 @@ def vulkan_vma_captures(log, evidence, scenario, scenes, width, height):
     observed = [marker or f'{pixel_format} {extent}' for marker, pixel_format, extent in trace]
     size = f'{width}x{height}'
     resize = f'{width - 64}x{height - 48}'
-    float_failures = ['REJECT color format=109', f'RGBA32F {size}',
-                      'REJECT color format=97', f'RGBA16F {size}']
+    float_failures = ['REJECT color format=97', f'RGBA16F {size}']
     depth_failure = ['REJECT depth format=129', 'PARTIAL_FREE count=1']
-    traces = {'depth': depth_failure + [f'RGBA32F {size}'], 'float': float_failures,
+    traces = {'depth': depth_failure + [f'RGBA16F {size}'], 'float': float_failures,
               'all': float_failures + ['REJECT color format=37', f'RGBA8 {size}'],
               'resize': depth_failure + [f'RGBA16F {resize}']}
     if sites != ('1', '1') or observed != traces[mode]:
@@ -538,7 +531,7 @@ def vulkan_vma_captures(log, evidence, scenario, scenes, width, height):
         raise ValueError('Vulkan VMA failure changed the saved settings')
     if mode == 'resize':
         return vulkan_lifecycle_captures(log, scenes, width, height, resized_format='37')
-    expected_scene = {'depth': ('97', 'false'), 'float': ('37', 'false'), 'all': ('44', 'true')}[mode]
+    expected_scene = {'depth': ('37', 'false'), 'float': ('37', 'false'), 'all': ('44', 'true')}[mode]
     if scenes != [expected_scene]:
         raise ValueError('Unexpected Vulkan VMA fallback framebuffer')
     return {'vulkan-world.png': (width, height)}
@@ -562,7 +555,7 @@ def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
     resource, error_kind, resources = VULKAN_NATIVE_CASES[scenario]
     _validate_native_probe_sites(log)
     failure = 'CBBG_CLASSIC_VULKAN_NATIVE_FAIL resource=' + resource
-    error = (f'VulkanMod scene allocation failed for RGBA32F at {width}x{height}: '
+    error = (f'VulkanMod scene allocation failed for RGBA16F at {width}x{height}: '
              f'Failed to create {error_kind}: VK_ERROR_OUT_OF_DEVICE_MEMORY')
     if (log.count(failure) != 1 or log.count('VulkanMod scene allocation failed for ') != 1
             or error not in log or log.index(error) < log.index(failure)):
@@ -575,7 +568,7 @@ def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
             or 'CBBG_CLASSIC_VULKAN_NATIVE_RELEASED' in before + recovered
             or 'CBBG_CLASSIC_VULKAN_NATIVE_CREATED' in remaining):
         raise ValueError('Vulkan native rollback did not release every handle before retry')
-    if scenes != [('97', 'false')] or 'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false' not in recovered:
+    if scenes != [('37', 'false')] or 'CBBG_CLASSIC_VULKAN_SCENE format=37 disabled=false' not in recovered:
         raise ValueError('Vulkan native rollback did not restore the expected framebuffer')
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('Vulkan native rollback changed the saved precision preference')
