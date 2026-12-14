@@ -153,6 +153,17 @@ class FabricSources {
                 processed << tree("adapters/minecraft/${owner.minecraft}/src/processedGametest/java")
                 result.processedGametest.resources << tree("renderers/${owner.renderer}/src/processedGametest/resources")
                 result.copies.gametest << irisResources
+            } else if (usesSubpasses) {
+                processed << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/java")
+                result.processedGametest.resources << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/resources")
+                processed << tree('renderers/renderpearl-subpass/src/processedGametest/java')
+                processed << tree('renderers/renderpearl/src/processedGametest/java',
+                        classes('gametest/ReleaseBackend', 'gametest/UtilitiesBackend', 'gametest/PackagedReadback'))
+                processed << tree('renderers/renderpearl/src/gametest/java', classes('gametest/mixin/ScenarioProgressMixin'))
+                processed << tree('adapters/fabric/shared/src/processedGametest/java',
+                        classes('gametest/ReleaseMapping', 'gametest/ReleaseGraphics',
+                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                                'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels'))
             } else if (target.id == '26.3-fabric') {
                 processed << tree('renderers/renderpearl/src/processedGametest/java')
                 List<String> shared = classes('gametest/mixin/ScenarioProgressMixin', 'reference/DitherReference',

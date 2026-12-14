@@ -22,6 +22,19 @@ class FabricAcceptanceTests(unittest.TestCase):
                     for backend in backends}
         self.assertEqual(actual, expected)
 
+    def test_subpass_release_runs(self):
+        target = select_targets(load_catalog(), '26.4-fabric')[0]
+        contract = read_json(ROOT / 'runtime-locks/26.4-fabric-scenarios.json')
+        runs = required_runs(target, contract)
+        ordinary = [run for run in runs if run['suite'] == 'ordinary']
+        self.assertEqual({(run['profile'], run['backend']) for run in ordinary},
+                         {(profile, backend) for profile in ('none', 'sodium')
+                          for backend in ('opengl', 'vulkan')})
+        for run in ordinary:
+            self.assertIn('com.qb20nh.cbbg.gametest.ReleaseSubpassGameTest', run['entrypoints'])
+        self.assertEqual({run['backend'] for run in runs if run.get('externalLibrary')},
+                         {'opengl', 'vulkan'})
+
     def test_classic_opengl_allocation_checks_both_fallbacks_in_both_profiles(self):
         target = select_targets(load_catalog(), '1.20.1-fabric')[0]
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
