@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "target": "1.16.5-quilt",
+  "ordinaryMetadata": "build-config/fabric-classic/src/1.16.5/resources/fabric.mod.json",
+  "additionalRuns": []
+}
