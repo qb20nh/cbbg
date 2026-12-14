@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tomllib
 from types import SimpleNamespace
 
 import native_window_smoke
@@ -23,9 +24,15 @@ EVIDENCE = ('client.log', 'smoke.json', *READBACKS)
 
 
 def supports_modern_forge(target, backends):
-    if target['loader'] != 'forge' or target['buildProfile'] != 'forge-modern':
+    loader = target['loader']
+    if loader == 'neoforge':
+        if target['id'] not in native_window_smoke.TARGETS or target['renderer'] == 'renderpearl':
+            return False
+    elif loader != 'forge':
         return False
-    if target['id'] in ('1.21.1-forge', '1.21.11-forge'):
+    if target['buildProfile'] != loader + '-modern':
+        return False
+    if target['id'] in ('1.21.1-' + loader, '1.21.11-' + loader):
         return target['java'] == 21 and backends == ['opengl']
     return (target['java'] == 25 and bool(backends) and len(backends) == len(set(backends))
             and set(backends) <= BACKENDS.keys())
@@ -45,11 +52,13 @@ def candidate_inputs(path, target_id):
     dependencies = read_json(checked_file(base, tests['dependency_lock']))
     runtime = read_json(checked_file(base, tests['runtime_lock']))
     backends = target['backends']
-    profile = f"{target['minecraft']}-forge-{target['dependencies']['forge']}"
+    loader = target['loader']
+    profile = ('neoforge-' + target['dependencies']['loader'] if loader == 'neoforge'
+               else f"{target['minecraft']}-forge-{target['dependencies']['forge']}")
     if (not supports_modern_forge(target, backends)
             or not matches_smoke_contract(contract, target_id, backends)
             or dependencies != {'schemaVersion': 1, 'target': target_id, 'dependencies': {}}
-            or runtime['scope'] != 'forge-installed-libraries' or runtime['profile'] != profile):
+            or runtime['scope'] != loader + '-installed-libraries' or runtime['profile'] != profile):
         raise ValueError('Candidate does not contain the modern Forge smoke contract')
     packages = {'cbbg.jar': record['artifact'], 'parity-driver.jar': tests['drivers']['ordinary']}
     return SimpleNamespace(
@@ -70,14 +79,26 @@ def window_driver(inputs):
     return inputs.identity['target'] in native_window_smoke.TARGETS
 
 
-def evidence_files(inputs):
+def disable_early_window(inputs, backend):
+    return inputs.identity['target'] == '26.2-neoforge' and backend == 'vulkan'
+
+
+def evidence_files(inputs, backend):
+    if disable_early_window(inputs, backend):
+        return ('client.log', 'config/fml.toml')
     return ('client.log',) if window_driver(inputs) else EVIDENCE
 
 
 def observe(game, backend, inputs):
     if window_driver(inputs):
         log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
-        return native_window_smoke.observe(log, backend)
+        observations = native_window_smoke.observe(log, backend)
+        if disable_early_window(inputs, backend):
+            config = (game / 'config/fml.toml').read_text(encoding='utf-8')
+            if tomllib.loads(config).get('earlyWindowControl') is not False:
+                raise ValueError('Missing NeoForge Vulkan early window setting')
+            observations['early_window_disabled'] = True
+        return observations
     smoke = read_json(game / 'smoke.json')
     if (smoke['passed'] is not True or smoke['worldReadback'] is not True
             or smoke['backend'].lower() != backend or type(smoke['presentations']) is not int
@@ -98,7 +119,7 @@ def verify_case(inputs, results, backend):
     receipt = read_json(game / 'result.json')
     if (receipt['identity'] != dict(inputs.identity, backend=backend, profile='none', mods=inputs.mods)
             or type(receipt['exit_code']) is not int or receipt['exit_code'] != 0
-            or receipt['files'].keys() != set(evidence_files(inputs))):
+            or receipt['files'].keys() != set(evidence_files(inputs, backend))):
         raise ValueError('Modern Forge receipt differs from the candidate inputs')
     if {p.name for p in (game / 'mods').iterdir()} != inputs.mods.keys():
         raise ValueError('Modern Forge installed mod set differs')
@@ -157,6 +178,8 @@ def run_case(args, inputs):
     if window_driver(inputs):
         (game / 'config').mkdir()
         (game / 'config/cbbg.json').write_text(json.dumps(native_window_smoke.CONFIG) + '\n', encoding='utf-8')
+        if disable_early_window(inputs, args.backend):
+            (game / 'config/fml.toml').write_text('earlyWindowControl = false\n', encoding='utf-8')
     (game / 'options.txt').write_text(native_window_smoke.OPTIONS, encoding='utf-8')
     env = native_window_smoke.launch_environment(args)
     with (game / 'client.log').open('x', encoding='utf-8') as stream:
@@ -166,7 +189,7 @@ def run_case(args, inputs):
         raise ValueError(f'Forge client exited {result.returncode}. See {game / "client.log"}')
     observe(game, args.backend, inputs)
     receipt = {'identity': dict(inputs.identity, backend=args.backend, profile='none', mods=inputs.mods),
-               'exit_code': result.returncode, 'files': {name: digest(game / name) for name in evidence_files(inputs)}}
+               'exit_code': result.returncode, 'files': {name: digest(game / name) for name in evidence_files(inputs, args.backend)}}
     with (game / 'result.json').open('x', encoding='utf-8') as stream:
         json.dump(receipt, stream, indent=2)
         stream.write('\n')

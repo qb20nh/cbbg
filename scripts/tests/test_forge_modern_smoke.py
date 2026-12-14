@@ -4,7 +4,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from forge_modern_smoke import EVIDENCE, READBACKS, supports_modern_forge, verify_case
+from forge_modern_smoke import EVIDENCE, READBACKS, evidence_files, supports_modern_forge, verify_case
 from parity_evidence import digest
 
 
@@ -19,6 +19,14 @@ class ModernForgeSmokeTests(unittest.TestCase):
         self.assertFalse(supports_modern_forge(target, ['opengl']))
         target['java'] = 25
         self.assertTrue(supports_modern_forge(target, ['opengl']))
+
+    def test_neoforge_window_contract_cannot_replace_renderpearl(self):
+        target = {'loader': 'neoforge', 'buildProfile': 'neoforge-modern', 'java': 25,
+                  'id': '26.2-neoforge', 'renderer': 'blaze-gpu-format'}
+        self.assertTrue(supports_modern_forge(target, ['opengl', 'vulkan']))
+        target['id'] = '26.3-neoforge'
+        target['renderer'] = 'renderpearl'
+        self.assertFalse(supports_modern_forge(target, ['opengl', 'vulkan']))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -58,6 +66,13 @@ class ModernForgeSmokeTests(unittest.TestCase):
         self.write_receipt()
         with self.assertRaisesRegex(ValueError, 'receipt differs'):
             self.verify()
+
+    def test_only_26_2_neoforge_vulkan_requires_early_window_evidence(self):
+        self.inputs.identity['target'] = '26.2-neoforge'
+        self.assertEqual(evidence_files(self.inputs, 'vulkan'), ('client.log', 'config/fml.toml'))
+        self.assertEqual(evidence_files(self.inputs, 'opengl'), ('client.log',))
+        self.inputs.identity['target'] = '26.2-forge'
+        self.assertEqual(evidence_files(self.inputs, 'vulkan'), ('client.log',))
 
     def test_native_window_replays_only_complete_toggle_sequence(self):
         self.inputs.identity['target'] = '26.2-forge'
