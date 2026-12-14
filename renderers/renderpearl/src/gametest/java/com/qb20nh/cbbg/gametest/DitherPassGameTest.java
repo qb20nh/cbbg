@@ -32,12 +32,12 @@ public final class DitherPassGameTest implements FabricClientGameTest {
               var device = RenderSystem.getDevice();
               var source =
                   new TextureTarget(
-                      "CBBG dither fixture", WIDTH, HEIGHT, GpuFormat.RGBA32_FLOAT, null);
+                      "CBBG dither fixture", WIDTH, HEIGHT, GpuFormat.RGBA16_FLOAT, null);
               device
                   .createCommandEncoder()
                   .clearColorTexture(
                       Objects.requireNonNull(source.getColorTexture()),
-                      new Vector4f(127.25f / 255, 127.25f / 255, 127.25f / 255, 0.375f));
+                      new Vector4f(511f / 1024, 511f / 1024, 511f / 1024, 0.375f));
               var noise =
                   device.createTexture("CBBG test noise", 5, GpuFormat.RGBA8_UNORM, 2, 2, 1, 1);
               try (NativeImage pixels = new NativeImage(2, 2, false)) {
@@ -88,7 +88,7 @@ public final class DitherPassGameTest implements FabricClientGameTest {
                         false)
                     .getColorTexture();
             var small =
-                new TextureTarget("CBBG resize fixture", 3, 2, GpuFormat.RGBA32_FLOAT, null);
+                new TextureTarget("CBBG resize fixture", 3, 2, GpuFormat.RGBA16_FLOAT, null);
             try {
               var resized =
                   fixture.pass.render(
@@ -165,8 +165,7 @@ public final class DitherPassGameTest implements FabricClientGameTest {
                 int noiseX = DitherReference.noiseCoordinate(x, scaleX, 2);
                 int noiseY = DitherReference.noiseCoordinate(gpuY, scaleY, 2);
                 int noise = ((noiseX + noiseY) & 1) == 0 ? 0 : 255;
-                int channel =
-                    DitherReference.channel(127.25 / 255, noise, strength, x, WIDTH, demo);
+                int channel = DitherReference.channel(511f / 1024, noise, strength, x, WIDTH, demo);
                 int expected = 0xff000000 | channel * 0x010101;
                 if (image.getPixel(x, y) != expected) {
                   throw new AssertionError(

@@ -38,45 +38,42 @@ public final class ReleaseFramebufferGameTest implements FabricClientGameTest {
               });
       try {
         for (String mode : new String[] {"enabled", "disabled"}) {
-          for (String precision : new String[] {"rgba32f", "rgba16f"}) {
-            var previous = context.computeOnClient(client -> live.getColorTexture());
-            ReleaseClient.command(context, "mode set " + mode);
-            ReleaseClient.command(context, "format set " + precision);
-            GpuFormat expected =
-                mode.equals("disabled")
-                    ? GpuFormat.RGBA8_UNORM
-                    : precision.equals("rgba32f") ? GpuFormat.RGBA32_FLOAT : GpuFormat.RGBA16_FLOAT;
-            context.waitFor(
-                client -> Objects.requireNonNull(live.getColorTexture()).getFormat() == expected,
-                600);
-            context.waitTicks(3);
-            context.runOnClient(
-                client -> {
-                  if (!Objects.requireNonNull(previous).isClosed()
-                      || live.width != 16
-                      || live.height != 8) {
-                    throw new AssertionError(
-                        "Secondary main target retained its old attachment or changed size");
-                  }
-                  if (closed.getColorTexture() != null) {
-                    throw new AssertionError("Precision change recreated a destroyed target");
-                  }
-                  if (custom.getColorTexture() != customColor
-                      || custom.getDepthTexture() != customDepth
-                      || Objects.requireNonNull(customColor).getFormat() != GpuFormat.RGBA8_UNORM) {
-                    throw new AssertionError("Precision change modified a mod-owned framebuffer");
-                  }
-                  var main = client.gameRenderer.mainRenderTarget();
-                  var old = main.getColorTexture();
-                  main.resize(main.width, main.height);
-                  if (!Objects.requireNonNull(old).isClosed()
-                      || main.getDepthTexture() == null
-                      || Objects.requireNonNull(main.getColorTexture()).getFormat() != expected) {
-                    throw new AssertionError(
-                        "Main target resize failed to retain the selected format");
-                  }
-                });
-          }
+
+          var previous = context.computeOnClient(client -> live.getColorTexture());
+          ReleaseClient.command(context, "mode set " + mode);
+          ReleaseClient.command(context, "format set rgba16f");
+          GpuFormat expected =
+              mode.equals("disabled") ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA16_FLOAT;
+          context.waitFor(
+              client -> Objects.requireNonNull(live.getColorTexture()).getFormat() == expected,
+              600);
+          context.waitTicks(3);
+          context.runOnClient(
+              client -> {
+                if (!Objects.requireNonNull(previous).isClosed()
+                    || live.width != 16
+                    || live.height != 8) {
+                  throw new AssertionError(
+                      "Secondary main target retained its old attachment or changed size");
+                }
+                if (closed.getColorTexture() != null) {
+                  throw new AssertionError("Precision change recreated a destroyed target");
+                }
+                if (custom.getColorTexture() != customColor
+                    || custom.getDepthTexture() != customDepth
+                    || Objects.requireNonNull(customColor).getFormat() != GpuFormat.RGBA8_UNORM) {
+                  throw new AssertionError("Precision change modified a mod-owned framebuffer");
+                }
+                var main = client.gameRenderer.mainRenderTarget();
+                var old = main.getColorTexture();
+                main.resize(main.width, main.height);
+                if (!Objects.requireNonNull(old).isClosed()
+                    || main.getDepthTexture() == null
+                    || Objects.requireNonNull(main.getColorTexture()).getFormat() != expected) {
+                  throw new AssertionError(
+                      "Main target resize failed to retain the selected format");
+                }
+              });
         }
         context.runOnClient(
             client -> {

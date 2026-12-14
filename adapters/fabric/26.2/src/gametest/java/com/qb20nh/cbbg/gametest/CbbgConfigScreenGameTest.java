@@ -73,13 +73,13 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
             MouseButtonInfo click = new MouseButtonInfo(GLFW.GLFW_MOUSE_BUTTON_LEFT, 0);
 
             assertEquals(
-                CbbgConfig.PixelFormat.RGBA32F,
+                CbbgConfig.PixelFormat.RGBA16F,
                 CbbgConfig.get().pixelFormat(),
                 "opening settings preserves the existing pixel format");
             assertEquals(
-                CbbgConfig.PixelFormat.RGBA32F, w.format.getValue(), "existing format label");
+                CbbgConfig.PixelFormat.RGBA16F, w.format.getValue(), "existing format label");
             assertTrue(w.format.active, "Existing pixel format must remain editable");
-            // The legacy value is displayed, but cannot be selected again after changing it.
+            // Cycling the selector must stay on the only supported format.
             for (int clickIndex = 0; clickIndex < 2; clickIndex++) {
               w.format.onClick(
                   new MouseButtonEvent(centerX(w.format), centerY(w.format), click), false);
@@ -147,7 +147,7 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
 
   private static void setKnownBaselineConfig() {
     CbbgConfig.setMode(CbbgConfig.Mode.ENABLED);
-    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F);
+    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
     CbbgConfig.setStrength(1.0f);
     CbbgConfig.setStbnSize(128);
     CbbgConfig.setStbnDepth(64);

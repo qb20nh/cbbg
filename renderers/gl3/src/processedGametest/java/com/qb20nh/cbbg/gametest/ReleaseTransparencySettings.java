@@ -61,7 +61,7 @@ final class ReleaseTransparencySettings {
       if (!targets.containsKey("translucent") || !targets.containsKey("final")) {
         throw new AssertionError("Fabulous transparency targets changed");
       }
-      String expected = floating ? "rgba32f" : "rgba8";
+      String expected = floating ? "rgba16f" : "rgba8";
       targets.forEach(
           (name, target) -> {
             String format = ReleaseWorldCapture.format(target);

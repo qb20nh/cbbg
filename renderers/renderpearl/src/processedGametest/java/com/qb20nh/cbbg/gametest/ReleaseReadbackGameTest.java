@@ -21,13 +21,11 @@ import org.jspecify.annotations.NullMarked;
 public final class ReleaseReadbackGameTest implements FabricClientGameTest {
   @Override
   public void runTest(ClientGameTestContext context) {
-    for (GpuFormat format : new GpuFormat[] {GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA32_FLOAT}) {
-      checkReadback(context, format, 1);
-      checkReadback(context, format, 2);
-    }
+
+    checkReadback(context, GpuFormat.RGBA16_FLOAT, 1);
+    checkReadback(context, GpuFormat.RGBA16_FLOAT, 2);
     checkShaderReload(context);
     checkReadback(context, GpuFormat.RGBA16_FLOAT, 1);
-    checkReadback(context, GpuFormat.RGBA32_FLOAT, 1);
   }
 
   // Pipeline identity verifies cached reuse and replacement after shader reload.

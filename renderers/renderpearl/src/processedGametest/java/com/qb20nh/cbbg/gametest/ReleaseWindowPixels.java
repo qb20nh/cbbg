@@ -74,7 +74,7 @@ public final class ReleaseWindowPixels implements FabricClientGameTest {
     int width = Minecraft.getInstance().getWindow().getWidth();
     int height = Minecraft.getInstance().getWindow().getHeight();
     TextureTarget source =
-        new TextureTarget("CBBG window pixels", width, height, GpuFormat.RGBA32_FLOAT, null);
+        new TextureTarget("CBBG window pixels", width, height, GpuFormat.RGBA16_FLOAT, null);
     try {
       RenderSystem.getDevice()
           .createCommandEncoder()
