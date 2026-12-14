@@ -1,5 +1,6 @@
 package com.qb20nh.cbbg.render;
 
+import com.mojang.blaze3d.GpuFormat;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,6 +28,17 @@ class GlFormatOverrideTest {
 
     GlFormatOverride.popMainTargetColor();
     Assertions.assertFalse(GlFormatOverride.isMainTargetColor());
+  }
+
+  @Test
+  void explicitFormatOverridesEvenNonMainAndNonRgba8Textures() {
+    GlFormatOverride.pushFormat(123);
+    try {
+      Assertions.assertEquals(123, GlFormatOverride.internalFormat(GpuFormat.RGBA16_FLOAT));
+      Assertions.assertEquals(123, GlFormatOverride.internalFormat(GpuFormat.RGBA8_UNORM));
+    } finally {
+      GlFormatOverride.popFormat();
+    }
   }
 
   @Test
