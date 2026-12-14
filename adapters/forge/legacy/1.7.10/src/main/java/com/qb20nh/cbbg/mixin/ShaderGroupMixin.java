@@ -13,6 +13,7 @@ public abstract class ShaderGroupMixin {
   @WrapOperation(
       method = "addFramebuffer",
       at = @At(value = "NEW", target = "(IIZ)Lnet/minecraft/client/shader/Framebuffer;"))
+  // skipcq: JAVA-W0324
   private Framebuffer cbbg$target(
       int width, int height, boolean depth, Operation<Framebuffer> original) {
     return ForgeFramebuffers.track(original.call(width, height, depth));

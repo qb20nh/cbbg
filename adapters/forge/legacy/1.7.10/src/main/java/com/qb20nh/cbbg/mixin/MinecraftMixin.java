@@ -17,6 +17,7 @@ public abstract class MinecraftMixin {
   @WrapOperation(
       method = "startGame",
       at = @At(value = "NEW", target = "(IIZ)Lnet/minecraft/client/shader/Framebuffer;"))
+  // skipcq: JAVA-W0324
   private Framebuffer cbbg$main(
       int width, int height, boolean depth, Operation<Framebuffer> original) {
     return ForgeFramebuffers.track(original.call(width, height, depth));
@@ -47,6 +48,7 @@ public abstract class MinecraftMixin {
           @At(
               value = "INVOKE",
               target = "Lnet/minecraft/client/shader/Framebuffer;framebufferRender(II)V"))
+  // skipcq: JAVA-W0324
   private void cbbg$present(Framebuffer target, int width, int height, Operation<Void> original) {
     // A pipeline can also change during rendering. Never erase already-rendered storage here.
     ForgeDither.renderer().setSuppressed(AngelicaCompat.isShaderPackActive());

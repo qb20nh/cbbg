@@ -18,6 +18,7 @@ public abstract class FramebufferMixin {
               value = "INVOKE",
               target =
                   "Lnet/minecraft/client/renderer/GlStateManager;glTexImage2D(IIIIIIIILjava/nio/IntBuffer;)V"))
+  // skipcq: JAVA-W0324
   private void cbbg$color(
       int target,
       int level,

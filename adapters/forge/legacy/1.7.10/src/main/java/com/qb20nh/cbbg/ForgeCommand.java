@@ -35,10 +35,12 @@ public final class ForgeCommand extends CommandBase {
         "/cbbg " + String.join(" ", args),
         false,
         new LegacyCommandGrammar.Feedback() {
+          @Override
           public Object translate(String key) {
             return new ChatComponentTranslation(key);
           }
 
+          @Override
           public void send(boolean error, String key, Object... values) {
             ChatComponentTranslation text = new ChatComponentTranslation(key, values);
             if (error) text.getChatStyle().setColor(EnumChatFormatting.RED);

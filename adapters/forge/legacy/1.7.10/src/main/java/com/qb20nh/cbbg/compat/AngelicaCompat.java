@@ -20,6 +20,8 @@ public final class AngelicaCompat {
   public static boolean isShaderPackActive() {
     if (!loaded) return false;
     try {
+      // Only the client render loop resolves and calls these methods.
+      // skipcq: JAVA-E1053
       if (instance == null) {
         Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
         Method getInstance = api.getMethod("getInstance");
@@ -31,6 +33,8 @@ public final class AngelicaCompat {
       if (result instanceof Boolean) return (Boolean) result;
       throw new IllegalStateException("Angelica returned an unknown shader state");
     } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+      // Java initializes this render-thread flag to false.
+      // skipcq: JAVA-W1060
       if (!warned) {
         warned = true;
         Logger.getLogger("cbbg")
