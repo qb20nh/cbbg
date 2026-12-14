@@ -69,21 +69,53 @@ class ModernForgeSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'receipt differs'):
             self.verify()
 
-    def test_only_26_2_neoforge_vulkan_requires_early_window_evidence(self):
+    def test_early_window_evidence_is_scoped_to_affected_launches(self):
+        self.inputs.identity['target'] = '1.21.11-neoforge'
+        self.assertEqual(evidence_files(self.inputs, 'opengl', wayland=True), ('client.log', 'config/fml.toml'))
+        self.assertEqual(evidence_files(self.inputs, 'opengl', wayland=False), ('client.log',))
+        self.inputs.identity['target'] = '1.21.11-forge'
+        self.assertEqual(evidence_files(self.inputs, 'opengl', wayland=True), ('client.log',))
         self.inputs.identity['target'] = '26.2-neoforge'
         self.assertEqual(evidence_files(self.inputs, 'vulkan'), ('client.log', 'config/fml.toml'))
         self.assertEqual(evidence_files(self.inputs, 'opengl'), ('client.log',))
         self.inputs.identity['target'] = '26.2-forge'
         self.assertEqual(evidence_files(self.inputs, 'vulkan'), ('client.log',))
 
+    @staticmethod
+    def window_stages():
+        return ('SETTINGS_OK', 'BACKEND OpenGL (NVIDIA)',
+                'WORLD_OK format=RGBA16_FLOAT ditherAdvances=25',
+                'DISABLED_OK format=RGBA8_UNORM ditherAdvances=0',
+                'REENABLED_OK format=RGBA16_FLOAT ditherAdvances=24')
+
+    def test_wayland_replay_requires_disabled_early_window(self):
+        self.inputs.identity['target'] = '1.21.11-neoforge'
+        self.receipt['identity']['target'] = '1.21.11-neoforge'
+        self.receipt['wayland'] = True
+        log = self.game / 'client.log'
+        stages = self.window_stages()
+        log.write_text(''.join('CBBG_SMOKE_' + marker + '\n' for marker in stages))
+        self.receipt['files'] = {'client.log': digest(log)}
+        self.write_receipt()
+        with self.assertRaisesRegex(ValueError, 'receipt differs'):
+            self.verify()
+        config = self.game / 'config/fml.toml'
+        config.parent.mkdir()
+        for value in ('true', 'false'):
+            config.write_text('earlyWindowControl = ' + value)
+            self.receipt['files']['config/fml.toml'] = digest(config)
+            self.write_receipt()
+            if value == 'true':
+                with self.assertRaisesRegex(ValueError, 'early window'):
+                    self.verify()
+            else:
+                self.assertTrue(self.verify()['observations']['early_window_disabled'])
+
     def test_native_window_replays_only_complete_toggle_sequence(self):
         self.inputs.identity['target'] = '26.2-forge'
         self.receipt['identity']['target'] = '26.2-forge'
         log = self.game / 'client.log'
-        stages = ('SETTINGS_OK', 'BACKEND OpenGL (NVIDIA)',
-                  'WORLD_OK format=RGBA16_FLOAT ditherAdvances=25',
-                  'DISABLED_OK format=RGBA8_UNORM ditherAdvances=0',
-                  'REENABLED_OK format=RGBA16_FLOAT ditherAdvances=24')
+        stages = self.window_stages()
         for count in (5, 4):
             log.write_text(''.join('CBBG_SMOKE_' + marker + '\n' for marker in stages[:count]))
             self.receipt['files'] = {'client.log': digest(log)}
