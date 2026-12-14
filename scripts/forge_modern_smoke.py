@@ -1,4 +1,4 @@
-"""Run or verify installed RenderPearl Forge candidate smoke tests."""
+"""Run or verify installed modern Forge candidate smoke tests."""
 
 import argparse
 from importlib.metadata import version
@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from types import SimpleNamespace
 
+import native_window_smoke
 from candidate_manifest import client_candidate
 from fabric_parity_runtime import java_identity, source_dirty
 from forge_parity_runtime import launch_capacity, source_head, verify_capture_dimensions
@@ -50,7 +51,7 @@ def candidate_inputs(path, target_id):
         raise ValueError('Candidate does not contain the modern Forge smoke contract')
     packages = {'cbbg.jar': record['artifact'], 'parity-driver.jar': tests['drivers']['ordinary']}
     return SimpleNamespace(
-        backends=backends, runtime=runtime,
+        backends=backends, runtime=runtime, target=target,
         packages={name: checked_file(base, ref) for name, ref in packages.items()},
         mods={name: ref['sha256'] for name, ref in packages.items()},
         identity={'target': target_id, 'release': manifest['release'], 'source_commit': manifest['commit'],
@@ -63,7 +64,18 @@ def candidate_inputs(path, target_id):
     )
 
 
-def observe(game, backend):
+def window_driver(inputs):
+    return inputs.identity['target'] in native_window_smoke.TARGETS
+
+
+def evidence_files(inputs):
+    return ('client.log',) if window_driver(inputs) else EVIDENCE
+
+
+def observe(game, backend, inputs):
+    if window_driver(inputs):
+        log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
+        return native_window_smoke.observe(log, backend)
     smoke = read_json(game / 'smoke.json')
     if (smoke['passed'] is not True or smoke['worldReadback'] is not True
             or smoke['backend'].lower() != backend or type(smoke['presentations']) is not int
@@ -84,7 +96,7 @@ def verify_case(inputs, results, backend):
     receipt = read_json(game / 'result.json')
     if (receipt['identity'] != dict(inputs.identity, backend=backend, profile='none', mods=inputs.mods)
             or type(receipt['exit_code']) is not int or receipt['exit_code'] != 0
-            or receipt['files'].keys() != set(EVIDENCE)):
+            or receipt['files'].keys() != set(evidence_files(inputs))):
         raise ValueError('Modern Forge receipt differs from the candidate inputs')
     if {p.name for p in (game / 'mods').iterdir()} != inputs.mods.keys():
         raise ValueError('Modern Forge installed mod set differs')
@@ -93,10 +105,15 @@ def verify_case(inputs, results, backend):
     for name, checksum in receipt['files'].items():
         checked_file(game, {'path': name, 'sha256': checksum})
     return {'backend': backend, 'profile': 'none', 'receipt_sha256': digest(game / 'result.json'),
-            'observations': observe(game, backend)}
+            'observations': observe(game, backend, inputs)}
 
 
 def launch_command(args, inputs, game):
+    if window_driver(inputs):
+        if args.assets is None:
+            raise ValueError('Native window smoke requires --assets')
+        command, _ = native_window_smoke.command_for(args, inputs.target, inputs.runtime, game)
+        return command
     if version('minecraft-launcher-lib') != '8.0':
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
@@ -135,9 +152,10 @@ def run_case(args, inputs):
     for name, package in inputs.packages.items():
         shutil.copyfile(package, mods / name)
     shutil.copytree(args.world, game / 'saves/CbbgSmoke', ignore=shutil.ignore_patterns('session.lock'))
-    (game / 'options.txt').write_text(
-        'renderDistance:6\nsimulationDistance:5\nenableVsync:false\nmaxFps:90\nfullscreen:false\nlang:en_us\n',
-        encoding='utf-8')
+    if window_driver(inputs):
+        (game / 'config').mkdir()
+        (game / 'config/cbbg.json').write_text(json.dumps(native_window_smoke.CONFIG) + '\n', encoding='utf-8')
+    (game / 'options.txt').write_text(native_window_smoke.OPTIONS, encoding='utf-8')
     env = {k: v for k, v in os.environ.items()
            if k not in ('DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'LD_PRELOAD')}
     env.update(XDG_RUNTIME_DIR=str(args.xdg_runtime_dir), WAYLAND_DISPLAY=args.wayland_display,
@@ -148,9 +166,9 @@ def run_case(args, inputs):
                                 timeout=150, check=False)
     if result.returncode != 0:
         raise ValueError(f'Forge client exited {result.returncode}. See {game / "client.log"}')
-    observe(game, args.backend)
+    observe(game, args.backend, inputs)
     receipt = {'identity': dict(inputs.identity, backend=args.backend, profile='none', mods=inputs.mods),
-               'exit_code': result.returncode, 'files': {name: digest(game / name) for name in EVIDENCE}}
+               'exit_code': result.returncode, 'files': {name: digest(game / name) for name in evidence_files(inputs)}}
     with (game / 'result.json').open('x', encoding='utf-8') as stream:
         json.dump(receipt, stream, indent=2)
         stream.write('\n')
@@ -168,6 +186,7 @@ def main():
     run.add_argument('--backend', choices=BACKENDS, required=True)
     for value in ('java', 'runtime', 'installer', 'world', 'xdg-runtime-dir'):
         run.add_argument('--' + value, type=Path, required=True)
+    run.add_argument('--assets', type=Path, help='Minecraft asset directory for native window drivers')
     run.add_argument('--wayland-display', required=True)
     args = parser.parse_args()
     args.results = args.results.absolute()

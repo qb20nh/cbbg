@@ -295,7 +295,9 @@ if (renderPearl) {
         manifest.attributes('MixinConfigs': 'cbbg.forge.smoke.mixins.json')
     }
     tasks.named('ciCheck') { dependsOn smokeDriver }
+}
 
+if (renderPearl || target.minecraft == '26.2') {
     ext.candidateTargetId = target.id
     ext.singleCandidateDriver = processedSmokeDriver
     apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
