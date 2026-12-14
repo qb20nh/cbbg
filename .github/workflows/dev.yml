@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: Comma-separated target IDs; empty uses the catalog CI selection
+        description: Comma-separated target IDs; empty builds supported Dev JAR targets
         required: false
         type: string
 
@@ -32,7 +32,20 @@ jobs:
           args=()
           if [[ -n "$TARGETS" ]]; then args+=("-Ptargets=$TARGETS"); fi
           ./gradlew --no-daemon "${args[@]}" -Poutput=build/dev-matrix.json targetMatrix
-          printf 'matrix=%s\n' "$(cat build/dev-matrix.json)" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -c '
+            def supports_dev:
+              .buildProfile == "fabric-modern" or .buildProfile == "fabric-upstream" or .buildProfile == "forge-modern";
+            .include |= map(select(supports_dev))
+          ' build/dev-matrix.json)
+          if [[ -n "$TARGETS" ]] && ! jq -e --argjson selected "$matrix" '.include == $selected.include' build/dev-matrix.json >/dev/null; then
+            echo "::error::The requested targets include a build profile that does not produce Dev JARs."
+            exit 1
+          fi
+          if ! jq -e '.include | length > 0' <<< "$matrix" >/dev/null; then
+            echo "::error::No Dev JAR targets were selected."
+            exit 1
+          fi
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
   dev:
     needs: plan
@@ -42,6 +55,16 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
+      - name: Set up Java 8 for utilities packaging
+        uses: actions/setup-java@v6.3.0
+        with:
+          # The newer 8u514 download failed checksum verification.
+          java-version: '8.0.512+9'
+          distribution: temurin
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME" "$HOME/.jdks/cbbg-java-8"
       - name: Set up target Java ${{ matrix.java }}
         uses: actions/setup-java@v6.3.0
         with:
