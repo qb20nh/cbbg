@@ -35,8 +35,11 @@ class FabricAcceptanceTests(unittest.TestCase):
         self.assertEqual({run['backend'] for run in runs if run.get('externalLibrary')},
                          {'opengl', 'vulkan'})
 
-    def test_classic_backport_locks_use_downloadable_version_sources(self):
-        for target in ('1.16.5-fabric', '1.18.2-fabric', '1.19.2-fabric'):
+    def test_fabric_locks_use_downloadable_version_sources(self):
+        for spec in select_targets(load_catalog()):
+            if spec['loader'] not in ('fabric', 'legacy-fabric') or not spec['implemented']:
+                continue
+            target = spec['id']
             lock = read_json(ROOT / 'runtime-locks' / (target + '-mods.json'))
             for name, entry in lock['dependencies'].items():
                 with self.subTest(target=target, dependency=name):
