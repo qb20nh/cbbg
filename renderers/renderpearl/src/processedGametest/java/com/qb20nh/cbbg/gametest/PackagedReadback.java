@@ -10,10 +10,8 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.renderer.RenderPipelines;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -45,14 +43,8 @@ public final class PackagedReadback {
           .createCommandEncoder()
           .writeToTexture(
               Objects.requireNonNull(source.getColorTexture()), pixels, 0, 0, 0, 0, 2, 2);
-      try (RenderPass pass =
-          RenderSystem.getDevice()
-              .createCommandEncoder()
-              .createRenderPass(
-                  () -> "CBBG float pipeline fixture",
-                  Objects.requireNonNull(rendered.getColorTextureView()),
-                  Optional.empty())) {
-        pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
+      try (RenderPass pass = ReadbackPass.open(rendered)) {
+        ReadbackPass.bind(pass);
         RenderSystem.bindDefaultUniforms(pass);
         pass.setUniform(
             "InSampler",
