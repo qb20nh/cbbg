@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.MainMenuScreen;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.renderer.texture.NativeImage;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.util.ScreenShotHelper;
@@ -11,6 +12,8 @@ import net.minecraftforge.client.event.ClientChatEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ExtensionPoint;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import org.jspecify.annotations.NullMarked;
 import org.lwjgl.opengl.GL11;
@@ -32,7 +35,8 @@ public final class ForgeGl2Smoke {
   public void tick(TickEvent.RenderTickEvent event) throws IOException {
     if (event.phase != TickEvent.Phase.END || step == MODES.length) return;
     Minecraft client = Minecraft.getInstance();
-    if (!(client.screen instanceof MainMenuScreen)
+    Screen parent = client.screen;
+    if (!(parent instanceof MainMenuScreen)
         || client.getOverlay() != null
         || ++frames % 30 != 0) return;
     Framebuffer target = client.getMainRenderTarget();
@@ -53,12 +57,29 @@ public final class ForgeGl2Smoke {
             + GL11.glGetString(GL11.GL_RENDERER));
     frames = 0;
     if (++step == MODES.length) {
+      checkSettings(client, parent);
       System.out.println("CBBG GL2 PASS");
       client.stop();
     } else if (!MinecraftForge.EVENT_BUS.post(
         new ClientChatEvent("/cbbg mode set " + MODES[step]))) {
       throw new IllegalStateException("CBBG did not handle the mode command");
     }
+  }
+
+  private static void checkSettings(Minecraft client, Screen parent) {
+    Screen settings =
+        ModList.get()
+            .getModContainerById("cbbg")
+            .flatMap(mod -> mod.getCustomExtension(ExtensionPoint.CONFIGGUIFACTORY))
+            .orElseThrow(() -> new IllegalStateException("Missing CBBG config factory"))
+            .apply(client, parent);
+    client.setScreen(settings);
+    if (settings == null || !settings.equals(client.screen) || settings.children().size() != 9)
+      throw new IllegalStateException("Unexpected CBBG settings controls");
+    int doneY = (settings.height - 220) / 2 + 19 + 164 + 10;
+    if (!settings.mouseClicked(settings.width / 2.0, doneY, 0) || !parent.equals(client.screen))
+      throw new IllegalStateException("Done did not restore the parent screen");
+    System.out.println("CBBG GL2 settings returned");
   }
 
   private static int textureFormat(Framebuffer target) {

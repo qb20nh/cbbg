@@ -219,10 +219,14 @@ def initial_config(pixels, cache=None, allocation=False, notifications=False, *,
     return dict(CONFIG, stbnSize=16, stbnSeed=0) if cache else CONFIG
 
 
-def observe_gl2(game, log):
+def observe_gl2(game, log, *, settings=False):
     # Forge 36 wraps stdout with the source class, method and line number.
     rows = re.findall(r'\[com\.qb20nh\.cbbg\.parity\.ForgeGl2Smoke:\w+:\d+\]: (CBBG .+|CBBG_FORGE_.+)$',
                       log, re.M)
+    if settings:
+        if rows[-2:-1] != ['CBBG GL2 settings returned']:
+            raise ValueError('Missing Forge GL2 settings check')
+        rows.pop(-2)
     if len(rows) != 6 or rows[-1] != 'CBBG GL2 PASS':
         raise ValueError('Incomplete Forge GL2 smoke sequence')
     demo = re.fullmatch(r'CBBG GL2 demo divider=(189|19[0-3]) varied=true', rows[1])
@@ -255,7 +259,7 @@ def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pix
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
     if target_id in GL2_TARGETS:
         verify_gl2_profile(log, profile)
-        return observe_gl2(game, log)
+        return observe_gl2(game, log, settings=target_id == GL2_TARGET)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
