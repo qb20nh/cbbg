@@ -297,11 +297,9 @@ if (renderPearl) {
     tasks.named('ciCheck') { dependsOn smokeDriver }
 }
 
-if (renderPearl || target.minecraft == '26.2') {
-    ext.candidateTargetId = target.id
-    ext.singleCandidateDriver = processedSmokeDriver
-    apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
-}
+ext.candidateTargetId = target.id
+ext.singleCandidateDriver = processedSmokeDriver
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
 
 // Export the checked package and its matching driver for installed validation.
 if (!renderPearl) {
