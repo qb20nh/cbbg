@@ -11,7 +11,31 @@ import net.minecraft.client.resources.I18n;
 final class LegacyControls {
   private LegacyControls() {}
 
-  static boolean canGenerate(ForgeConfigScreen screen) {
+  static void bindEntry(ForgeConfigScreen.Value<?> value) {
+    switch (value.getType()) {
+      case BOOLEAN:
+        value.setConfigEntryClass(ForgeConfigScreen.ChoiceEntry.class);
+        break;
+      case DOUBLE:
+        value.setConfigEntryClass(ForgeConfigScreen.StrengthEntry.class);
+        break;
+      default:
+        value.setConfigEntryClass(
+            value.getValidValues() == null
+                ? ForgeConfigScreen.SeedEntry.class
+                : ForgeConfigScreen.ChoiceEntry.class);
+    }
+  }
+
+  static void confirmGeneration(ForgeConfigScreen screen, boolean confirmed, int id) {
+    if (confirmed && id == 0 && canGenerate(screen)) {
+      screen.entryList.saveConfigElements();
+      ForgeDither.renderer().regenerate();
+      screen.needsRefresh = true;
+    }
+  }
+
+  private static boolean canGenerate(ForgeConfigScreen screen) {
     return editable(screen, "generate") && ((Seed) screen.entryList.listEntries.get(4)).valid();
   }
 
@@ -38,7 +62,7 @@ final class LegacyControls {
         0);
   }
 
-  abstract static class Choice extends ForgeConfigScreen.ButtonEntry {
+  abstract static class Choice extends ForgeConfigScreen.ChoiceButtonBase {
     private final Object before;
     private Object current;
 
@@ -114,7 +138,7 @@ final class LegacyControls {
     }
   }
 
-  abstract static class Generate extends ForgeConfigScreen.CategoryEntry {
+  abstract static class Generate extends ForgeConfigScreen.GenerateCategoryBase {
     Generate(EntryArgs args) {
       super(args);
     }
@@ -137,7 +161,7 @@ final class LegacyControls {
     }
   }
 
-  abstract static class Seed extends ForgeConfigScreen.StringEntry {
+  abstract static class Seed extends ForgeConfigScreen.SeedTextBase {
     Seed(EntryArgs args) {
       super(args);
     }
@@ -159,7 +183,7 @@ final class LegacyControls {
 
     @Override
     public boolean saveConfigElement() {
-      // Forge's default StringEntry resets invalid text to the default.
+      // Forge's default SeedTextBase resets invalid text to the default.
       // Keep the previous seed instead, including on signed-long overflow.
       isValidValue = valid();
       return isValidValue && super.saveConfigElement();
