@@ -98,7 +98,7 @@ class ForgeLauncherTests(unittest.TestCase):
                 launcher.angelica_libraries(self.game)
 
     @staticmethod
-    def gl2_log():
+    def gl2_log(*, settings=False):
         prefix = '[13:09:51] [Render thread/INFO] [STDOUT/]: [com.qb20nh.cbbg.parity.ForgeGl2Smoke:tick:44]: '
         return ''.join(prefix + line + '\n' for line in (
             'CBBG_FORGE_FORMAT_PASS enabled.png format=34842 renderer=Hardware GPU',
@@ -106,6 +106,7 @@ class ForgeLauncherTests(unittest.TestCase):
             'CBBG_FORGE_FORMAT_PASS demo.png format=34842 renderer=Hardware GPU',
             'CBBG_FORGE_FORMAT_PASS disabled.png format=32856 renderer=Hardware GPU',
             'CBBG_FORGE_FORMAT_PASS restored.png format=34842 renderer=Hardware GPU',
+            *(['CBBG GL2 settings returned'] if settings else []),
             'CBBG GL2 PASS'))
 
     def test_gl2_receipt_requires_ordered_hardware_captures_and_demo(self):
@@ -126,7 +127,11 @@ class ForgeLauncherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Embeddium'):
             observe(self.game, self.gl2_log(), None, args.compat, target_id=args.target)
         log = '[main/INFO] [Embeddium/]: Loaded configuration file for Embeddium: 36 options available\n'
-        result, _ = observe(self.game, log + self.gl2_log(), None, args.compat, target_id=args.target)
+        original = log + self.gl2_log()
+        with self.assertRaisesRegex(ValueError, 'settings'):
+            observe(self.game, original, None, args.compat, target_id=args.target)
+        checked = log + self.gl2_log(settings=True)
+        result, _ = observe(self.game, checked, None, args.compat, target_id=args.target)
         self.assertEqual(result['divider'], 191)
 
     def test_gl2_rejects_unimplemented_scenarios(self):
@@ -653,7 +658,7 @@ class ForgeLauncherTests(unittest.TestCase):
             self.assertEqual(command, ['java', 'test'])
             inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
             self.assertEqual(inputs['identity']['mods'][candidate.name], args.candidate_sha256)
-            stdout.write(self.gl2_log() if cwd.name == launcher.GL2_TARGET else self.log)
+            stdout.write(self.gl2_log(settings=True) if cwd.name == launcher.GL2_TARGET else self.log)
             for file in self.game.glob('*.png'):
                 (cwd / file.name).write_bytes(file.read_bytes())
             (cwd / 'smoke-pass.txt').write_text('CBBG_FORGE_SMOKE_PASS\n')
