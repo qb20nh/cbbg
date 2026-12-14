@@ -18,7 +18,6 @@ final class LegacySetting<T> {
 
   private LegacySetting(
       String name,
-      String key,
       T defaultValue,
       Supplier<T> read,
       Consumer<T> write,
@@ -26,7 +25,7 @@ final class LegacySetting<T> {
       T min,
       T max) {
     this.name = name;
-    this.key = key;
+    this.key = languageKey(name);
     this.defaultValue = defaultValue;
     this.read = read;
     this.write = write;
@@ -35,10 +34,15 @@ final class LegacySetting<T> {
     this.max = max;
   }
 
+  private static String languageKey(String name) {
+    if (name.equals("mode")) return "cbbg.config.mode";
+    if (name.startsWith("notify_")) return "cbbg.config." + name.replace('_', '.');
+    return "cbbg.config." + name + ".label";
+  }
+
   static LegacySetting<String> mode() {
     return new LegacySetting<>(
         "mode",
-        "cbbg.config.mode",
         "enabled",
         () -> CbbgConfig.get().mode().getSerializedName(),
         value -> CbbgConfig.setMode(CbbgConfig.Mode.valueOf(value.toUpperCase(Locale.ROOT))),
@@ -50,7 +54,6 @@ final class LegacySetting<T> {
   static LegacySetting<Double> strength() {
     return new LegacySetting<>(
         "strength",
-        "cbbg.config.strength.label",
         1.0,
         () -> (double) CbbgConfig.get().strength(),
         value -> CbbgConfig.setStrength(value.floatValue()),
@@ -62,7 +65,6 @@ final class LegacySetting<T> {
   static LegacySetting<String> size() {
     return new LegacySetting<>(
         "size",
-        "cbbg.config.size.label",
         "128",
         () -> Integer.toString(CbbgConfig.get().stbnSize()),
         value -> CbbgConfig.setStbnSize(Integer.parseInt(value)),
@@ -74,7 +76,6 @@ final class LegacySetting<T> {
   static LegacySetting<String> depth() {
     return new LegacySetting<>(
         "depth",
-        "cbbg.config.depth.label",
         "64",
         () -> Integer.toString(CbbgConfig.get().stbnDepth()),
         value -> CbbgConfig.setStbnDepth(Integer.parseInt(value)),
@@ -86,7 +87,6 @@ final class LegacySetting<T> {
   static LegacySetting<String> seed() {
     return new LegacySetting<>(
         "seed",
-        "cbbg.config.seed.label",
         "0",
         () -> Long.toString(CbbgConfig.get().stbnSeed()),
         value -> CbbgConfig.setStbnSeed(value.isEmpty() ? 0 : Long.parseLong(value)),
@@ -98,7 +98,6 @@ final class LegacySetting<T> {
   static LegacySetting<Boolean> notifyChat() {
     return new LegacySetting<>(
         "notify_chat",
-        "cbbg.config.notify.chat",
         true,
         () -> CbbgConfig.get().notifyChat(),
         CbbgConfig::setNotifyChat,
@@ -110,7 +109,6 @@ final class LegacySetting<T> {
   static LegacySetting<Boolean> notifyToast() {
     return new LegacySetting<>(
         "notify_toast",
-        "cbbg.config.notify.toast",
         true,
         () -> CbbgConfig.get().notifyToast(),
         CbbgConfig::setNotifyToast,
