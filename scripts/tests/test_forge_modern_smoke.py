@@ -48,6 +48,30 @@ class ModernForgeSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'receipt differs'):
             self.verify()
 
+    def test_native_window_replays_only_complete_toggle_sequence(self):
+        self.inputs.identity['target'] = '26.2-forge'
+        self.receipt['identity']['target'] = '26.2-forge'
+        log = self.game / 'client.log'
+        stages = ('SETTINGS_OK', 'BACKEND OpenGL (NVIDIA)',
+                  'WORLD_OK format=RGBA16_FLOAT ditherAdvances=25',
+                  'DISABLED_OK format=RGBA8_UNORM ditherAdvances=0',
+                  'REENABLED_OK format=RGBA16_FLOAT ditherAdvances=24')
+        for count in (5, 4):
+            log.write_text(''.join('CBBG_SMOKE_' + marker + '\n' for marker in stages[:count]))
+            self.receipt['files'] = {'client.log': digest(log)}
+            self.write_receipt()
+            if count == 5:
+                self.assertEqual(self.verify()['observations']['reenabled_advances'], 24)
+            else:
+                with self.assertRaisesRegex(ValueError, 'smoke stages'):
+                    self.verify()
+
+    def test_renderpearl_cannot_use_log_only_evidence(self):
+        self.receipt['files'] = {'client.log': digest(self.game / 'client.log')}
+        self.write_receipt()
+        with self.assertRaisesRegex(ValueError, 'receipt differs'):
+            self.verify()
+
     def test_rejects_replaced_driver(self):
         (self.game / 'mods/parity-driver.jar').write_bytes(b'replaced')
         with self.assertRaisesRegex(ValueError, 'Changed evidence file: mods/parity-driver.jar'):
