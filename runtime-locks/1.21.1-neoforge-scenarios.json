@@ -7,6 +7,10 @@
     "none": {
       "backends": ["opengl"],
       "dependencies": []
+    },
+    "sodium": {
+      "backends": ["opengl"],
+      "dependencies": ["sodium"]
     }
   },
   "additionalRuns": []

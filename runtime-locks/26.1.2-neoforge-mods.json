@@ -1,5 +1,13 @@
 {
   "schemaVersion": 1,
   "target": "26.1.2-neoforge",
-  "dependencies": {}
+  "dependencies": {
+    "sodium": {
+      "pin": "zg4YQ9EL",
+      "version": "mc26.1.2-0.9.2-neoforge",
+      "channel": "release",
+      "sha256": "e760fb2ad8bacd8e706f71e78e48f9d93a5c66a4d5976e4db053abebf9f08252",
+      "source": "https://api.modrinth.com/v2/version/zg4YQ9EL"
+    }
+  }
 }
