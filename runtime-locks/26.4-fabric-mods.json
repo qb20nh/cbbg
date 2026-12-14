@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "target": "26.4-fabric",
+  "gametestApi": {
+    "fabricApiPin": "0.169.0+26.4",
+    "coordinate": "net.fabricmc.fabric-api:fabric-client-gametest-api-v1:6.0.24+fae1020ba2",
+    "sha256": "66f4f930bf373bcf842f615084e69364f3ca62653072a3a068db3694728f6c73",
+    "verification": "Resolved from the Fabric API POM and checked against the installed game test module."
+  },
+  "verifiedDate": "2026-12-14",
+  "verification": "SHA-256 of the installed Fabric API and Sodium JARs used for OpenGL and Vulkan smoke tests.",
+  "dependencies": {
+    "fabricApi": {
+      "pin": "0.169.0+26.4",
+      "sha256": "b0673d43df37c0aed210f0ca7383e7fba129b416b34dd01699e1725b41d6affa",
+      "source": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.0+26.4/fabric-api-0.169.0+26.4.jar"
+    },
+    "sodium": {
+      "pin": "Q5eO2uNw",
+      "sha256": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+      "source": "https://api.modrinth.com/v2/version/Q5eO2uNw"
+    }
+  }
+}
