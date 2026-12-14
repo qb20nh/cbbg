@@ -227,7 +227,7 @@ tasks.named('processPackagedSmokeResources') {
             def metadata = new File(destinationDir, 'fabric.mod.json')
             def driver = new groovy.json.JsonSlurper().parse(metadata)
             driver.custom['cbbg:scenarios'].retainAll {
-                it == 'world' || it == 'locales' || it.startsWith('opengl-') || it.startsWith('cache-') ||
+                it in ['world', 'locales', 'mode-restart'] || it.startsWith('opengl-') || it.startsWith('cache-') ||
                         (target.dependencies.iris && it in ['iris', 'stack'])
             }
             metadata.setText(groovy.json.JsonOutput.toJson(driver), 'UTF-8')
