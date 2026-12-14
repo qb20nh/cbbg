@@ -24,6 +24,9 @@ def formatted(lines):
 
 
 class NativeWindowSmokeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+
     def test_reports_window_startup_failure_even_if_client_exits_zero(self):
         failure = ('com.mojang.blaze3d.platform.Window$WindowInitFailed: GLFW error 65540: Vulkan: '
                    'Window surface creation requires the window to have the client API set to GLFW_NO_API')
@@ -60,7 +63,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
         for wayland, x11, present, absent in (
                 ('wayland-1', None, 'WAYLAND_DISPLAY', 'DISPLAY'),
                 (None, ':0', 'DISPLAY', 'WAYLAND_DISPLAY')):
-            args = SimpleNamespace(xdg_runtime_dir=Path('/tmp'), wayland_display=wayland, x_display=x11)
+            args = SimpleNamespace(xdg_runtime_dir=self.root, wayland_display=wayland, x_display=x11)
             with self.subTest(display=present), patch.object(Path, 'is_socket', return_value=True), \
                     patch.dict('os.environ', {'DISPLAY': ':77', 'WAYLAND_DISPLAY': 'wayland-stale'}):
                 environment = launch_environment(args)
@@ -69,7 +72,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
             self.assertEqual(environment['XDG_SESSION_TYPE'], 'wayland' if wayland else 'x11')
 
     def test_rejects_a_missing_local_display(self):
-        args = SimpleNamespace(xdg_runtime_dir=Path('/tmp'), wayland_display=None, x_display=':0')
+        args = SimpleNamespace(xdg_runtime_dir=self.root, wayland_display=None, x_display=':0')
         with patch.object(Path, 'is_socket', return_value=False), self.assertRaisesRegex(ValueError, 'local X11'):
             launch_environment(args)
 
@@ -105,7 +108,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 version = root / 'versions' / minecraft
                 version.mkdir(parents=True)
                 (version / f'{minecraft}.json').write_text(json.dumps({'assetIndex': {
-                    'id': 'index', 'sha1': sha1(assets).hexdigest(),
+                    'id': 'index', 'sha1': sha1(assets, usedforsecurity=False).hexdigest(),
                 }}), encoding='utf-8')
                 lock = {'profile': profile, 'scope': f'{loader}-installed-libraries',
                         'classpath': ['game.jar'], 'absentClasspathEntries': []}
@@ -124,11 +127,11 @@ class NativeWindowSmokeTests(unittest.TestCase):
         for loader in ('forge', 'neoforge'):
             with self.subTest(loader=loader), self.assertRaisesRegex(ValueError, 'Unsupported graphics backend'):
                 command_for(SimpleNamespace(backend='vulkan'),
-                            {'id': f'26.1.2-{loader}', 'backends': ['opengl']}, {}, Path('/tmp'))
+                            {'id': f'26.1.2-{loader}', 'backends': ['opengl']}, {}, self.root)
 
     def test_rejects_java_mismatched_with_the_target(self):
         target = {'id': '1.21.11-neoforge', 'java': 21, 'backends': ['opengl']}
-        args = SimpleNamespace(backend='opengl', java=Path('/tmp/java'))
+        args = SimpleNamespace(backend='opengl', java=self.root / 'java')
         identity = {'executable': str(args.java), 'versionOutput': 'openjdk version "25.0.1"'}
         launcher = Mock()
         with (patch.dict('sys.modules', {'minecraft_launcher_lib.command':
@@ -136,7 +139,7 @@ class NativeWindowSmokeTests(unittest.TestCase):
               patch('native_window_smoke.version', return_value='8.0'),
               patch('native_window_smoke.java_identity', return_value=identity),
               self.assertRaisesRegex(ValueError, 'requires Java 21')):
-            command_for(args, target, {}, Path('/tmp'))
+            command_for(args, target, {}, self.root)
         launcher.assert_not_called()
 
     def test_early_window_option_is_isolated_and_recorded(self):
@@ -155,9 +158,10 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 (args.world / 'level.dat').write_bytes(b'world')
                 args.runtime_lock.write_text('{}', encoding='utf-8')
 
-                def client(command, *, cwd, stdout, **kwargs):
+                def client(command, *, cwd, stdout, expected_disabled=disable, **kwargs):
+                    self.assertEqual(command, ['java'])
                     config = cwd / 'config/fml.toml'
-                    if disable:
+                    if expected_disabled:
                         self.assertEqual(config.read_text(encoding='utf-8'), 'earlyWindowControl = false\n')
                     else:
                         self.assertFalse(config.exists())

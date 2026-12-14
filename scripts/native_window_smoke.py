@@ -110,6 +110,8 @@ def launch_environment(args):
         env.update(WAYLAND_DISPLAY=args.wayland_display, XDG_SESSION_TYPE='wayland', SDL_VIDEODRIVER='wayland')
     else:
         display = re.fullmatch(r':(\d+)(?:\.\d+)?', args.x_display or '')
+        # X11 uses this well-known socket directory. We only inspect the socket type.
+        # skipcq: BAN-B108
         if display is None or not Path('/tmp/.X11-unix', 'X' + display[1]).is_socket():
             raise ValueError('Specify an available local X11 display')
         env.update(DISPLAY=args.x_display, XDG_SESSION_TYPE='x11', SDL_VIDEODRIVER='x11')

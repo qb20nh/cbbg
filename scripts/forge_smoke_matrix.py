@@ -44,6 +44,10 @@ def required_runs(catalog, target_id=launcher.TARGET):
         if profiles != {name: ['opengl'] for name in expected}:
             raise ValueError(f'Expected Forge OpenGL profiles {expected}')
         return [('forge', 'smoke', name) for name in expected]
+    return forge_and_neoforge_runs(profiles)
+
+
+def forge_and_neoforge_runs(profiles):
     if 'none' not in profiles or 'oculus' not in profiles or any(
             backends != ['opengl'] for backends in profiles.values()):
         raise ValueError('Expected the Forge OpenGL smoke profiles and Oculus restart')
