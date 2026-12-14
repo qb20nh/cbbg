@@ -385,8 +385,10 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
         if (java8 != null) {
             File home = java8.canonicalFile.parentFile.parentFile
             File releaseHome = home.name == 'jre' ? home.parentFile : home
+            File nestedRuntime = new File(home, 'jre')
+            File runtime = nestedRuntime.isDirectory() ? nestedRuntime : home
             files.add(new File(releaseHome, 'release'))
-            files.addAll(['lib/rt.jar', 'lib/amd64/server/libjvm.so'].collect { new File(home, it) })
+            files.addAll(['lib/rt.jar', 'lib/amd64/server/libjvm.so'].collect { new File(runtime, it) })
         }
         ['java17', 'java21', 'java25'].each { name ->
             File executable = options[name] as File

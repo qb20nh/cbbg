@@ -90,8 +90,9 @@ def java_identity(executable, *, legacy=False):
         if 'version "1.8.0_' not in version_output:
             raise ValueError('Legacy Fabric acceptance requires Java 8')
         release = home.parent / 'release' if home.name == 'jre' else home / 'release'
-        files = {'release': release, 'rt.jar': home / 'lib/rt.jar',
-                 'libjvm': home / 'lib/amd64/server/libjvm.so'}
+        runtime = home / 'jre' if (home / 'jre').is_dir() else home
+        files = {'release': release, 'rt.jar': runtime / 'lib/rt.jar',
+                 'libjvm': runtime / 'lib/amd64/server/libjvm.so'}
     else:
         files = {'release': home / 'release', 'modules': home / 'lib/modules',
                  'libjvm': home / 'lib/server/libjvm.so'}
