@@ -110,8 +110,8 @@ def verify_phase(game, args, target, expected_identity, phase, *, cache=None):
         options['notifications'], locales=options['locales'], commands=options['commands'])
     receipt = passing_receipt(game, name)
     identity = check_identity(receipt, expected_identity)
-    if target['id'] == launcher.GL2_TARGET and 'version "1.8.0_' not in identity['java']['versionOutput']:
-        raise ValueError('Forge 1.16.5 requires Java 8')
+    if target['id'] in launcher.GL2_TARGETS and 'version "1.8.0_' not in identity['java']['versionOutput']:
+        raise ValueError(f"{target['id']} requires Java 8")
     installed = check_installed_jars(game, args, target, identity)
     paths = {path: checked_file(game, {'path': path, 'sha256': checksum})
              for path, checksum in receipt['evidence'].items()}
@@ -165,8 +165,7 @@ def verify(game, args):
     game = Path(game)
     target = launcher.selected_target(load_catalog(args.catalog), args)
     lock = args.runtime_lock or ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
-    loader_version = target['dependencies'][launcher.LOADERS[args.loader]]
-    runtime = f'{target["minecraft"]}-forge-{loader_version}'
+    runtime = launcher.runtime_profile(target, args.loader)
     if read_json(lock).get('profile') != runtime:
         raise ValueError('Runtime lock differs from the expected loader')
     pixels = getattr(args, 'pixels', False)
