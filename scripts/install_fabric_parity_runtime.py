@@ -94,6 +94,20 @@ def download_locked_metadata(path, digest, download, callback):
     return json.loads(path.read_bytes())
 
 
+def library_batches(libraries):
+    """Launcher-lib 8 writes the base JAR even for native and classifier entries."""
+    batches = []
+    counts = {}
+    for library in libraries:
+        coordinate = tuple(library['name'].split(':')[:3])
+        index = counts.get(coordinate, 0)
+        if index == len(batches):
+            batches.append([])
+        batches[index].append(library)
+        counts[coordinate] = index + 1
+    return batches
+
+
 def install_locked(runtime, profile, lock, callback):
     identity = profile['id']
     parent = profile['inheritsFrom']
@@ -138,7 +152,8 @@ def install_locked(runtime, profile, lock, callback):
         for library in libraries:
             if library.get('natives') and 'downloads' in library:
                 library.setdefault('extract', {'exclude': ['META-INF/']})
-    install_libraries(identity, libraries, str(runtime), callback, max_workers=4)
+    for batch in library_batches(libraries):
+        install_libraries(identity, batch, str(runtime), callback, max_workers=4)
     verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
 
     _install_locked_assets(runtime, metadata, callback)
