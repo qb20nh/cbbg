@@ -91,24 +91,27 @@ def window_driver(inputs):
     return inputs.identity['target'] in native_window_smoke.TARGETS
 
 
-def disable_early_window(inputs, backend):
-    return inputs.identity['target'] == '26.2-neoforge' and backend == 'vulkan'
+def disable_early_window(inputs, backend, wayland):
+    target = inputs.identity['target']
+    # GLFW cannot query the position of NeoForge's early window on Wayland.
+    return ((target == '1.21.11-neoforge' and wayland and backend == 'opengl')
+            or (target == '26.2-neoforge' and backend == 'vulkan'))
 
 
-def evidence_files(inputs, backend):
-    if disable_early_window(inputs, backend):
+def evidence_files(inputs, backend, wayland=False):
+    if disable_early_window(inputs, backend, wayland):
         return ('client.log', 'config/fml.toml')
     return ('client.log',) if window_driver(inputs) else EVIDENCE
 
 
-def observe(game, backend, inputs):
+def observe(game, backend, inputs, wayland=False):
     if window_driver(inputs):
         log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
         observations = native_window_smoke.observe(log, backend)
-        if disable_early_window(inputs, backend):
+        if disable_early_window(inputs, backend, wayland):
             config = (game / 'config/fml.toml').read_text(encoding='utf-8')
             if tomllib.loads(config).get('earlyWindowControl') is not False:
-                raise ValueError('Missing NeoForge Vulkan early window setting')
+                raise ValueError('Missing NeoForge early window setting')
             observations['early_window_disabled'] = True
         return observations
     smoke = read_json(game / 'smoke.json')
@@ -144,9 +147,10 @@ def verify_case(inputs, results, backend, profile='none'):
     if any(p.name not in profiles_for(inputs) for p in game.parent.iterdir()):
         raise ValueError('Unexpected modern Forge evidence profile')
     receipt = read_json(game / 'result.json')
-    if (receipt['identity'] != dict(inputs.identity, backend=backend, profile=profile, mods=mods)
+    wayland = receipt.get('wayland', False)
+    if (type(wayland) is not bool or receipt['identity'] != dict(inputs.identity, backend=backend, profile=profile, mods=mods)
             or type(receipt['exit_code']) is not int or receipt['exit_code'] != 0
-            or receipt['files'].keys() != set(evidence_files(inputs, backend))):
+            or receipt['files'].keys() != set(evidence_files(inputs, backend, wayland))):
         raise ValueError('Modern Forge receipt differs from the candidate inputs')
     if {p.name for p in (game / 'mods').iterdir()} != mods.keys():
         raise ValueError('Modern Forge installed mod set differs')
@@ -161,7 +165,7 @@ def verify_case(inputs, results, backend, profile='none'):
         if not any(line.strip() == marker for line in log.splitlines()):
             raise ValueError('Missing pinned Sodium loader evidence')
     return {'backend': backend, 'profile': profile, 'receipt_sha256': digest(game / 'result.json'),
-            'observations': observe(game, backend, inputs)}
+            'observations': observe(game, backend, inputs, wayland)}
 
 
 def launch_command(args, inputs, game):
@@ -207,6 +211,7 @@ def run_case(args, inputs):
         raise ValueError('Choose a new modern Forge smoke result directory')
     game.parent.mkdir(parents=True, exist_ok=True)
     launch_capacity(game)
+    wayland = bool(args.wayland_display)
     command = launch_command(args, inputs, game)
     mods = game / 'mods'
     mods.mkdir(parents=True)
@@ -218,7 +223,7 @@ def run_case(args, inputs):
     if window_driver(inputs):
         (game / 'config').mkdir()
         (game / 'config/cbbg.json').write_text(json.dumps(native_window_smoke.CONFIG) + '\n', encoding='utf-8')
-        if disable_early_window(inputs, args.backend):
+        if disable_early_window(inputs, args.backend, wayland):
             (game / 'config/fml.toml').write_text('earlyWindowControl = false\n', encoding='utf-8')
     (game / 'options.txt').write_text(native_window_smoke.OPTIONS, encoding='utf-8')
     env = native_window_smoke.launch_environment(args)
@@ -227,9 +232,10 @@ def run_case(args, inputs):
                                 timeout=150, check=False)
     if result.returncode != 0:
         raise ValueError(f'Forge client exited {result.returncode}. See {game / "client.log"}')
-    observe(game, args.backend, inputs)
+    observe(game, args.backend, inputs, wayland)
     receipt = {'identity': dict(inputs.identity, backend=args.backend, profile=profile, mods=expected),
-               'exit_code': result.returncode, 'files': {name: digest(game / name) for name in evidence_files(inputs, args.backend)}}
+               'exit_code': result.returncode, 'wayland': wayland,
+               'files': {name: digest(game / name) for name in evidence_files(inputs, args.backend, wayland)}}
     with (game / 'result.json').open('x', encoding='utf-8') as stream:
         json.dump(receipt, stream, indent=2)
         stream.write('\n')
