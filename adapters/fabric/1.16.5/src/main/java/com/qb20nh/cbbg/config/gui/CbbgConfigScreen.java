@@ -2,11 +2,10 @@ package com.qb20nh.cbbg.config.gui;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.config.gui.Gl2Settings.Setting;
 import com.qb20nh.cbbg.render.FabricDither;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
-import java.util.function.DoubleConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -71,57 +70,14 @@ public final class CbbgConfigScreen extends Screen {
             20,
             modeLabel(),
             b -> {
-              switch (CbbgConfig.get().mode()) {
-                case ENABLED:
-                  CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
-                  break;
-                case DISABLED:
-                  CbbgConfig.setMode(CbbgConfig.Mode.DEMO);
-                  break;
-                case DEMO:
-                  CbbgConfig.setMode(CbbgConfig.Mode.ENABLED);
-                  break;
-              }
+              Gl2Settings.cycleMode();
               b.setMessage(modeLabel());
               refreshControls.run();
             });
     addButton(mode);
-    control(
-        new Slider(
-            x,
-            y + 24,
-            200,
-            "strength",
-            0.5,
-            4,
-            config.strength(),
-            false,
-            v -> CbbgConfig.setStrength((float) v)),
-        "strength");
-    control(
-        new Slider(
-            x,
-            y + 48,
-            98,
-            "size",
-            4,
-            8,
-            Integer.numberOfTrailingZeros(config.stbnSize()),
-            true,
-            v -> CbbgConfig.setStbnSize((int) v)),
-        "stbn_size");
-    control(
-        new Slider(
-            x + 102,
-            y + 48,
-            98,
-            "depth",
-            3,
-            7,
-            Integer.numberOfTrailingZeros(config.stbnDepth()),
-            true,
-            v -> CbbgConfig.setStbnDepth((int) v)),
-        "stbn_depth");
+    control(new Slider(x, y + 24, 200, Setting.STRENGTH), "strength");
+    control(new Slider(x, y + 48, 98, Setting.SIZE), "stbn_size");
+    control(new Slider(x + 102, y + 48, 98, Setting.DEPTH), "stbn_depth");
     EditBox field = new EditBox(font, x + 40, y + 72, 160, 20, text("seed.label"));
     field.setMaxLength(32);
     field.setValue(seed == null ? Long.toString(config.stbnSeed()) : seed.getValue());
@@ -132,7 +88,7 @@ public final class CbbgConfigScreen extends Screen {
     control(generate, "generate_stbn");
     field.setResponder(
         value -> {
-          Long parsed = parseSeed(value);
+          Long parsed = Gl2Settings.parseSeed(value);
           if (parsed != null) CbbgConfig.setStbnSeed(parsed);
           field.setTextColor(parsed == null ? 0xFF5555 : 0xE0E0E0);
           generate.active = parsed != null;
@@ -164,14 +120,6 @@ public final class CbbgConfigScreen extends Screen {
     refreshControls.run();
   }
 
-  private static @Nullable Long parseSeed(String value) {
-    try {
-      return value.isEmpty() ? 0L : Long.parseLong(value);
-    } catch (NumberFormatException invalid) {
-      return null;
-    }
-  }
-
   private void refresh(Button mode, Button done, Button generate, EditBox field) {
     boolean failed = FabricDither.renderer().hasFailed();
     boolean editable = !failed && CbbgConfig.get().mode() != CbbgConfig.Mode.DISABLED;
@@ -179,7 +127,7 @@ public final class CbbgConfigScreen extends Screen {
     mode.active = !failed;
     done.active = true;
     field.setEditable(editable);
-    boolean valid = parseSeed(field.getValue()) != null;
+    boolean valid = Gl2Settings.parseSeed(field.getValue()) != null;
     field.setTextColor(valid ? 0xE0E0E0 : 0xFF5555);
     generate.active = editable && valid;
     tips.put(mode, "mode.tooltip." + CbbgConfig.get().mode().getSerializedName());
@@ -239,49 +187,22 @@ public final class CbbgConfigScreen extends Screen {
   }
 
   private static final class Slider extends AbstractSliderButton {
-    private final String key;
-    private final double min;
-    private final double max;
-    private final boolean power;
-    private final DoubleConsumer setter;
+    private final Setting setting;
 
-    Slider(
-        int x,
-        int y,
-        int width,
-        String key,
-        double min,
-        double max,
-        double current,
-        boolean power,
-        DoubleConsumer setter) {
-      super(x, y, width, 20, text(key + ".label"), (current - min) / (max - min));
-      this.key = key;
-      this.min = min;
-      this.max = max;
-      this.power = power;
-      this.setter = setter;
+    Slider(int x, int y, int width, Setting setting) {
+      super(x, y, width, 20, text(setting.label), setting.position(CbbgConfig.get()));
+      this.setting = setting;
       updateMessage();
-    }
-
-    private double setting() {
-      double current = min + value * (max - min);
-      return power ? 1 << (int) Math.round(current) : current;
     }
 
     @Override
     protected void updateMessage() {
-      setMessage(
-          label(
-              key + ".label",
-              power
-                  ? Integer.toString((int) setting())
-                  : String.format(Locale.ROOT, "%.2f", setting())));
+      setMessage(label(setting.label, setting.display(value)));
     }
 
     @Override
     protected void applyValue() {
-      setter.accept(setting());
+      setting.apply(value);
     }
   }
 }
