@@ -35,14 +35,12 @@ def required_runs(catalog, target_id=launcher.TARGET):
         raise ValueError('Unsupported classic Forge target')
     target, = select_targets(catalog, target_id)
     profiles = target.get('compatibilityProfiles')
-    if target_id == '1.12.2-forge' and 'compatibilityProfiles' not in target:
-        profiles = {'none': ['opengl']}
     if target_id == '1.7.10-forge':
         if profiles != {'none': ['opengl'], 'angelica': ['opengl']}:
             raise ValueError('Expected plain and Angelica OpenGL profiles')
         return [('forge', 'smoke', 'none'), ('forge', 'smoke', 'angelica')]
     if target_id != launcher.TARGET:
-        expected = ('none',) if target_id == '1.12.2-forge' else launcher.GRAPHICS_PROFILES
+        expected = ('none', 'nothirium') if target_id == '1.12.2-forge' else launcher.GRAPHICS_PROFILES
         if profiles != {name: ['opengl'] for name in expected}:
             raise ValueError(f'Expected Forge OpenGL profiles {expected}')
         return [('forge', 'smoke', name) for name in expected]

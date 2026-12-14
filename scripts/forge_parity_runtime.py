@@ -73,6 +73,8 @@ def required_dependencies(target, profile):
             return {MIXIN_BOOTSTRAPS[target['id']]}
         if target['id'] == '1.7.10-forge' and profile == 'angelica':
             return {'unimixins', 'angelica', 'gtnhlib'}
+        if target['id'] == '1.12.2-forge' and profile == 'nothirium':
+            return {'mixinBooter', 'nothirium', 'renderLib'}
         raise ValueError('Unknown legacy Forge OpenGL profile')
     if target['compatibilityProfiles'].get(profile) != ['opengl']:
         raise ValueError('Unknown Forge OpenGL profile')
@@ -240,6 +242,8 @@ def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pix
     if target_id in GL2_TARGETS:
         if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
             raise ValueError('Missing Forge GL2 Embeddium initialization')
+        if profile == 'nothirium' and not re.search(r'CBBG_FORGE_PROFILE_PASS nothirium$', log, re.M):
+            raise ValueError('Missing Nothirium and RenderLib initialization')
         return observe_gl2(game, log)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)

@@ -18,7 +18,8 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
                                     candidate_sha256='b' * 64, driver_sha256='c' * 64, runner_sha256='d' * 64)
 
     def test_java8_forge_profiles_are_version_specific(self):
-        self.assertEqual(candidate_runs(load_catalog(), target_id='1.12.2-forge'), [('forge', 'smoke', 'none')])
+        self.assertEqual(candidate_runs(load_catalog(), target_id='1.12.2-forge'),
+                         [('forge', 'smoke', 'none'), ('forge', 'smoke', 'nothirium')])
         self.assertEqual(candidate_runs(load_catalog(), target_id='1.16.5-forge'),
                          [('forge', 'smoke', 'none'), ('forge', 'smoke', 'embeddium')])
         with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):

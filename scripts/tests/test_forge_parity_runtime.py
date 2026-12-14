@@ -44,6 +44,18 @@ class ForgeLauncherTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Expected dependencies'):
                     launcher.checked_dependencies(target, {dependency}, [])
 
+    def test_nothirium_requires_both_renderer_mods_and_the_mixin_bootstrap(self):
+        name = '1.12.2-forge'
+        args = SimpleNamespace(target=name, loader='forge', compat='nothirium')
+        target = launcher.selected_target(launcher.load_catalog(), args)
+        self.assertEqual(launcher.required_dependencies(target, args.compat),
+                         {'mixinBooter', 'nothirium', 'renderLib'})
+        with self.assertRaisesRegex(ValueError, 'Nothirium'):
+            observe(self.game, self.gl2_log(), None, args.compat, target_id=name)
+        log = self.gl2_log() + '\nCBBG_FORGE_PROFILE_PASS nothirium\n'
+        result, _ = observe(self.game, log, None, args.compat, target_id=name)
+        self.assertEqual(result['divider'], 191)
+
     def test_angelica_allows_only_an_empty_version_directory(self):
         directory = self.game / 'mods/1.7.10'
         directory.mkdir(parents=True)
