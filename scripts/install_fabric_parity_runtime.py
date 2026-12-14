@@ -6,6 +6,7 @@ import hashlib
 from importlib.metadata import version
 import io
 import json
+import shutil
 from pathlib import Path
 from urllib.parse import quote
 import zipfile
@@ -58,32 +59,58 @@ def require_hash(path, algorithm, expected):
             raise ValueError(f'Runtime checksum mismatch: {path}')
 
 
-def _mojang_version(minecraft):
-    import requests
+# Mojang can replace a version's asset index. Resolve the locked SHA-256
+# to its original package address, even across loaders for the same version.
+MOJANG_PACKAGES = {
+    '56dac2e1caa872d7e37a7b5523056cd812dca94f912ad2bd652817bee60edca4': '832d95b9f40699d4961394dcf6cf549e65f15dc5',
+    '3eeeab7b3165cc5263dc26ff8fe114fdb718b75a0244efead9d19635d090ba72': 'fba9f7833e858a1257d810d21a3a9e3c967f9077',
+    '9db1f31c8e862b5f59bd7da72aa2ff850ca35d709a8e3f300e027e5c5abfa828': '1a561f13f2d007d968f01636e726bbb5aabbf01f',
+    '5b4ed0444276fe04346ac1147e22ade7f1779695baf3dc4daca6acf3901a14c7': '9ffd2bd611f007a11d9f1429f74b3d01bb8e84eb',
+    '38b9d056dcfde60030f4cfebf168b76e1ad873366fdb03b715bb94ae0bb2fb1d': 'da2429a8f122eb71e48cf7f70a996536fba55088',
+    'bb0a1413744530df54451e4f973bac81b1e27477999e79cfe7e66aaf6d4db6e6': 'dfd8a7b2515a97eeea2c32af7645bc7794911eec',
+    'c777c905e70200bf7320364d9478b6c069c5599c348cbb22498b9d79e7f2faab': 'c3450e3aea95635510c29b470bb2b720023876e5',
+    '834577b3e628e9f073426c0fc6692640bc138b86b855c610d7a16cbf3edde1f2': '956b9b8bbce1d125e058b3f9a813f3fd448f1793',
+    '2a8f2b9937eaa72b06bd7e1ac21ce31c8232a21707c566a18e06a23fa2363482': '0cf08675e8ca56593f47d784776cb6cd39d1fde6',
+    '265c7e47aad4c74f6085a49667d3a828f48d63f484def2ae70b5e426e5b7cba6': 'ed5d8789ed29872ea2ef1c348302b0c55e3f3468',
+    '0367180c0857a595421b2f7b966a34dba073ed7eb2eef50acabd1cfcac17c419': 'b8f6498ca1d64b8bdec8f9fa2c639b910121e574',
+    'cda135adc960bb36c4144fc25d98a01ac887c30df6b910613f641a495292375b': '5600da20e0cfb0d749bdf737e9911e95356557f2',
+    '9f47a97f2238bb305f390c1127b8081cf452116341d979de4497dcfde67f28d9': 'fe16af51181f0517f35969b56e125d21c21bdf3f',
+    '07326d3dfb8b03f6bcf50de5e96c5215fe465cfdc13b497c68556d8306fd0dcc': 'e8f220e0a86281990a85efb5691d99418186ebfb',
+    '2cceac21852d11d421d82a87e5ea248793318d99b81157d9568148e90cf4f80a': 'dac648b20a6ee96e94654edc70c44738031e432e',
+    '260abe9a23f9a195842ec243df21bfa4af8b38cd2f6a82e957b962ffd0cc5282': 'b8e468c898065999058a254550f4bfd8266ffa89',
+    'dac46924cc1cf012a42ee43ef955c2a347639891bea62def98c9f8f8b09aa0ce': 'daeed026145a189ff7234dcd8ed5b916dc18fa9b',
+    'c6507ef0176af6ab8a572d20b44f6f9818f0094c2c26ec99cbd20893941d1172': 'a49f7d618fe9028d0a983d6dc24c8194b0e5dfb7',
+    'aecd9e63fe0361b934a76b5e41332ef571c2e2977ee68fdc9f4cbb79b5a37c76': '3a6156214e8e872d28b5b9e8a0ec6d668db7508c',
+}
 
-    response = requests.get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', timeout=30)
-    response.raise_for_status()
-    try:
-        return next(item for item in response.json()['versions'] if item['id'] == minecraft)
-    except StopIteration as error:
-        raise ValueError(f'Minecraft {minecraft} is missing from the Mojang manifest') from error
+
+def _install_parent(path, digest, download, callback):
+    package = MOJANG_PACKAGES.get(digest)
+    if not package:
+        raise ValueError(f'No pinned Mojang package for {path.name} ({digest})')
+    url = f'https://piston-meta.mojang.com/v1/packages/{package}/{path.name}'
+    download(url, str(path), callback, sha1=package)
+    require_hash(path, 'sha256', digest)
 
 
 def install_locked(runtime, profile, lock, callback):
     identity = profile['id']
     parent = profile['inheritsFrom']
-    entry = _mojang_version(parent)
     from minecraft_launcher_lib.command import inherit_json
     from minecraft_launcher_lib.install import download_file, install_assets, install_libraries
     from minecraft_launcher_lib.natives import get_natives
 
     base_name = f'versions/{parent}/{parent}.json'
     base = runtime / base_name
-    download_file(entry['url'], str(base), callback, sha1=entry['sha1'])
-    require_hash(base, 'sha256', lock['files'][base_name])
+    _install_parent(base, lock['files'][base_name], download_file, callback)
     metadata = json.loads(base.read_bytes())
     client = metadata['downloads']['client']
     download_file(client['url'], str(base.with_suffix('.jar')), callback, sha1=client['sha1'])
+
+    profile_jar = f'versions/{identity}/{identity}.jar'
+    if profile_jar in lock['files']:
+        require_hash(base.with_suffix('.jar'), 'sha256', lock['files'][profile_jar])
+        shutil.copyfile(base.with_suffix('.jar'), runtime / profile_jar)
 
     # Launcher-lib interprets the legacy LWJGL coordinate as already downloaded
     # when extracting its native classifier. Install that archive in Maven layout.
@@ -105,7 +132,7 @@ def install_locked(runtime, profile, lock, callback):
     if parent == '1.16.5':
         install_1165_libraries(runtime, callback)
     libraries = inherit_json(profile, runtime)['libraries']
-    if identity.startswith('quilt-loader-'):
+    if identity.startswith('quilt-loader-') or parent in ('1.16.5', '1.18.2'):
         # LWJGL 3.2.2 native JARs overwrite each other's manifests and module
         # descriptors in parallel. Keep only native payloads in the extraction.
         for library in libraries:
@@ -141,12 +168,11 @@ def _installation_options():
     if len(selected) != 1 or selected[0]["loader"] not in ("fabric", "legacy-fabric", "quilt"):
         parser.error("Select exactly one Fabric, Legacy Fabric or Quilt target")
     target = selected[0]
-    locked = target["loader"] in ("legacy-fabric", "quilt")
-    if locked and (args.runtime_lock is None or args.loader_version not in (None, target["dependencies"]["loader"])):
-        parser.error("Legacy Fabric or Quilt installation requires --runtime-lock and the catalog-pinned loader")
-    if not locked and args.runtime_lock is not None:
-        parser.error("--runtime-lock is for Legacy Fabric or Quilt installations")
-    return args, target, locked
+    if target["loader"] != "fabric" and args.runtime_lock is None:
+        parser.error("Legacy Fabric or Quilt installation requires --runtime-lock")
+    if args.runtime_lock is not None and args.loader_version not in (None, target["dependencies"]["loader"]):
+        parser.error("Locked installation requires the catalog-pinned loader")
+    return args, target, args.runtime_lock is not None
 
 
 def _locked_profile(path, identity, profile_hash):
@@ -158,7 +184,7 @@ def _locked_profile(path, identity, profile_hash):
             or lock.get("profileTimestampFieldsExcluded") != ["time", "releaseTime"]
             or lock["files"][f"versions/{identity}/{identity}.json"] != profile_hash):
         raise ValueError("Loader profile differs from the runtime lock")
-    return lock, hashlib.sha256(lock_data).hexdigest()
+    return lock, lock_data
 
 
 def _prepare_installation(args, runtime, receipt_path, receipt):
@@ -182,7 +208,7 @@ def install_1165_libraries(runtime, callback):
         require_hash(destination, 'sha256', digest)
 
 
-def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
+def _install_runtime(args, runtime, target, profile, profile_bytes, lock, lock_bytes):
     from minecraft_launcher_lib.install import install_minecraft_version
 
     if args.shared_runtime and not args.resume:
@@ -215,7 +241,7 @@ def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
         raise ValueError("Installed loader checksum mismatch")
     if lock is None:
         lock = capture_runtime(runtime, identity, fabric_command(runtime, identity))
-    lock_bytes = (json.dumps(lock, indent=2) + '\n').encode('utf-8')
+        lock_bytes = (json.dumps(lock, indent=2) + '\n').encode('utf-8')
     (runtime / 'cbbg-runtime-lock.json').write_bytes(lock_bytes)
     return digest, hashlib.sha256(lock_bytes).hexdigest()
 
@@ -243,17 +269,17 @@ def main():
         profile_bytes = response.content
     identity = validate_profile(profile, target, loader)
     profile_hash = profile_sha256(profile_bytes, exclude_timestamps=locked)
-    lock, lock_hash = _locked_profile(args.runtime_lock, identity, profile_hash)
+    lock, lock_bytes = _locked_profile(args.runtime_lock, identity, profile_hash)
     runtime = args.runtime.resolve()
     receipt_path = runtime / "cbbg-install-receipt.json"
     receipt = {"target": target["id"], "profile": identity, "source": url,
                "profileSha256": profile_hash,
                "installed": False, "runtimeTested": False}
     if locked:
-        receipt["expectedRuntimeLockSha256"] = lock_hash
+        receipt["expectedRuntimeLockSha256"] = hashlib.sha256(lock_bytes).hexdigest()
     _prepare_installation(args, runtime, receipt_path, receipt)
     try:
-        loader_hash, runtime_hash = _install_runtime(args, runtime, target, profile, profile_bytes, lock)
+        loader_hash, runtime_hash = _install_runtime(args, runtime, target, profile, profile_bytes, lock, lock_bytes)
         receipt.update(installed=True, loaderSha256=loader_hash, runtimeLockSha256=runtime_hash)
     finally:
         receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
