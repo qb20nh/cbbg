@@ -42,24 +42,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
       client.setScreen(parent);
     }
     if (stage == 0 && client.screen instanceof TitleScreen) {
-      if (parent == null && FabricLoader.getInstance().isModLoaded("modmenu")) {
-        parent = client.screen;
-        openSettings(client);
-        return;
-      }
-      parent = null;
-      FabricLoader loader = FabricLoader.getInstance();
-      System.out.println(
-          "CBBG_CLASSIC_OPENGL "
-              + GL11.glGetString(GL11.GL_RENDERER)
-              + " / "
-              + GL11.glGetString(GL11.GL_VERSION)
-              + " sodium="
-              + loader.isModLoaded("sodium"));
-      CreateWorldScreen form = CreateWorldScreen.create(client.screen);
-      client.setScreen(form);
-      stage++;
-      ((CreateWorldInvoker) form).cbbg$create();
+      startWorld(client);
       return;
     }
     if (client.player == null || client.screen != null || presentations - last < 30) return;
@@ -71,10 +54,49 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     }
     if (!reload.isDone()) return;
     reload.join();
-    RenderTarget target = client.getMainRenderTarget();
+    checkFrame(client.getMainRenderTarget());
+    if (stage == 5) {
+      stage++;
+      System.out.println("CBBG_CLASSIC_SMOKE_PASS presentations=" + presentations);
+      client.stop();
+      return;
+    }
+    String mode = "enabled";
+    if (stage == 2) {
+      mode = "disabled";
+    } else if (stage == 3) {
+      mode = "demo";
+    }
+    stage++;
+    client.player.chat("/cbbg mode set " + mode);
+  }
+
+  private void startWorld(Minecraft client) {
+    if (parent == null && FabricLoader.getInstance().isModLoaded("modmenu")) {
+      parent = client.screen;
+      openSettings(client);
+      return;
+    }
+    parent = null;
+    FabricLoader loader = FabricLoader.getInstance();
+    System.out.println(
+        "CBBG_CLASSIC_OPENGL "
+            + GL11.glGetString(GL11.GL_RENDERER)
+            + " / "
+            + GL11.glGetString(GL11.GL_VERSION)
+            + " sodium="
+            + loader.isModLoaded("sodium"));
+    CreateWorldScreen form = CreateWorldScreen.create(client.screen);
+    client.setScreen(form);
+    stage++;
+    ((CreateWorldInvoker) form).cbbg$create();
+  }
+
+  private void checkFrame(RenderTarget target) {
     int expected = stage == 3 ? GL11.GL_RGBA8 : GL30.GL_RGBA16F;
-    if (textureFormat(target) != expected)
+    if (textureFormat(target) != expected) {
       throw new IllegalStateException("Wrong format at " + stage);
+    }
     if (stage == 2 || stage == 3) {
       try (NativeImage image = Screenshot.takeScreenshot(target.width, target.height, target)) {
         image.writeToFile(new File(stage == 2 ? "enabled.png" : "disabled.png"));
@@ -83,15 +105,6 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
       }
     }
     if (stage == 4) checkDemo(target);
-    if (stage == 5) {
-      stage++;
-      System.out.println("CBBG_CLASSIC_SMOKE_PASS presentations=" + presentations);
-      client.stop();
-      return;
-    }
-    String mode = stage == 2 ? "disabled" : stage == 3 ? "demo" : "enabled";
-    stage++;
-    client.player.chat("/cbbg mode set " + mode);
   }
 
   private static void openSettings(Minecraft client) {

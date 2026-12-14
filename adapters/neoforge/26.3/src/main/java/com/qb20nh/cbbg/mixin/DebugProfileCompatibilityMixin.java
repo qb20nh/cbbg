@@ -28,8 +28,12 @@ abstract class DebugProfileCompatibilityMixin {
   private static void cbbg$syncDebugProfiles(CallbackInfo ci) {
     // ImmediatelyFast and RenderScale add entries to detached copies during class initialization.
     // Seed NeoForge's event with those entries and restore its live, read-only view.
+    // Both shadow fields are initialized by DebugScreenEntries before this registration hook.
+    // skipcq: JAVA-W1060
     if (!PROFILES.equals(PROFILES_MUTABLE)) {
+      // skipcq: JAVA-W1060
       PROFILES_MUTABLE.putAll(PROFILES);
+      // skipcq: JAVA-W1060
       PROFILES = Collections.unmodifiableMap(PROFILES_MUTABLE);
     }
   }

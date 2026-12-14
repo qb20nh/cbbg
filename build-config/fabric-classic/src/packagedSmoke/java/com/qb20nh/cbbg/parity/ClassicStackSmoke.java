@@ -16,10 +16,7 @@ final class ClassicStackSmoke {
   private boolean sentCommand;
 
   ClassicStackSmoke(Minecraft client) throws Exception {
-    if (!FabricSmokePlatform.CHECK_HUD_BATCHING) checkSignAtlas(client);
-    System.out.println(
-        "CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS "
-            + (FabricSmokePlatform.CHECK_HUD_BATCHING ? "hud" : "atlas"));
+    System.out.println("CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS " + checkImmediatelyFast(client));
     settings =
         (Screen)
             Class.forName("com.terraformersmc.modmenu.ModMenu")
@@ -55,6 +52,12 @@ final class ClassicStackSmoke {
     client.setScreen(null);
     System.out.println("CBBG_CLASSIC_STACK_CHAT_PASS");
     return true;
+  }
+
+  private static String checkImmediatelyFast(Minecraft client) throws Exception {
+    if (FabricSmokePlatform.CHECK_HUD_BATCHING) return "hud";
+    checkSignAtlas(client);
+    return "atlas";
   }
 
   private static void checkSignAtlas(Minecraft client) throws Exception {

@@ -41,6 +41,8 @@ public final class ForgeFramebuffers {
 
   public static void tick() {
     PixelFormat requested = requestedFormat();
+    // The client render loop owns both the format cache and the OpenGL targets.
+    // skipcq: JAVA-E1053
     if (previous == requested) return;
     previous = requested;
     for (Framebuffer target : TARGETS.toArray(new Framebuffer[0])) {
