@@ -17,6 +17,12 @@ class TargetCatalogTest {
         (Map) data.targets.find { it.id == id }
     }
 
+    private static TargetCatalog withPendingTarget() {
+        Map data = copyData()
+        target(data, '26.4-fabric').implemented = false
+        new TargetCatalog(data)
+    }
+
     private static void rejects(Map data, String message) {
         IllegalArgumentException error = assertThrows(IllegalArgumentException) {
             new TargetCatalog(data)
@@ -122,7 +128,7 @@ class TargetCatalogTest {
         }
         assertTrue(assertThrows(IllegalArgumentException) { catalog.select('unknown') }
                 .message.contains('Unknown targets'))
-        assertTrue(assertThrows(IllegalArgumentException) { catalog.matrix('26.4-pre-2-fabric', true) }
+        assertTrue(assertThrows(IllegalArgumentException) { withPendingTarget().matrix('26.4-fabric', true) }
                 .message.contains('not implemented'))
         Map pending = copyData()
         target(pending, '26.3-fabric').implemented = false
@@ -158,7 +164,7 @@ class TargetCatalogTest {
         String unknown = assertThrows(IllegalArgumentException) { catalog.select('26.3') }.message
         assertTrue(unknown.contains('26.3-fabric'), unknown)
         assertTrue(unknown.contains('targets.json'), unknown)
-        String pending = assertThrows(IllegalArgumentException) { catalog.select('26.4-pre-2-fabric', true) }.message
+        String pending = assertThrows(IllegalArgumentException) { withPendingTarget().select('26.4-fabric', true) }.message
         assertTrue(pending.contains('26.3-fabric'), pending)
         assertTrue(pending.contains('Implemented targets'), pending)
         String missing = assertThrows(IllegalArgumentException) {
@@ -226,7 +232,8 @@ class TargetCatalogTest {
                 '26.4-pre-2': '26.4-pre.2'
         ].each { minecraft, dependency ->
             Map data = copyData()
-            Map preview = target(data, '26.4-pre-2-fabric')
+            Map preview = target(data, '26.4-fabric')
+            preview.implemented = false
             preview.minecraft = minecraft
             preview.id = minecraft + '-fabric'
             preview.minecraftDependency = dependency
