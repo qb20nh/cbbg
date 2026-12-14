@@ -16,6 +16,8 @@ from parity_evidence import digest, read_json
 NEOFORGE_CLIENT = 'net.neoforged.fml.startup.Client'
 FORGE_BOOTSTRAP = 'net.minecraftforge.bootstrap.ForgeBootstrap'
 FORGE_CLIENT_TARGET = 'forge_client'
+FORGE_MODLAUNCHER = 'cpw.mods.modlauncher.Launcher'
+LAUNCHWRAPPER = 'net.minecraft.launchwrapper.Launch'
 
 
 def absolute_launcher_paths(command, option, relative):
@@ -52,13 +54,75 @@ def profile_digests(runtime, metadata, profile_json):
     return digests
 
 
+def verify_forge_1165(command, installer_profile):
+    arguments = installer_profile.get('arguments', {}).get('game', [])
+    if (installer_profile.get('inheritsFrom') != '1.16.5' or arguments[:2] != ['--launchTarget', 'fmlclient']
+            or len(arguments) % 2):
+        raise ValueError('Unexpected Forge 1.16.5 installer profile')
+    game = command[command.index(FORGE_MODLAUNCHER) + 1:]
+    for option, value in zip(arguments[::2], arguments[1::2]):
+        if game.count(option) != 1 or game[game.index(option) + 1:][:1] != [value]:
+            raise ValueError(f'Unexpected Forge 1.16.5 launch argument: {option}')
+        if any(arg.startswith(option + '=') for arg in game):
+            raise ValueError(f'Duplicate Forge 1.16.5 launch argument: {option}')
+
+
+def launchwrapper_command(runtime, profile, command):
+    """Use the parent native directory and omit only native-only Maven placeholders."""
+    runtime = Path(runtime).absolute()
+    profiles, metadata = installed_profiles(runtime, profile)
+    if len(profiles) != 2 or profiles[1] not in ('1.7.10', '1.12.2'):
+        raise ValueError('Unexpected Forge LaunchWrapper inheritance')
+    parent = profiles[1]
+    parent_metadata = metadata[f'versions/{parent}/{parent}.json']
+    placeholders = set()
+    for library in parent_metadata['libraries']:
+        if library.get('natives') and 'artifact' not in library.get('downloads', {}):
+            group, artifact, version = library['name'].split(':')
+            directory = runtime.joinpath('libraries', *group.split('.'), artifact, version)
+            placeholders.add(str(directory / f'{artifact}-{version}.jar'))
+    result = list(command)
+    index = result.index('-cp') + 1
+    entries = result[index].split(os.pathsep)
+    result[index] = os.pathsep.join(path for path in entries if path not in placeholders)
+    native = runtime / 'versions' / parent / 'natives'
+    return [f'-Djava.library.path={native}' if arg.startswith('-Djava.library.path=') else arg for arg in result]
+
+
+def verify_tweaker(parent, installer_profile, game):
+    prefix = {'1.7.10': 'cpw.mods', '1.12.2': 'net.minecraftforge'}.get(parent)
+    tweaker = f'{prefix}.fml.common.launcher.FMLTweaker'
+    for args in (installer_profile['minecraftArguments'].split(), game):
+        if (not prefix or args.count('--tweakClass') != 1 or any(arg.startswith('--tweakClass=') for arg in args)
+                or args[args.index('--tweakClass') + 1:][:1] != [tweaker]):
+            raise ValueError('Unexpected Forge LaunchWrapper tweaker')
+
+
+def launchwrapper_files(runtime, command, installer_profile, relative):
+    parent = installer_profile['inheritsFrom']
+    game = command[command.index(LAUNCHWRAPPER) + 1:]
+    verify_tweaker(parent, installer_profile, game)
+    native = runtime / 'versions' / parent / 'natives'
+    paths = [arg for arg in command if arg.startswith('-Djava.library.path=')]
+    if (paths != [f'-Djava.library.path={native}'] or paths[0] in game
+            or not native.is_dir() or native.is_symlink()):
+        raise ValueError('Unexpected Forge LaunchWrapper native directory')
+    files = list(native.iterdir())
+    if not files or any(path.is_symlink() or not path.is_file() for path in files):
+        raise ValueError('Expected directly installed Forge native files')
+    return {relative(path) for path in files}
+
+
 def module_paths(command, relative, launcher, installer_profile):
-    if launcher not in (FORGE_BOOTSTRAP, NEOFORGE_CLIENT):
+    if launcher not in (FORGE_BOOTSTRAP, NEOFORGE_CLIENT, FORGE_MODLAUNCHER, LAUNCHWRAPPER):
         return absolute_launcher_paths(command, '-p', relative)
     if (installer_profile.get('mainClass') != launcher or command.count(launcher) != 1
             or any(arg.split('=', 1)[0] in ('-p', '--module-path') for arg in command)):
-        name = 'Forge' if launcher == FORGE_BOOTSTRAP else 'NeoForge'
-        raise ValueError(f'Unexpected modern {name} launcher command')
+        name = {FORGE_BOOTSTRAP: 'modern Forge', NEOFORGE_CLIENT: 'modern NeoForge',
+                FORGE_MODLAUNCHER: 'Forge 1.16.5', LAUNCHWRAPPER: 'Forge LaunchWrapper'}[launcher]
+        raise ValueError(f'Unexpected {name} launcher command')
+    if launcher == FORGE_MODLAUNCHER:
+        verify_forge_1165(command, installer_profile)
     if (launcher == FORGE_BOOTSTRAP and (command.count('--launchTarget') != 1
             or command[command.index('--launchTarget') + 1:][:1] != [FORGE_CLIENT_TARGET])):
         raise ValueError('Unexpected modern Forge client launch target')
@@ -79,13 +143,30 @@ def profile_classpath(runtime, profile, classpath, module_path, installed, moder
     return effective, [profile_jar]
 
 
+def neoforge_bootstrap(installer_profile, launcher, command):
+    # NeoForge 21.1 shares BootstrapLauncher with Forge and still needs its module path.
+    if '--fml.neoForgeVersion' not in installer_profile.get('arguments', {}).get('game', []):
+        return False
+    if (launcher != 'cpw.mods.bootstraplauncher.BootstrapLauncher'
+            or installer_profile.get('mainClass') != launcher or command.count(launcher) != 1):
+        raise ValueError('Unexpected NeoForge bootstrap launcher')
+    version = installer_profile['id'].removeprefix('neoforge-')
+    for option, value in (('--fml.neoForgeVersion', version), ('--launchTarget', 'forgeclient')):
+        if command.count(option) != 1 or command[command.index(option) + 1:][:1] != [value]:
+            raise ValueError(f'Unexpected NeoForge bootstrap argument: {option}')
+    return True
+
+
 def capture_runtime(runtime, profile, command, installer):
     runtime = Path(os.path.abspath(runtime))
     profiles, metadata = installed_profiles(runtime, profile)
     profile_json = f'versions/{profile}/{profile}.json'
     installed_profile = metadata[profile_json]
     with ZipFile(installer) as archive:
-        installer_profile = json.loads(archive.read('version.json'))
+        if installed_profile.get('mainClass') == LAUNCHWRAPPER:
+            installer_profile = json.loads(archive.read('install_profile.json'))['versionInfo']
+        else:
+            installer_profile = json.loads(archive.read('version.json'))
     if (installer_profile.get('id') != profile
             or installer_profile.get('inheritsFrom') != installed_profile.get('inheritsFrom')):
         raise ValueError('Installer and installed profile differ')
@@ -99,7 +180,7 @@ def capture_runtime(runtime, profile, command, installer):
     library_directories = [relative(arg.split('=', 1)[1]) for arg in command
                            if arg.startswith('-DlibraryDirectory=')]
     libraries = runtime / 'libraries'
-    expected_directories = [] if launcher == FORGE_BOOTSTRAP else ['libraries']
+    expected_directories = [] if launcher in (FORGE_BOOTSTRAP, FORGE_MODLAUNCHER, LAUNCHWRAPPER) else ['libraries']
     if library_directories != expected_directories or not libraries.is_dir():
         raise ValueError('Expected the installed libraries directory')
 
@@ -107,10 +188,13 @@ def capture_runtime(runtime, profile, command, installer):
     classpath, absent = profile_classpath(runtime, profile, classpath, module_path, installed_profile, modern_neoforge)
     files = (set(classpath) | set(module_path)) - set(absent)
 
+    if launcher == LAUNCHWRAPPER:
+        files.update(launchwrapper_files(runtime, command, installer_profile, relative))
     files.update(installed_library_paths(libraries, relative))
     digests = {name: digest(runtime / name) for name in sorted(files)}
     digests.update(profile_digests(runtime, metadata, profile_json))
-    scope = 'neoforge-installed-libraries' if modern_neoforge else 'forge-installed-libraries'
+    neoforge = modern_neoforge or neoforge_bootstrap(installer_profile, launcher, command)
+    scope = 'neoforge-installed-libraries' if neoforge else 'forge-installed-libraries'
     return {'schemaVersion': 1, 'scope': scope,
             'platform': f'{sys.platform}-{platform.machine()}',
             'installerSha256': digest(installer), 'profile': profile, 'profiles': profiles,
@@ -132,8 +216,10 @@ def main():
     parser.add_argument('--verify', action='store_true')
     args = parser.parse_args()
     try:
-        installed_profiles(args.runtime, args.profile)
+        _, metadata = installed_profiles(args.runtime, args.profile)
         command = minecraft_command(args.runtime, args.profile)
+        if metadata[f'versions/{args.profile}/{args.profile}.json'].get('mainClass') == LAUNCHWRAPPER:
+            command = launchwrapper_command(args.runtime, args.profile, command)
         if args.verify:
             expected = read_json(args.lock)
             verify_runtime(args.runtime, args.profile, command, args.installer, expected)

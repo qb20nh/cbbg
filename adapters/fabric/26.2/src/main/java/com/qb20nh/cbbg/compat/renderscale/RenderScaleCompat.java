@@ -1,10 +1,10 @@
 package com.qb20nh.cbbg.compat.renderscale;
 
 import com.qb20nh.cbbg.Cbbg;
+import com.qb20nh.cbbg.platform.LoaderPlatform;
 import java.lang.reflect.Method;
 import java.util.Objects;
 import java.util.function.Supplier;
-import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -19,8 +19,7 @@ import org.jspecify.annotations.Nullable;
 @NullMarked
 public final class RenderScaleCompat {
 
-  private static final boolean RENDER_SCALE_LOADED =
-      FabricLoader.getInstance().isModLoaded("renderscale");
+  private static final boolean RENDER_SCALE_LOADED = LoaderPlatform.isModLoaded("renderscale");
 
   private static final String RENDER_SCALE_COLOR_LABEL = "RenderScale / Color";
 

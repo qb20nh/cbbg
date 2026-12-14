@@ -22,6 +22,17 @@ def load_catalog(path=ROOT / 'targets.json'):
     return catalog
 
 
+def loader_profile(target, loader=None):
+    prefix = 'quilt-loader-' if target.get('loader') == 'quilt' else 'fabric-loader-'
+    return prefix + (loader or target['dependencies']['loader']) + '-' + target['minecraft']
+
+
+def uses_classic_fabric_driver(target):
+    # Quilt shares its Fabric owner's renderer and driver, but has no build profile.
+    return (target.get('buildProfile') == 'fabric-classic'
+            or (target.get('loader') == 'quilt' and target.get('renderer') in ('gl2', 'classic-gl')))
+
+
 def select_targets(catalog, selection=None):
     records = catalog['targets']
     if selection is None:

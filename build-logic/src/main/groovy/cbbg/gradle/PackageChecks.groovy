@@ -14,6 +14,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 class PackageChecks {
+    private static final String LEGACY_FORGE_MIXIN = 'cbbg.forge.mixins.json'
     private static final String PACKAGE = 'package'
     private static final String CLASS_SUFFIX = '.class'
     private static final String JAVA_SUFFIX = '.java'
@@ -198,7 +199,8 @@ class PackageChecks {
             if (legacy) {
                 dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
             } else if (product != 'lib') {
-                dependencies['fabric-api'] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
+                String apiId = target.minecraft == '1.16.5' ? 'fabric' : 'fabric-api'
+                dependencies[apiId] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
                         (target.dependencies.fabricApiUpperExclusive ? ' <' + target.dependencies.fabricApiUpperExclusive : '')
             }
             if (libraryDependency != null) {
@@ -288,10 +290,12 @@ class PackageChecks {
     }
 
     static void verifyForgeMetadata(File artifact, File resources, int javaVersion,
-                                    File mixinExtras, String mixinExtrasVersion, boolean modern = false) {
+                                    File mixinExtras, String mixinExtrasVersion, boolean modern = false,
+                                    String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json',
+                                    boolean earlyLoader = false) {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
-            String mods = 'META-INF/mods.toml'
+            String mods = mixin == LEGACY_FORGE_MIXIN ? 'mcmod.info' : 'META-INF/mods.toml'
             if (!new File(resources, mods).isFile() || !present.contains('META-INF/MANIFEST.MF')) {
                 throw new GradleException('Missing Forge metadata or manifest')
             }
@@ -301,14 +305,30 @@ class PackageChecks {
                     throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
                 }
             }
-            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras), modern)
+            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion,
+                    mixinExtras == null ? null : CandidateFiles.sha256(mixinExtras), modern, mixin, earlyLoader)
         }
     }
 
+    static String forgeMixinConfig(Map target) {
+        if (target.buildProfile == 'forge-legacy') return LEGACY_FORGE_MIXIN
+        if (target.renderer == 'gl3') return 'cbbg.gl3.mixins.json,cbbg_lib.gl3.mixins.json'
+        if (target.renderer == 'blaze-texture-format') {
+            if (target.minecraft == '1.21.11') return 'cbbg.blaze-texture-format.mixins.json'
+            return 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
+        }
+        target.renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+    }
+
     static Map forgeMetadataValues(Map target, String version) {
+        if (target.buildProfile == 'forge-legacy') return [modVersion: version, minecraftVersion: target.minecraft]
         String forge = target.dependencies.forge
         if (target.buildProfile == 'forge-modern') {
             return [version: version, forge_version: forge, minecraft_version: target.minecraft]
+        }
+        if (target.minecraft in ['1.16.5', '1.18.2', '1.19.2']) {
+            return [version: version, loader_major: forge.tokenize('.').first(),
+                    forge_range: '[' + forge + ',)', minecraft_range: '[' + target.minecraft + ']']
         }
         // Early NeoForge 1.20.1 also advertises the forge mod ID.
         [version: version, loader_major: forge.tokenize('.').first(),
@@ -317,27 +337,58 @@ class PackageChecks {
     }
 
     private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
-                                          String mixinExtrasVersion, String dependencyHash, boolean modern) {
+                                          String mixinExtrasVersion, String dependencyHash, boolean modern,
+                                          String mixin, boolean earlyLoader) {
         Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
-        String mixin = modern ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
-        if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
+        // UniMixins registers the config via IEarlyMixinLoader. Declaring it twice can apply hooks twice.
+        if (manifest.mainAttributes.getValue('MixinConfigs') != (earlyLoader ? null : mixin)) {
             throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
         }
-        Map config = jsonResource(zip, present, mixin)
         if (modern) {
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'cbbg' ||
-                    !present.contains('META-INF/accesstransformer.cfg') || config.containsKey('refmap')) {
+                    !present.contains('META-INF/accesstransformer.cfg')) {
                 throw new GradleException('Invalid modern Forge module, access transformer or named Mixin metadata')
             }
             checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
-        } else if (config.refmap != 'cbbg.refmap.json') {
-            throw new GradleException('Missing classic Forge Mixin refmap declaration')
         }
-        // Modern Forge still runs Mixin 0.8.7 with a Java 21 compatibility label.
-        int mixins = verifyMixinConfiguration(zip, present, mixin, config, modern ? 21 : javaVersion)
+        List<String> configs = mixin.tokenize(',')
+        int mixins = 0
+        for (String name : configs) {
+            Map config = jsonResource(zip, present, name)
+            if (modern && config.containsKey('refmap')) {
+                throw new GradleException('Invalid modern Forge module, access transformer or named Mixin metadata')
+            }
+            if (!modern && config.refmap != 'cbbg.refmap.json') {
+                throw new GradleException('Missing classic Forge Mixin refmap declaration')
+            }
+            // Modern Forge still runs Mixin 0.8.7 with a Java 21 compatibility label.
+            mixins += verifyMixinConfiguration(zip, present, name, config, modern ? 21 : javaVersion)
+        }
 
         String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
         Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
+        if (!modern && javaVersion == 8 && mixinExtrasVersion == null && dependencyHash == null) {
+            if (nestedJars || present.contains('META-INF/jarjar/metadata.json')) {
+                throw new GradleException('Unexpected Forge nested JARs')
+            }
+            checkClass(present, 'com.qb20nh.cbbg.CbbgForge')
+            if (mixin == LEGACY_FORGE_MIXIN) {
+                String plugin = 'com.qb20nh.cbbg.loading.CbbgLoadingPlugin'
+                if (manifest.mainAttributes.getValue('FMLCorePlugin') != plugin ||
+                        manifest.mainAttributes.getValue('FMLCorePluginContainsFMLMod') != 'true') {
+                    throw new GradleException('Invalid legacy Forge core plugin manifest')
+                }
+                checkClass(present, plugin)
+                checkClass(present, 'com.qb20nh.cbbg.config.gui.ForgeConfigFactory')
+            } else {
+                checkClass(present, 'com.qb20nh.cbbg.render.ForgeDither')
+            }
+            Map refmap = jsonResource(zip, present, 'cbbg.refmap.json')
+            if (!(refmap.mappings instanceof Map) || !refmap.mappings) {
+                throw new GradleException('Missing Forge Mixin mappings')
+            }
+            return [declared_classes: mixins, mixin_configs: configs.size()]
+        }
         if (nestedJars != ([nested] as Set)) {
             throw new GradleException('Unexpected Forge nested JARs')
         }
@@ -351,7 +402,7 @@ class PackageChecks {
         if (digest(read(zip, nested)) != dependencyHash) {
             throw new GradleException('Packaged MixinExtras differs from the resolved dependency')
         }
-        [declared_classes: mixins, mixin_configs: 1]
+        [declared_classes: mixins, mixin_configs: configs.size()]
     }
 
     private static void verifyMetadataTemplate(ZipFile zip, File template, String entry, Map values) {
@@ -364,23 +415,50 @@ class PackageChecks {
 
     private static Map verifyForgeCandidate(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/mods.toml'
-        File template = new File(sourceRoot, "adapters/forge/${target.minecraft}/src/main/resources/${entry}")
+        String adapter = target.buildProfile == 'forge-classic' ? 'classic' : target.minecraft
+        if (target.buildProfile == 'forge-legacy') {
+            adapter = 'legacy/common'
+            entry = 'mcmod.info'
+        }
+        File template = new File(sourceRoot, "adapters/forge/${adapter}/src/main/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
             verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,
                     target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String,
-                    target.buildProfile == 'forge-modern')
+                    target.buildProfile == 'forge-modern', forgeMixinConfig(target),
+                    target.buildProfile == 'forge-legacy' && target.minecraft == '1.7.10')
         }
     }
 
     static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/neoforge.mods.toml'
-        File template = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/library/resources/${entry}")
+        File template = new File(sourceRoot, "${NeoForgeSources.libraryResources(target)}/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, [libraryVersion: version])
             Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'com.qb20nh.cbbg.lib') {
                 throw new GradleException('Unexpected NeoForge library module name')
+            }
+            if (target.renderer == 'gl3') {
+                String core = 'assets/minecraft/shaders/core/'
+                String include = 'assets/minecraft/shaders/include/cbbg_dither.glsl'
+                Map shaders = [(include): 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl']
+                ['cbbg_dither.fsh', 'cbbg_demo.fsh', 'cbbg_dither.json', 'cbbg_demo.json'].each { file ->
+                    shaders[core + file] = 'libraries/fabric/src/gl3/resources/' + core + file
+                }
+                shaders.each { name, path ->
+                    if (!Arrays.equals(read(zip, name), new File(sourceRoot, path).bytes)) {
+                        throw new GradleException('Packaged NeoForge shader differs from source: ' + name)
+                    }
+                }
+            } else if (target.renderer == 'blaze-texture-format') {
+                File shaderRoot = new File(sourceRoot, 'libraries/fabric/src/gpu/resources')
+                ['cbbg_dither.fsh', 'cbbg_demo.fsh'].each { shader ->
+                    String name = "assets/cbbg/shaders/core/${shader}"
+                    if (!Arrays.equals(read(zip, name), new File(shaderRoot, name).bytes)) {
+                        throw new GradleException("Packaged NeoForge shader differs from source: ${name}")
+                    }
+                }
             }
             [declared_classes: 0, mixin_configs: 0]
         }
@@ -395,7 +473,7 @@ class PackageChecks {
                                       String libraryVersion, File sourceRoot) {
         verifyNeoForgeLibrary(library, target, libraryVersion, sourceRoot)
         String entry = 'META-INF/neoforge.mods.toml'
-        File resources = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/main/resources")
+        File resources = new File(sourceRoot, NeoForgeSources.adapterRoot(target) + '/main/resources')
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             verifyMetadataTemplate(zip, new File(resources, entry), entry,
@@ -406,9 +484,10 @@ class PackageChecks {
             if (!Arrays.equals(read(zip, transformer), new File(resources, transformer).bytes)) {
                 throw new GradleException('Packaged NeoForge access transformer differs from source')
             }
-            String config = 'cbbg.renderpearl.mixins.json'
-            int mixins = verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config),
-                    target.java as int)
+            List<String> configs = NeoForgeSources.mixinConfigs(target)
+            int mixins = configs.sum { config ->
+                verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config), target.java as int)
+            } as int
             String nested = 'META-INF/jarjar/' + library.name
             if ((present.findAll { it.endsWith('.jar') } as Set) != ([nested] as Set) ||
                     !Arrays.equals(read(zip, nested), library.bytes)) {
@@ -428,7 +507,7 @@ class PackageChecks {
                     throw new GradleException("NeoForge mod and library have split packages: ${overlap.sort()}")
                 }
             }
-            [declared_classes: mixins, mixin_configs: 1]
+            [declared_classes: mixins, mixin_configs: configs.size()]
         }
     }
 

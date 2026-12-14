@@ -6,5 +6,7 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+apply from: file('../../build-config/fabric-loom-settings.gradle')
+
 rootProject.name = 'cbbg-lib-fabric'
 includeBuild('../utilities') { name = 'cbbg-utilities' }

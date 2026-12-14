@@ -4,6 +4,8 @@ import groovy.json.JsonOutput
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -78,6 +80,63 @@ class PackageChecksTest {
         fails('Unexpected Forge nested JARs') { verify() }
     }
 
+    @Test void forge12111UsesOnlyTheTextureFormatMixin() {
+        Map target = [minecraft: '1.21.11', renderer: 'blaze-texture-format', buildProfile: 'forge-modern']
+        assertEquals('cbbg.blaze-texture-format.mixins.json', PackageChecks.forgeMixinConfig(target))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ['gl3', 'blaze-texture-format', 'blaze-gpu-format', 'renderpearl'])
+    void modernForgeChecksTheRendererMixinConfig(String renderer) {
+        String expected = renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
+        if (renderer == 'blaze-texture-format') {
+            expected = 'cbbg.blaze-texture-format.mixins.json,cbbg.world-clear.mixins.json'
+        }
+        if (renderer == 'gl3') expected = 'cbbg.gl3.mixins.json,cbbg_lib.gl3.mixins.json'
+        Map target = [renderer: renderer, buildProfile: 'forge-modern']
+        assertEquals(expected, PackageChecks.forgeMixinConfig(target))
+        File packaged = new File(root, 'modern-forge.jar')
+        File processed = new File(root, 'resources')
+        File dependency = new File(root, 'mixinextras-forge-0.5.3.jar')
+        archive(dependency, ['example/Extra.class': header(52)])
+        String nested = 'META-INF/jarjar/' + dependency.name
+        Map resources = ['META-INF/mods.toml': 'modLoader="javafml"'.bytes,
+                         'META-INF/accesstransformer.cfg': 'public example.Target'.bytes]
+        Map mixinClasses = [:]
+        expected.tokenize(',').eachWithIndex { name, index ->
+            String mixinClass = "Renderer${index}"
+            resources[name] = json([required: true, compatibilityLevel: 'JAVA_21',
+                                    package: 'example.mixin', client: [mixinClass]])
+            mixinClasses["example/mixin/${mixinClass}.class".toString()] = header(69)
+        }
+        resources.each { name, contents ->
+            File file = new File(processed, name)
+            file.parentFile.mkdirs()
+            file.bytes = contents
+        }
+        Map metadata = [jars: [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                                version: [range: '[0.5.3,)', artifactVersion: '0.5.3'],
+                                path: nested, isObfuscated: false]]]
+        def manifest = { config ->
+            "Manifest-Version: 1.0\nAutomatic-Module-Name: cbbg\nMixinConfigs: ${config}\n\n".bytes
+        }
+        Map entries = resources + mixinClasses + ['META-INF/MANIFEST.MF': manifest(expected),
+                                   'com/qb20nh/cbbg/CbbgForge.class': header(69),
+                                   'META-INF/jarjar/metadata.json': json(metadata), (nested): dependency.bytes]
+        def verify = { PackageChecks.verifyForgeMetadata(packaged, processed, 25, dependency, '0.5.3',
+                true, PackageChecks.forgeMixinConfig(target)) }
+        archive(packaged, entries)
+        verify()
+        String wrong = expected.contains(',') ? expected.tokenize(',').first() :
+                (expected == 'cbbg.mixins.json' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json')
+        archive(packaged, entries + ['META-INF/MANIFEST.MF': manifest(wrong)])
+        fails('Unexpected Forge MixinConfigs') { verify() }
+        if (expected.contains(',')) {
+            archive(packaged, entries.findAll { it.key != 'example/mixin/Renderer1.class' })
+            fails('Missing declared class: example.mixin.Renderer1') { verify() }
+        }
+    }
+
     @Test void nestedLibraryMatchesStandaloneAndRejectsDuplicateClasses() {
         File library = new File(root, 'cbbg-lib-1.0.0+mc26.3-fabric.jar')
         String api = 'com/qb20nh/cbbg/api/NoiseVolume.class'
@@ -120,6 +179,22 @@ class PackageChecksTest {
         entries.remove('com/qb20nh/cbbg/render/DitherPass.class')
         archive(artifact, entries)
         fails('public API') { PackageChecks.verifyFabricMetadata(artifact, target, metadata.version, 'lib') }
+    }
+
+    @Test void fabric1165RequiresTheOriginalFabricApiId() {
+        Map s = specimen()
+        s.target.minecraft = '1.16.5'
+        s.target.java = 8
+        s.metadata.depends.minecraft = '1.16.5'
+        s.metadata.depends.java = '>=8'
+        s.binary['cbbg.mixins.json'] = json(s.mixin + [compatibilityLevel: 'JAVA_8'])
+        s.binary['fabric.mod.json'] = json(s.metadata)
+        archive(s.artifact, s.binary)
+        fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
+        s.metadata.depends.fabric = s.metadata.depends.remove('fabric-api')
+        s.binary['fabric.mod.json'] = json(s.metadata)
+        archive(s.artifact, s.binary)
+        PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0')
     }
 
     private Map specimen() {
@@ -170,15 +245,93 @@ class PackageChecksTest {
         file.setText(contents, 'UTF-8')
     }
 
+    @Test void forge1182RequiresOnlyItsOwnMinecraftAndForgeVersions() {
+        Map target = [minecraft: '1.18.2', buildProfile: 'forge-classic', dependencies: [forge: '40.3.12']]
+        assertEquals([version: '1.5.1', loader_major: '40', forge_range: '[40.3.12,)', minecraft_range: '[1.18.2]'],
+                PackageChecks.forgeMetadataValues(target, '1.5.1'))
+    }
+
+    @Test void forge1192RequiresOnlyItsOwnMinecraftAndForgeVersions() {
+        Map target = [minecraft: '1.19.2', buildProfile: 'forge-classic', dependencies: [forge: '43.5.2']]
+        assertEquals([version: '1.5.1', loader_major: '43', forge_range: '[43.5.2,)', minecraft_range: '[1.19.2]'],
+                PackageChecks.forgeMetadataValues(target, '1.5.1'))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ['1.7.10', '1.12.2'])
+    void legacyForgeRequiresMcmodInfoCorePluginAndConfigFactory(String minecraft) {
+        Map s = specimen()
+        Map target = [loader: 'forge', minecraft: minecraft, java: 8, buildProfile: 'forge-legacy', dependencies: [:]]
+        String version = '1.5.1+mc' + minecraft + '-forge'
+        metadataTemplate('adapters/forge/legacy/common/src/main', 'mcmod.info',
+                '[{"version":"${modVersion}","mcversion":"${minecraftVersion}"}]')
+        String manifest = 'Manifest-Version: 1.0\nMixinConfigs: cbbg.forge.mixins.json\n' +
+                'FMLCorePlugin: com.qb20nh.cbbg.loading.CbbgLoadingPlugin\nFMLCorePluginContainsFMLMod: true\n\n'
+        String config = 'MixinConfigs: cbbg.forge.mixins.json\n'
+        if (minecraft == '1.7.10') manifest = manifest.replace(config, '')
+        String factory = 'com/qb20nh/cbbg/config/gui/ForgeConfigFactory.class'
+        Map entries = [
+                'mcmod.info': json([[version: version, mcversion: target.minecraft]]),
+                'META-INF/MANIFEST.MF': manifest.bytes,
+                'example/Core.class': header(52), 'example/mixin/RenderMixin.class': header(52),
+                'com/qb20nh/cbbg/CbbgForge.class': header(52),
+                'com/qb20nh/cbbg/loading/CbbgLoadingPlugin.class': header(52),
+                (factory): header(52),
+                'cbbg.forge.mixins.json': json(s.mixin + [compatibilityLevel: 'JAVA_8']),
+                'cbbg.refmap.json': json([mappings: ['example/mixin/RenderMixin': [render: 'func_123_a']]])
+        ]
+        def verify = { Map binary ->
+            archive(s.artifact, binary)
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact),
+                    sources: reference(s.sources), source_inventory: reference(s.inventoryFile)], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
+        fails('Packaged loader metadata') { verify(entries + ['mcmod.info': json([])]) }
+        fails('Invalid legacy Forge') { verify(entries + ['META-INF/MANIFEST.MF': manifest.replace('true', 'false').bytes]) }
+        String wrongManifest = minecraft == '1.7.10' ? manifest.replace('FMLCorePlugin:', config + 'FMLCorePlugin:') :
+                manifest.replace(config, '')
+        fails('Unexpected Forge MixinConfigs') { verify(entries + ['META-INF/MANIFEST.MF': wrongManifest.bytes]) }
+        fails('Missing declared class') { verify(entries.findAll { it.key != factory }) }
+        fails('Unexpected Forge nested JARs') { verify(entries + ['extras.jar': new byte[0]]) }
+    }
+
+    @Test void forge1165RequiresStandaloneJava8ModAndRefmap() {
+        Map s = specimen()
+        Map target = [loader: 'forge', minecraft: '1.16.5', java: 8, buildProfile: 'forge-classic',
+                      dependencies: [forge: '36.2.42']]
+        String version = '1.5.1+mc1.16.5-forge'
+        String metadata = 'META-INF/mods.toml'
+        metadataTemplate('adapters/forge/classic/src/main', metadata, 'forge="${forge_range}"\nminecraft="${minecraft_range}"')
+        Map entries = [
+                (metadata): 'forge="[36.2.42,)"\nminecraft="[1.16.5]"'.bytes,
+                'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nMixinConfigs: cbbg.mixins.json\n\n'.bytes,
+                'example/Core.class': header(52), 'example/mixin/RenderMixin.class': header(52),
+                'com/qb20nh/cbbg/CbbgForge.class': header(52),
+                'com/qb20nh/cbbg/render/ForgeDither.class': header(52),
+                'cbbg.mixins.json': json(s.mixin + [compatibilityLevel: 'JAVA_8']),
+                'cbbg.refmap.json': json([mappings: ['example/mixin/RenderMixin': [render: 'func_123_a']]])
+        ]
+        def verify = { Map binary ->
+            archive(s.artifact, binary)
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact),
+                    sources: reference(s.sources), source_inventory: reference(s.inventoryFile)], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
+        fails('Unexpected Forge nested JARs') { verify(entries + ['extras.jar': new byte[0]]) }
+        fails('Unexpected Forge nested JARs') { verify(entries + ['META-INF/jarjar/metadata.json': json([:])]) }
+        fails('Missing or invalid resource') { verify(entries.findAll { it.key != 'cbbg.refmap.json' }) }
+        fails('Missing Forge Mixin mappings') { verify(entries + ['cbbg.refmap.json': json([mappings: [:]])]) }
+    }
+
     @Test void forgeCandidateChecksLoaderMetadataAndPinnedMixinExtras() {
         Map s = specimen()
         File extras = new File(root, 'mixinextras-forge-0.5.3.jar')
         archive(extras, ['dependency/Extra.class': header(52)])
-        Map target = [loader: 'forge', minecraft: '1.20.1', java: 17,
+        Map target = [loader: 'forge', minecraft: '1.20.1', java: 17, buildProfile: 'forge-classic',
                       dependencies: [forge: '47.4.23', earlyNeoForge: '47.1.106',
                                      mixinExtras: '0.5.3', mixinExtrasSha256: hash(extras.bytes)]]
         String metadata = 'META-INF/mods.toml'
-        metadataTemplate('adapters/forge/1.20.1/src/main', metadata,
+        metadataTemplate('adapters/forge/classic/src/main', metadata,
                 'version="${version}"\nloaderVersion="[${loader_major},)"\nforge="${forge_range}"\nminecraft="${minecraft_range}"\n')
         String version = '1.5.1+mc1.20.1-forge'
         byte[] processed = ('version="' + version + '"\nloaderVersion="[47,)"\n' +
@@ -204,13 +357,23 @@ class PackageChecksTest {
         fails('Packaged MixinExtras differs') { verify(entries + [(nested): 'changed dependency'.bytes]) }
     }
 
-    @Test void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages() {
+    @ParameterizedTest
+    @ValueSource(strings = ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])
+    void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
-        Map target = [loader: 'neoforge', minecraft: '26.3', java: 25,
-                      dependencies: [loader: '26.3.0.118']]
+        boolean gl3 = minecraft == '1.21.1'
+        boolean worldClear = minecraft == '26.1.2'
+        boolean textureFormat = worldClear || minecraft == '1.21.11'
+        int java = gl3 || minecraft == '1.21.11' ? 21 : 25
+        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118', '26.4': '26.4.0.31-beta']
+        String loader = loaders[minecraft]
+        Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],
+                      renderer: gl3 ? 'gl3' : textureFormat ? 'blaze-texture-format' : minecraft == '26.2' ? 'blaze-gpu-format' : 'renderpearl']
+        String mixinConfig = NeoForgeSources.mixinConfig(target)
+        String secondConfig = gl3 ? 'cbbg_lib.gl3.mixins.json' : 'cbbg.world-clear.mixins.json'
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
-        String main = 'adapters/neoforge/26.3/src/main'
+        String main = "adapters/neoforge/${minecraft == '26.4' ? '26.3' : minecraft}/src/main"
         String english = 'assets/cbbg/lang/en_us.json'
         String korean = 'assets/cbbg/lang/ko_kr.json'
         String icon = 'assets/cbbg/icon.png'
@@ -223,22 +386,48 @@ class PackageChecksTest {
         metadataTemplate(main, metadata,
                 'modVersion="${modVersion}"\nminecraft="${minecraft}"\nneoforge="${neoforge}"\nlibrary="${libraryVersion}"\n')
         metadataTemplate(main, transformer, 'public example.Target\n')
-        metadataTemplate('adapters/neoforge/26.3/src/library', metadata, 'version="${libraryVersion}"\n')
-        String libraryVersion = '1.0.0-beta.2+mc26.3-neoforge'
-        String version = '1.5.1+mc26.3-neoforge'
+        metadataTemplate(gl3 ? 'adapters/neoforge/1.21.1/src/library' : 'adapters/neoforge/26.3/src/library',
+                metadata, 'version="${libraryVersion}"\n')
+        String libraryVersion = "1.0.0-beta.2+mc${minecraft}-neoforge"
+        String version = "1.5.1+mc${minecraft}-neoforge"
         File library = new File(root, 'cbbg-lib-' + libraryVersion + '.jar')
         Map libraryEntries = [(metadata): ('version="' + libraryVersion + '"\n').getBytes('UTF-8'),
                               'META-INF/MANIFEST.MF': ('Manifest-Version: 1.0\n' +
                                       'Automatic-Module-Name: com.qb20nh.cbbg.lib\n\n').bytes]
+        String shaderPath = gl3 ? 'assets/minecraft/shaders/core/' : 'assets/cbbg/shaders/core/'
+        String demoShader = shaderPath + 'cbbg_demo.fsh'
+        if (gl3) {
+            File source = new File(root, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')
+            source.parentFile.mkdirs()
+            source.bytes = 'void dither() {}'.bytes
+            libraryEntries['assets/minecraft/shaders/include/cbbg_dither.glsl'] = source.bytes
+        }
+        if (textureFormat || gl3) {
+            String renderer = gl3 ? 'gl3' : 'gpu'
+            List<String> shaders = ['cbbg_dither.fsh', 'cbbg_demo.fsh']
+            if (gl3) shaders += ['cbbg_dither.json', 'cbbg_demo.json']
+            shaders.each { String file ->
+                String name = shaderPath + file
+                File shader = new File(root, 'libraries/fabric/src/' + renderer + '/resources/' + name)
+                shader.parentFile.mkdirs()
+                shader.bytes = '#version 150\n'.bytes
+                libraryEntries[name] = shader.bytes
+            }
+        }
         String nested = 'META-INF/jarjar/' + library.name
         Map entries = s.binary.findAll { !(it.key in ['fabric.mod.json', 'cbbg.mixins.json']) } + [
-                (metadata): ('modVersion="' + version + '"\nminecraft="26.3"\nneoforge="26.3.0.118"\n' +
-                        'library="' + libraryVersion + '"\n').getBytes('UTF-8'),
+                (metadata): ('modVersion="' + version + '"\nminecraft="' + minecraft + '"\nneoforge="' + loader +
+                        '"\nlibrary="' + libraryVersion + '"\n').getBytes('UTF-8'),
                 (transformer): 'public example.Target\n'.bytes,
-                'cbbg.renderpearl.mixins.json': json(s.mixin)
+                (mixinConfig): json(s.mixin + [compatibilityLevel: 'JAVA_' + java]),
+                'example/Client.class': header(java + 44), 'example/mixin/RenderMixin.class': header(java + 44)
         ] + shared
-        def verify = { Map binary, String libraryClass, boolean corruptBinding = false ->
-            archive(library, libraryEntries + [(libraryClass): header(69)])
+        if (worldClear || gl3) {
+            entries[secondConfig] = json(s.mixin + [compatibilityLevel: 'JAVA_' + java, client: ['ExtraMixin']])
+            entries['example/mixin/ExtraMixin.class'] = header(java + 44)
+        }
+        def verify = { Map binary, String libraryClass, boolean corruptBinding = false, Map extraLibrary = [:] ->
+            archive(library, libraryEntries + [(libraryClass): header(java + 44)] + extraLibrary)
             String label = MessageDigest.getInstance('MD5').digest(library.bytes).encodeHex().toString()
             if (corruptBinding) {
                 label = '0' * 32
@@ -250,13 +439,27 @@ class PackageChecksTest {
                     source_inventory: reference(s.inventoryFile), library: reference(library),
                     library_release: 'lib/v1.0.0-beta.2'], target, version, root)
         }
-        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries, 'library/Lib.class').metadata)
+        int mixinCount = worldClear || gl3 ? 2 : 1
+        assertEquals([declared_classes: mixinCount, mixin_configs: mixinCount], verify(entries, 'library/Lib.class').metadata)
+        if (worldClear || gl3) {
+            fails('Missing or invalid resource: ' + secondConfig) {
+                verify(entries.findAll { it.key != secondConfig }, 'library/Lib.class')
+            }
+        }
+        if (textureFormat || gl3) {
+            fails('Packaged NeoForge shader differs from source: ' + demoShader) {
+                verify(entries, 'library/Lib.class', false, [(demoShader): '#version 330\n'.bytes])
+            }
+        }
         fails('Missing archive entry: ' + korean) { verify(entries.findAll { it.key != korean }, 'library/Lib.class') }
         fails('Packaged NeoForge resource differs from source: ' + english) {
             verify(entries + [(english): json([title: 'Changed'])], 'library/Lib.class')
         }
         fails('Missing archive entry: ' + icon) { verify(entries.findAll { it.key != icon }, 'library/Lib.class') }
         fails('access transformer differs') { verify(entries + [(transformer): 'different\n'.bytes], 'library/Lib.class') }
+        fails('Missing or invalid resource: ' + mixinConfig) {
+            verify(entries.findAll { it.key != mixinConfig }, 'library/Lib.class')
+        }
         fails('Unexpected NeoForge JarJar') { verify(entries, 'library/Lib.class', true) }
         fails('split packages') { verify(entries, 'example/Lib.class') }
     }

@@ -17,6 +17,12 @@ class TargetCatalogTest {
         (Map) data.targets.find { it.id == id }
     }
 
+    private static TargetCatalog withPendingTarget() {
+        Map data = copyData()
+        target(data, '26.4-fabric').implemented = false
+        new TargetCatalog(data)
+    }
+
     private static void rejects(Map data, String message) {
         IllegalArgumentException error = assertThrows(IllegalArgumentException) {
             new TargetCatalog(data)
@@ -44,7 +50,7 @@ class TargetCatalogTest {
         assertEquals(owners, catalog.matrix(implemented.join(','), true)*.id)
         assertEquals(['26.3-fabric'], catalog.matrix('26.3-fabric', true)*.id)
         assertEquals(['26.3-neoforge'], catalog.artifacts('26.3-neoforge')*.id)
-        assertEquals(['1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge'],
+        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge', '26.4-neoforge'],
                 catalog.selectProfile('neoforge-modern')*.id)
         assertEquals(['26.3-fabric', '26.3-quilt'], catalog.select('26.3-quilt,26.3-fabric')*.id)
         assertEquals(['26.3-fabric'], catalog.artifacts('26.3-quilt,26.3-fabric')*.id)
@@ -58,10 +64,12 @@ class TargetCatalogTest {
         assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'],
                 catalog.matrix('26.1.2-fabric,26.1.1-fabric,26.1-fabric')[0].runtimeTargets)
         assertEquals(['26.1-fabric'], catalog.artifacts('26.1.2-quilt')*.id)
-        assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'] as Set,
-                catalog.releaseTargets(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric']).keySet())
-        assertThrows(IllegalArgumentException) {
-            catalog.releaseTargets(['26.1.1-fabric', '26.1.2-fabric'])
+        def shared = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.1.2-quilt']
+        assertEquals(shared as Set, catalog.releaseTargets(shared).keySet())
+        shared.each { omitted ->
+            assertThrows(IllegalArgumentException) {
+                catalog.releaseTargets(shared - omitted)
+            }
         }
     }
 
@@ -120,7 +128,7 @@ class TargetCatalogTest {
         }
         assertTrue(assertThrows(IllegalArgumentException) { catalog.select('unknown') }
                 .message.contains('Unknown targets'))
-        assertTrue(assertThrows(IllegalArgumentException) { catalog.matrix('26.3-quilt', true) }
+        assertTrue(assertThrows(IllegalArgumentException) { withPendingTarget().matrix('26.4-fabric', true) }
                 .message.contains('not implemented'))
         Map pending = copyData()
         target(pending, '26.3-fabric').implemented = false
@@ -156,7 +164,7 @@ class TargetCatalogTest {
         String unknown = assertThrows(IllegalArgumentException) { catalog.select('26.3') }.message
         assertTrue(unknown.contains('26.3-fabric'), unknown)
         assertTrue(unknown.contains('targets.json'), unknown)
-        String pending = assertThrows(IllegalArgumentException) { catalog.select('26.3-quilt', true) }.message
+        String pending = assertThrows(IllegalArgumentException) { withPendingTarget().select('26.4-fabric', true) }.message
         assertTrue(pending.contains('26.3-fabric'), pending)
         assertTrue(pending.contains('Implemented targets'), pending)
         String missing = assertThrows(IllegalArgumentException) {
@@ -224,7 +232,8 @@ class TargetCatalogTest {
                 '26.4-pre-2': '26.4-pre.2'
         ].each { minecraft, dependency ->
             Map data = copyData()
-            Map preview = target(data, '26.4-pre-2-fabric')
+            Map preview = target(data, '26.4-fabric')
+            preview.implemented = false
             preview.minecraft = minecraft
             preview.id = minecraft + '-fabric'
             preview.minecraftDependency = dependency

@@ -104,14 +104,21 @@ public final class EarlyStartupGameTest implements FabricClientGameTest {
           throw new AssertionError("Noise settings were not saved");
         }
         context.takeScreenshot("early-lifecycle-" + backend);
-        command(context, "format set rgba32f");
+        command(context, "mode set disabled");
+        context.waitFor(
+            client ->
+                Objects.requireNonNull(client.gameRenderer.mainRenderTarget().getColorTexture())
+                        .getFormat()
+                    == GpuFormat.RGBA8_UNORM,
+            600);
+        command(context, "mode set enabled");
         context.waitFor(
             client ->
                 hasFormat(
                     Objects.requireNonNull(
                         client.gameRenderer.mainRenderTarget().getColorTexture()),
-                    GpuFormat.RGBA32_FLOAT,
-                    GL30.GL_RGBA32F),
+                    GpuFormat.RGBA16_FLOAT,
+                    GL30.GL_RGBA16F),
             600);
         long afterFormat = draws.get();
         context.waitFor(client -> draws.get() > afterFormat, 600);

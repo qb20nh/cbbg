@@ -81,14 +81,17 @@ class FabricSourcesTest {
         assertFalse(layout.main.resources.any { FabricSources.contains(it, shader) }, id)
     }
 
-    @Test void selectsTheGuiGraphicsCanvasOnlyForItsMinecraftVersions() {
+    @Test void selectsSharedSettingsWidgetsAndVersionSpecificCanvas() {
         File root = new File(System.getProperty('cbbg.repository'))
         Map catalog = new JsonSlurper().parse(new File(root, 'targets.json'))
+        String widgets = 'adapters/fabric/shared/src/main/java/' +
+                'com/qb20nh/cbbg/config/gui/CbbgConfigWidgets.java'
         String canvas = 'adapters/minecraft/gui-graphics/src/main/java/' +
                 'com/qb20nh/cbbg/config/gui/GuiGraphicsCanvas.java'
         ['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'].each { id ->
             Map target = catalog.targets.find { it.id == id }
             Map layout = FabricSources.layout(target, target)
+            assertEquals(1, layout.main.java.count { FabricSources.contains(it, widgets) }, id)
             assertEquals(id in ['1.21.1-fabric', '1.21.11-fabric'],
                     layout.main.java.any { FabricSources.contains(it, canvas) })
         }

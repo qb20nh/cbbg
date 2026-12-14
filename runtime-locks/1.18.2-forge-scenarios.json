@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "target": "1.18.2-forge",
+  "additionalRuns": [
+    { "suite": "lifecycle" },
+    { "suite": "pixels" },
+    { "suite": "shader-recovery" },
+    { "suite": "allocation-fallback" },
+    { "suite": "locales" },
+    { "suite": "commands" },
+    { "suite": "cache-lifecycle" },
+    { "suite": "notifications-both" },
+    { "suite": "notifications-chat" },
+    { "suite": "notifications-toast" },
+    { "suite": "notifications-none" }
+  ]
+}

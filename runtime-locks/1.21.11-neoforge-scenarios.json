@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "target": "1.21.11-neoforge",
+  "ordinaryMetadata": "adapters/neoforge/native-window/src/packagedSmoke/resources/META-INF/neoforge.mods.toml",
+  "scope": "installed-smoke",
+  "profiles": {
+    "none": {
+      "backends": ["opengl"],
+      "dependencies": []
+    },
+    "sodium": {
+      "backends": ["opengl"],
+      "dependencies": ["sodium"]
+    }
+  },
+  "additionalRuns": []
+}

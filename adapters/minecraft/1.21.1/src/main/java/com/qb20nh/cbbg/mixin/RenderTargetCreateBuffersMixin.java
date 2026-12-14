@@ -24,8 +24,8 @@ public abstract class RenderTargetCreateBuffersMixin {
     var scoped = MenuBlurGuard.getActiveFormat();
     if (!main && scoped == null && !cbbg$isRenderScaleTarget(width, height)) return;
     var requested = scoped != null ? scoped : CbbgConfig.get().pixelFormat();
-    if (MainTargetFormatSupport.getEffective(requested) == CbbgConfig.PixelFormat.RGBA8) return;
     try {
+      if (MainTargetFormatSupport.getEffective(requested) == CbbgConfig.PixelFormat.RGBA8) return;
       MainTargetFormatSupport.allocate(target, requested, main);
     } catch (RuntimeException failure) {
       target.destroyBuffers();

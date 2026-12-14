@@ -38,6 +38,24 @@ class FabricCandidateAcceptanceTest {
         }
     }
 
+    @Test void quiltAliasesUseTheirFabricOwnersDriver() {
+        ['gl2', 'classic-gl', 'gl3', 'blaze-texture-format', 'renderpearl'].each { renderer ->
+            Map alias = [loader: 'quilt', renderer: renderer]
+            boolean classic = renderer in ['gl2', 'classic-gl']
+            assertEquals(classic, FabricCompatibilityProbe.usesClassicDriver(alias))
+            assertEquals(!classic, FabricCandidateAcceptance.usesGameTest(alias))
+            alias.putAll([id: 'test-quilt', dependencies: [fabricApi: 'test']])
+            Map spec = [root: directory, target: alias, runtime: [:], strict: true, optionalMods: [:],
+                        classicScenario: classic ? 'world' : null, gametest: classic ? null : directory,
+                        api: directory]
+            List command = FabricCompatibilityProbe.launcherCommand(spec, directory, directory, directory, ':1', true)
+            assertEquals(classic, command.contains('--classic-scenario'))
+            assertEquals(!classic, command.contains('--gametest-api'))
+            assertFalse(command.contains('--loader-version'))
+            assertFalse(command.contains('--fabric-api-version'))
+        }
+    }
+
     @Test void extractsOnlyAValidGametestApiVersion() {
         String prefix = 'net.fabricmc.fabric-api:fabric-client-gametest-api-v1:'
         String id = '26.1-fabric'

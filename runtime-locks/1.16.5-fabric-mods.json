@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "target": "1.16.5-fabric",
+  "verification": "The candidate downloader verified the Modrinth primary JARs against these SHA-256 digests.",
+  "dependencies": {
+    "fabricApi": {
+      "pin": "0.42.0+1.16",
+      "sha256": "3df8dd503f35aa0ac9fab8ad9f9a369fdfd0b1ab544af19a3d626d948fb4586c",
+      "source": "https://api.modrinth.com/v2/version_file/20defa796ea605fbad3285a7216c3bf8ac88bffbd0eee997c77e49dd6fbcf86631ef4ab75ab571d3d402181d1aa5c2bd945985a5119b411ef014b31c4ee1a5fb?algorithm=sha512"
+    },
+    "modMenu": {
+      "pin": "1.16.23",
+      "sha256": "40b479cef1c6d80363840bad1164deff8a3468ec125815c47aec4aa0575bcc58",
+      "source": "https://api.modrinth.com/v2/version_file/c7d28a070319e0019e85fd4fe69cf90eab9ad8350204e4723a00870aba9b98f487113102b10769129abdcffa1c0b796e63719a29137dd642a0ebef42860049f7?algorithm=sha512"
+    },
+    "sodium": {
+      "pin": "mc1.16.5-0.2.0",
+      "sha256": "1e2060d4cf8e3d91db05af79b7f2939f1d5bd1b9cbacb27730aa9e23b346832d",
+      "source": "https://api.modrinth.com/v2/version_file/de0ec6cc85a9b90a4a2dc43ca81db962691cb95362bde8db54115c8fadf257d97fc05267832b14f2e576af4743dfde9d79e3deeea0b46b2685085fa1e21d50ee?algorithm=sha512"
+    }
+  }
+}

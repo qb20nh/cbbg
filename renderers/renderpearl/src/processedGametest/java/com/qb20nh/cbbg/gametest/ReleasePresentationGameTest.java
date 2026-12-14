@@ -37,7 +37,7 @@ public final class ReleasePresentationGameTest implements FabricClientGameTest {
   private static final int WAIT_TICKS = 600;
   private static final Pattern FRAME = Pattern.compile("\\bstbn=(\\d+)/(\\d+)\\b");
   private static final Vector4f SOURCE =
-      new Vector4f(127.25f / 255, 127.25f / 255, 127.25f / 255, 0.375f);
+      new Vector4f(511f / 1024, 511f / 1024, 511f / 1024, 0.375f);
 
   @Override
   public void runTest(ClientGameTestContext context) {
@@ -52,12 +52,12 @@ public final class ReleasePresentationGameTest implements FabricClientGameTest {
         ReleaseClient.command(context, "stbn size " + SIZE);
         ReleaseClient.command(context, "stbn depth " + DEPTH);
         ReleaseClient.command(context, "stbn seed " + SEED);
-        ReleaseClient.command(context, "format set rgba32f");
+        ReleaseClient.command(context, "format set rgba16f");
         ReleaseClient.command(context, "stbn generate");
         ReleaseClient.awaitCache(context, SIZE, DEPTH, SEED);
         retainCache();
         ReleaseClient.command(context, "mode set enabled");
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         context.waitFor(client -> ready(client), WAIT_TICKS);
 
         long before = ProcessedRenderObservations.presentations();
@@ -114,7 +114,7 @@ public final class ReleasePresentationGameTest implements FabricClientGameTest {
 
         long stopped = ProcessedRenderObservations.draws();
         ReleaseClient.command(context, "mode set demo");
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         ReleaseClient.awaitDrawAfter(context, stopped);
         context.waitFor(client -> ready(client), WAIT_TICKS);
         screenshotPair(context, true, 2, "demo");
@@ -293,11 +293,11 @@ public final class ReleasePresentationGameTest implements FabricClientGameTest {
           int shift = channel * 8;
           int value =
               DitherReference.channel(
-                  127.25 / 255, noisePixel >>> shift & 255, strength, x, pair.width(), demo);
+                  511f / 1024, noisePixel >>> shift & 255, strength, x, pair.width(), demo);
           expected |= value << shift;
           configured |=
               DitherReference.channel(
-                      127.25 / 255,
+                      511f / 1024,
                       noisePixel >>> shift & 255,
                       configuredStrength,
                       x,

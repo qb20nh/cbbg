@@ -31,7 +31,7 @@ from fabric_legacy_scenarios import (LEGACY_CONFIG, LEGACY_EVIDENCE, LEGACY_OPTI
 from fabric_runtime_lock import resolve_fabric_command, verify_runtime
 from fabric_scenario_evidence import (STARTUP_CACHE_FILES, STARTUP_DRIVER, graphics_identity,
                                       validate_scenarios, validate_shutdown, validate_startup)
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, loader_profile, select_targets, uses_classic_fabric_driver
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,7 +88,7 @@ def java_identity(executable, *, legacy=False):
     version_output = (result.stdout + result.stderr).strip()
     if legacy:
         if 'version "1.8.0_' not in version_output:
-            raise ValueError('Legacy Fabric acceptance requires Java 8')
+            raise ValueError('This Fabric target requires Java 8')
         release = home.parent / 'release' if home.name == 'jre' else home / 'release'
         runtime = home / 'jre' if (home / 'jre').is_dir() else home
         files = {'release': release, 'rt.jar': runtime / 'lib/rt.jar',
@@ -136,11 +136,13 @@ def verify_external_library(candidate, library):
 
 def _parse_launch_options():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=[target['id'] for target in load_catalog()['targets']
-                                            if target['loader'] in ('fabric', 'legacy-fabric')
-                                            and target.get('buildProfile') in ('fabric-modern', 'fabric-upstream',
-                                                                              'fabric-classic', 'legacy-fabric')],
-                        default='26.3-fabric')
+    targets = load_catalog()['targets']
+    profiles = {t['id']: t.get('buildProfile') for t in targets}
+    parser.add_argument('--target', choices=[
+        t['id'] for t in targets if t['loader'] in ('fabric', 'legacy-fabric', 'quilt')
+        and profiles[t.get('artifactOf', t['id'])] in (
+            'fabric-modern', 'fabric-upstream', 'fabric-classic', 'legacy-fabric')],
+        default='26.3-fabric')
     for name in ('runtime', 'java', 'game-dir', 'candidate', 'driver',
                  'runtime-lock', 'dependency-lock', 'xdg-runtime-dir'):
         parser.add_argument('--' + name, type=Path, required=True)
@@ -217,6 +219,8 @@ def _validate_target_options(args, parser, classic, initial_config, *, legacy=Fa
 def _runtime_target(args, parser, target, gametest_version):
     if args.gametest_api_version and args.gametest_api_version != gametest_version:
         parser.error('GameTest API must match the catalog build dependency')
+    if target.get('loader') == 'quilt' and (args.loader_version or args.fabric_api_version):
+        parser.error('Quilt requires the catalog-pinned loader and API')
     if args.loader_version or args.fabric_api_version:
         target = dict(target, dependencies=dict(target['dependencies']))
         if args.loader_version:
@@ -285,12 +289,30 @@ def _validate_driver_selection(args, parser, expected, initial_config, classic):
 
 
 
-def _build_launch_command(args, get_minecraft_command, target, gametest_target, classic, runtime,
-                          game, evidence, identity, driver_id, probe_agent, *, legacy=False):
+def _gametest_jvm_arguments(args, target, gametest_target, evidence, driver_id):
     display_jvm_arguments = ['-DMC_DEBUG_ENABLED=true',
                              '-DMC_DEBUG_PREFER_WAYLAND=' + str(bool(args.wayland_display)).lower()]
+    jvm_arguments = [
+        '-Xmx2G', *display_jvm_arguments, '-Dfabric.client.gametest',
+        '-Dcbbg.test.dsa=' + (args.dsa_mode or 'auto'),
+        '-Dcbbg.test.restart=' + (args.restart_phase or ''),
+        '-Dfabric.client.gametest.modid=' + driver_id,
+        '-Dcbbg.test.backend=' + args.backend,
+        '-Dcbbg.test.artifact-target=' + (gametest_target.get('artifactOf') or gametest_target['id']),
+        '-Dcbbg.test.compat=' + args.compat,
+    ]
+    if 'modMenu' in target['dependencies']:
+        jvm_arguments.append('-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'])
+    jvm_arguments.append('-Dcbbg.test.evidence=' + str(evidence))
+    return jvm_arguments
+
+
+def _build_launch_command(args, get_minecraft_command, target, gametest_target, classic, runtime,
+                          game, evidence, identity, driver_id, probe_agent, *, legacy=False):
     width, height = classic_viewport(args.classic_scenario) if classic else (960, 540)
-    jvm_arguments = ['-XX:-CreateCoredumpOnCrash', '-Djava.awt.headless=true']
+    jvm_arguments = ['-Djava.awt.headless=true']
+    if target.get('java') != 8:
+        jvm_arguments.insert(0, '-XX:-CreateCoredumpOnCrash')
     if legacy:
         jvm_arguments = ['-Xms256m', '-Xmx1g', '-XX:ActiveProcessorCount=2',
                          '-Dcbbg.test.optimizedReport=' + str(evidence / LEGACY_EVIDENCE[2])]
@@ -303,23 +325,13 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
             if probe_agent == VMA_PROBE_AGENT:
                 jvm_arguments[-1] += '=' + str(game / 'mods/vulkanMod.jar')
     else:
-        jvm_arguments += [
-            '-Xmx2G', *display_jvm_arguments, '-Dfabric.client.gametest',
-            '-Dcbbg.test.dsa=' + (args.dsa_mode or 'auto'),
-            '-Dcbbg.test.restart=' + (args.restart_phase or ''),
-            '-Dfabric.client.gametest.modid=' + driver_id,
-            '-Dcbbg.test.backend=' + args.backend,
-            '-Dcbbg.test.artifact-target=' + (gametest_target.get('artifactOf') or gametest_target['id']),
-            '-Dcbbg.test.compat=' + args.compat,
-            '-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'],
-            '-Dcbbg.test.evidence=' + str(evidence),
-        ]
+        jvm_arguments += _gametest_jvm_arguments(args, target, gametest_target, evidence, driver_id)
     command = get_minecraft_command(identity, str(runtime), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
         'jvmArguments': jvm_arguments, 'customResolution': True,
         'resolutionWidth': str(width), 'resolutionHeight': str(height)})
-    if legacy:
+    if legacy or target.get('minecraft') == '1.16.5':
         command = resolve_fabric_command(runtime, identity, command)
     elif not classic:
         command += ['--graphicsBackend', args.backend, '--vulkanValidation', '--renderDebugLabels']
@@ -570,7 +582,7 @@ def main():
     parser, args = _parse_launch_options()
     initial_config = _read_initial_config(args, parser)
     target = select_targets(load_catalog(), args.target)[0]
-    classic = target.get('buildProfile') == 'fabric-classic'
+    classic = uses_classic_fabric_driver(target)
     legacy = target['loader'] == 'legacy-fabric'
     packaged = classic or legacy
     initial_config = _validate_target_options(args, parser, classic, initial_config, legacy=legacy)
@@ -591,12 +603,12 @@ def main():
     evidence = game / ('evidence-' + args.restart_phase if args.restart_phase else 'evidence')
     log_path = game / (args.restart_phase + '-launch.log' if args.restart_phase else 'launch.log')
     receipt_path = game / (args.restart_phase + '-probe.json' if args.restart_phase else 'probe.json')
-    identity = 'fabric-loader-' + target['dependencies']['loader'] + '-' + target['minecraft']
+    identity = loader_profile(target)
     probe_agent = vulkan_probe_agent(args.classic_scenario) if classic else None
     command, runtime_bytes = _build_launch_command(
         args, get_minecraft_command, target, gametest_target, classic, runtime,
         game, evidence, identity, driver_id, probe_agent, legacy=legacy)
-    java = java_identity(args.java, legacy=legacy)
+    java = java_identity(args.java, legacy=legacy or target['java'] == 8)
     environment = _launch_environment(args, classic)
 
     mods, sources = _stage_game_directory(args, game, dependencies, packaged)

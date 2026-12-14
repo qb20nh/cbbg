@@ -25,7 +25,7 @@ class CandidateManifestTest(unittest.TestCase):
                        'source_inventory': self.reference('inventory.json'),
                        'client_tests': {'catalog': self.reference('catalog.json')}}
         self.manifest = {'schema': 2, 'release': 'v1.4.0-rc.1', 'commit': 'a' * 40,
-                         'selected_targets': ['26.3-fabric'],
+                         'selected_targets': ['26.3-fabric', '26.3-quilt'],
                          'catalog_sha256': catalog_digest(self.catalog),
                          'targets': [self.target]}
         self.path = self.root / 'candidate.json'
@@ -34,7 +34,10 @@ class CandidateManifestTest(unittest.TestCase):
         return {'path': name, 'sha256': digest(self.root / name)}
 
     def write(self):
-        self.path.write_text(json.dumps(self.manifest))
+        manifest = self.manifest
+        if '26.3-quilt' in manifest['selected_targets'] and len(manifest['targets']) == 1:
+            manifest = dict(manifest, targets=[self.target, dict(self.target, id='26.3-quilt')])
+        self.path.write_text(json.dumps(manifest))
 
     def read(self):
         self.write()
@@ -106,7 +109,7 @@ class CandidateManifestTest(unittest.TestCase):
                 self.read()
 
     def test_targeted_release_accepts_shared_patch_runtimes(self):
-        selection = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric']
+        selection = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.1.2-quilt']
         self.manifest['selected_targets'] = selection
         self.manifest['targets'] = []
         for identifier in selection:
@@ -179,13 +182,18 @@ class CandidateManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceError, 'schema 2'):
             self.read()
         self.manifest['schema'] = 2
+        self.manifest['selected_targets'] = ['26.3-fabric']
+        with self.assertRaisesRegex(EvidenceError, 'omits a shared-artifact runtime: 26[.]3-quilt'):
+            self.read()
         self.manifest['selected_targets'] = ['26.2-fabric']
+        with self.assertRaisesRegex(EvidenceError, 'omits a shared-artifact runtime: 26[.]2-quilt'):
+            self.read()
+        self.manifest['selected_targets'].append('26.2-quilt')
         with self.assertRaisesRegex(EvidenceError, 'catalog or target selection'):
             self.read()
 
     def test_shared_runtime_requires_matching_artifact_and_sources(self):
         self.utilities()
-        self.manifest['selected_targets'].append('26.3-quilt')
         quilt = copy.deepcopy(self.target)
         quilt['id'] = '26.3-quilt'
         self.manifest['targets'].append(quilt)

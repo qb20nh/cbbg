@@ -45,8 +45,19 @@ class CbbgConfigPersistenceTest {
     assertEquals(config.hashCode(), loaded.hashCode());
     String json = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     assertTrue(json.contains("\"mode\": \"DEMO\""));
-    assertTrue(json.contains("\"pixelFormat\": \"RGBA32F\""));
+    assertTrue(json.contains("\"pixelFormat\": \"RGBA16F\""));
     assertTrue(json.contains("\"stbnSeed\": -9223372036854775808"));
+  }
+
+  @Test
+  void legacyPrecisionLoadsAsHalfWithoutRewritingOtherSettings() throws Exception {
+    String old = "{\"pixelFormat\":\"RGBA32F\",\"mode\":\"DEMO\",\"stbnSeed\":42}";
+    Path path = write(old);
+    CbbgConfig config = CbbgConfig.load(path, (message, error) -> fail(message));
+    assertEquals(CbbgConfig.PixelFormat.RGBA16F, config.pixelFormat());
+    assertEquals(CbbgConfig.Mode.DEMO, config.mode());
+    assertEquals(42, config.stbnSeed());
+    assertEquals(old, new String(Files.readAllBytes(path), StandardCharsets.UTF_8));
   }
 
   @Test

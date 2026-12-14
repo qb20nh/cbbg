@@ -1,0 +1,7 @@
+{
+  "falsepattern/com.mojang-brigadier-1.0.18.jar": "edc4926aa4b49010f6e7ac46efd623fb38f9517344d26f6251d79a26a9738c0b",
+  "falsepattern/fplib_deploader.jar": "272234bfca7a9c7b75ecbcf90ad6dd0fb63dd3d7cb45011061387558d317cae4",
+  "falsepattern/it.unimi.dsi-fastutil-8.5.18.jar": "9094ae67d01d0ad246f886f11ad557fc2e79c72cbf3feed83e1512a8ae90a74a",
+  "falsepattern/org.joml-joml-1.10.8.jar": "bf19510145178df82cd3bd37edd514c13f411531ec5545299fd3abcbc98fe7c2",
+  "falsepattern/xyz.wagyourtail.jvmdowngrader-jvmdowngrader-java-api-1.3.5-downgraded-8.jar": "905c4616c587b8e4392b97b2d893340f05568a07b539a39203237a43b711ac1c"
+}

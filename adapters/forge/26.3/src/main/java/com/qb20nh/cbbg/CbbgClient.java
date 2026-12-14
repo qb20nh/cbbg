@@ -6,6 +6,7 @@ import com.qb20nh.cbbg.compat.sulkan.ShaderCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.config.gui.CbbgConfigScreen;
 import com.qb20nh.cbbg.render.DitherController;
+import com.qb20nh.cbbg.render.ForgeHudText;
 import com.qb20nh.cbbg.render.GenerationNotifications;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -57,9 +58,8 @@ public final class CbbgClient {
                       int centerX = graphics.guiWidth() / 2;
                       Component left = Component.translatable("cbbg.hud.demo.left");
                       Component right = Component.translatable("cbbg.hud.demo.right");
-                      graphics.text(
-                          font, left, centerX - 6 - font.width(left), 6, 0xFFFFFFFF, true);
-                      graphics.text(font, right, centerX + 6, 6, 0xFFFFFFFF, true);
+                      ForgeHudText.draw(graphics, font, left, centerX - 6 - font.width(left));
+                      ForgeHudText.draw(graphics, font, right, centerX + 6);
                     }));
   }
 }

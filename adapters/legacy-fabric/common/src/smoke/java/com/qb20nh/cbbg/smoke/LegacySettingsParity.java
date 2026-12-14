@@ -86,25 +86,17 @@ final class LegacySettingsParity extends CbbgConfigScreen {
     CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
     render(-1, -1, 0);
     require(
-        button(0).active && button(8).active && !button(1).active && !button(5).active,
+        button(0).active && button(8).active && !button(2).active && !button(5).active,
         "Disabled mode controls were not locked");
     CbbgConfig before = CbbgConfig.get();
-    click(1);
+    slider(2, true);
     seed("123");
     require(before.equals(CbbgConfig.get()), "Locked controls changed config");
     click(0);
     require(
-        CbbgConfig.get().mode() != CbbgConfig.Mode.DISABLED && button(1).active,
+        CbbgConfig.get().mode() != CbbgConfig.Mode.DISABLED && button(2).active,
         "Mode did not unlock controls immediately");
-    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
-    click(1);
-    require(
-        CbbgConfig.get().pixelFormat() == CbbgConfig.PixelFormat.RGBA16F,
-        "Format no longer stays on RGBA16F");
-    click(1);
-    require(
-        CbbgConfig.get().pixelFormat() == CbbgConfig.PixelFormat.RGBA16F,
-        "Repeated format selection did not stay on RGBA16F");
+    require(button(1) == null, "Unexpected format selector");
     slider(2, false);
     require(CbbgConfig.get().strength() == 0.5f, "Minimum strength mismatch");
     slider(2, true);

@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from fabric_runtime_lock import capture_runtime, resolve_fabric_command, verify_runtime
+from fabric_runtime_lock import capture_runtime, fabric_1165_libraries, resolve_fabric_command, verify_runtime
 
 
 class RuntimeLockTests(unittest.TestCase):
@@ -36,6 +36,27 @@ class RuntimeLockTests(unittest.TestCase):
         verify_runtime(self.root, 'fabric', self.command, lock)
         self.assertNotIn('must-not-be-recorded', json.dumps(lock))
         self.assertEqual(lock['classpath'], ['libraries/loader.jar', 'versions/base/base.jar'])
+
+    def test_1165_installer_hashes_match_the_locked_classpath(self):
+        lock_path = Path(__file__).resolve().parents[2] / 'runtime-locks/1.16.5-fabric-linux-x86_64.json'
+        lock = json.loads(lock_path.read_text())
+        for old, new, digest in fabric_1165_libraries():
+            self.assertNotIn('libraries/' + old.as_posix(), lock['classpath'])
+            path = 'libraries/' + new.as_posix()
+            self.assertEqual(lock['classpath'].count(path), 1)
+            self.assertEqual(lock['files'][path], digest)
+
+    def test_1165_replaces_only_exact_vanilla_library_paths_in_place(self):
+        (self.root / 'versions/fabric/fabric.json').write_text(json.dumps({'inheritsFrom': '1.16.5'}))
+        jars = ['net/sf/jopt-simple/jopt-simple/5.0.3/jopt-simple-5.0.3.jar',
+                'org/apache/logging/log4j/log4j-api/2.8.1/log4j-api-2.8.1.jar',
+                'org/apache/logging/log4j/log4j-core/2.8.1/log4j-core-2.8.1.jar']
+        paths = [str(self.root / 'libraries' / jar) for jar in jars]
+        other = str(self.root / 'libraries/other/log4j-core-2.8.1.jar')
+        command = ['java', '-cp', os.pathsep.join([other, *paths]), 'Main']
+        expected = [p.replace('5.0.3', '5.0.4').replace('2.8.1', '2.25.3') for p in paths]
+        self.assertEqual(resolve_fabric_command(self.root, 'fabric', command),
+                         ['java', '-cp', os.pathsep.join([other, *expected]), 'Main'])
 
     def test_nonlegacy_profile_preserves_the_launcher_command(self):
         self.assertEqual(resolve_fabric_command(self.root, 'fabric', self.command), self.command)

@@ -8,12 +8,10 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.*;
 import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.*;
 import com.mojang.blaze3d.vulkan.*;
 import com.qb20nh.cbbg.mixin.CommandEncoderAccessor;
-import com.qb20nh.cbbg.mixin.VulkanCommandEncoderAccessor;
 import it.unimi.dsi.fastutil.longs.LongList;
 import java.nio.ByteBuffer;
 import java.util.Optional;
@@ -125,18 +123,7 @@ public final class VulkanWindowPresentation {
     try (var stack = MemoryStack.stackPush()) {
       var command = encoder.allocateAndBeginTransientCommandBuffer();
       target.begin(device.vkDevice(), command, images, index, format, width, height, stack);
-      var area = new RenderPass.RenderArea(0, 0, width, height);
-      var backend =
-          new VulkanRenderPass(
-              device,
-              encoder,
-              command,
-              ((VulkanCommandEncoderAccessor) encoder).cbbg$checkpoints(),
-              area,
-              width,
-              height,
-              false,
-              () -> "CBBG window dither");
+      var backend = WindowRenderPass.create(device, encoder, command, width, height);
       try {
         backend.setPipeline(pipeline);
         backend.bindTexture(

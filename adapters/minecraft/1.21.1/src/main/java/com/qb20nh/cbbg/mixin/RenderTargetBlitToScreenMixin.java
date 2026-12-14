@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(RenderTarget.class)
 public abstract class RenderTargetBlitToScreenMixin {
-  @Inject(method = "blitToScreen(IIZ)V", at = @At("HEAD"), cancellable = true)
+  // Run before Sodium can cancel the same HEAD injection at the default order (1000).
+  @Inject(method = "blitToScreen(IIZ)V", at = @At("HEAD"), cancellable = true, order = 900)
   @SuppressWarnings("ReferenceEquality") // Only the client's main framebuffer is presented.
   private void cbbg$present(int width, int height, boolean disableBlend, CallbackInfo info) {
     var target = (RenderTarget) (Object) this;

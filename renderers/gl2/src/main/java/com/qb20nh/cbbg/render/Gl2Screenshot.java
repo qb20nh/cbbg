@@ -2,14 +2,12 @@ package com.qb20nh.cbbg.render;
 
 import java.nio.ByteBuffer;
 import java.util.function.IntConsumer;
-import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GLContext;
 
 /** Converts the main float target before vanilla's texture readback and PNG encoding. */
 public final class Gl2Screenshot {
@@ -23,17 +21,14 @@ public final class Gl2Screenshot {
       IntConsumer activeTexture,
       IntConsumer bindTexture,
       Runnable read) {
-    ContextCapabilities caps = GLContext.getCapabilities();
-    boolean separate =
-        caps.OpenGL30 || caps.GL_ARB_framebuffer_object || caps.GL_EXT_framebuffer_blit;
+    Gl2Capabilities caps = new Gl2Capabilities();
+    boolean separate = caps.splitBindings;
     int draw = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
     int input = separate ? GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING) : draw;
     int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
     int unit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
     int matrix = GL11.glGetInteger(GL11.GL_MATRIX_MODE);
-    boolean pixelBuffers =
-        GLContext.getCapabilities().OpenGL21
-            || GLContext.getCapabilities().GL_ARB_pixel_buffer_object;
+    boolean pixelBuffers = Gl2Capabilities.pixelBuffers();
     int pack = pixelBuffers ? GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING) : 0;
     int unpack = pixelBuffers ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
     activeTexture.accept(GL13.GL_TEXTURE0);

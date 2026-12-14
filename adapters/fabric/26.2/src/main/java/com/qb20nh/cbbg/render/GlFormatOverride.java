@@ -1,7 +1,11 @@
 package com.qb20nh.cbbg.render;
 
+import com.mojang.blaze3d.GpuFormat;
+import com.qb20nh.cbbg.CbbgClient;
+import com.qb20nh.cbbg.config.CbbgConfig;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.opengl.GL30;
 
 /**
  * Thread-local guard used to scope OpenGL format overrides to a specific texture allocation call.
@@ -19,6 +23,20 @@ public final class GlFormatOverride {
       ThreadLocal.withInitial(() -> null);
 
   private GlFormatOverride() {}
+
+  /** Returns null to leave Minecraft's format selection unchanged. */
+  public static @Nullable Integer internalFormat(GpuFormat format) {
+    Integer forced = getForcedFormat();
+    if (forced != null) return forced;
+    if (!CbbgClient.isEnabled() || !isMainTargetColor() || format != GpuFormat.RGBA8_UNORM) {
+      return null;
+    }
+    return switch (MainTargetFormatSupport.getEffective(CbbgConfig.get().pixelFormat())) {
+      case RGBA16F -> GL30.GL_RGBA16F;
+      case RGBA32F -> GL30.GL_RGBA32F;
+      case RGBA8 -> null;
+    };
+  }
 
   public static void pushMainTargetColor() {
     MAIN_TARGET_COLOR_DEPTH.set(MAIN_TARGET_COLOR_DEPTH.get() + 1);

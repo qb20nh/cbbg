@@ -49,7 +49,7 @@ public final class WorldPixelsGameTest implements FabricClientGameTest {
             if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
             CbbgConfig.setMode(
                 disabledControl ? CbbgConfig.Mode.DISABLED : CbbgConfig.Mode.ENABLED);
-            CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F);
+            CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
             CbbgConfig.setStrength(2);
           });
       context.waitFor(
@@ -59,7 +59,7 @@ public final class WorldPixelsGameTest implements FabricClientGameTest {
                   && Objects.requireNonNull(
                               client.gameRenderer.mainRenderTarget().getColorTexture())
                           .getFormat()
-                      == (disabledControl ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA32_FLOAT),
+                      == (disabledControl ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA16_FLOAT),
           600);
       context.waitTicks(20);
       if (disabledControl) {
@@ -144,7 +144,7 @@ public final class WorldPixelsGameTest implements FabricClientGameTest {
             noiseImage.writeToFile(directory.resolve("noise.png"));
             var buffer =
                 RenderSystem.getDevice()
-                    .createBuffer(() -> "CBBG world float readback", 9, (long) width * height * 16);
+                    .createBuffer(() -> "CBBG world float readback", 9, (long) width * height * 8);
             RenderSystem.getDevice()
                 .createCommandEncoder()
                 .copyTextureToBuffer(
@@ -155,10 +155,11 @@ public final class WorldPixelsGameTest implements FabricClientGameTest {
                       try (var mapped = buffer.map(true, false)) {
                         var bytes = mapped.data().order(ByteOrder.nativeOrder());
                         float[] values = new float[width * height * 4];
-                        bytes.asFloatBuffer().get(values);
-                        byte[] retained = new byte[values.length * 4];
+                        for (int i = 0; i < values.length; i++)
+                          values[i] = Float.float16ToFloat(bytes.getShort(i * Short.BYTES));
+                        byte[] retained = new byte[values.length * Short.BYTES];
                         bytes.get(retained);
-                        Files.write(directory.resolve("source-rgba32f.bin"), retained);
+                        Files.write(directory.resolve("source-rgba16f.bin"), retained);
                         source.complete(values);
                       } catch (Throwable failure) {
                         source.completeExceptionally(failure);

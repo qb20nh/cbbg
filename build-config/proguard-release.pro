@@ -4,6 +4,7 @@
 -keep class com.qb20nh.cbbg.CbbgEarlyInit { *; }
 -keep class com.qb20nh.cbbg.CbbgLanguageAdapter { *; }
 -keep class com.qb20nh.cbbg.CbbgClient { *; }
+-keep class com.qb20nh.cbbg.CbbgFabricClient { *; }
 -keep class com.qb20nh.cbbg.compat.modmenu.CbbgModMenuApi { *; }
 -keep class com.qb20nh.cbbg.compat.sodium.CbbgSodiumConfig { *; }
 -keep class com.qb20nh.cbbg.api.** { public protected *; }

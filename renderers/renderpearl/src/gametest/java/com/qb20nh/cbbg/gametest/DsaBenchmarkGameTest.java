@@ -78,7 +78,7 @@ public final class DsaBenchmarkGameTest implements FabricClientGameTest {
 
   private static JsonObject measure(int width, int height) {
     var source =
-        new TextureTarget("CBBG benchmark source", width, height, GpuFormat.RGBA32_FLOAT, null);
+        new TextureTarget("CBBG benchmark source", width, height, GpuFormat.RGBA16_FLOAT, null);
     int startQuery = GL15C.glGenQueries();
     int endQuery = GL15C.glGenQueries();
     var texture = source.getColorTexture();

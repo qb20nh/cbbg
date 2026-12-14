@@ -127,11 +127,11 @@ class ReleaseChecks {
             if (CandidateManifest.usesClassicForgeLocks(specification) && runtime.candidateMatrixComplete != true) {
                 throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
             }
-            if (loader == 'neoforge') {
-                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
-            } else if (specification.buildProfile == 'forge-modern') {
+            if (usesModernForgeRunner(specification, candidate.identity.product)) {
                 verifyInstalledRuntime(runtime, candidate.records[id] as Map, sourceRoot, 'cbbg',
-                        'scripts/forge_modern_smoke.py', 'Forge')
+                        'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge')
+            } else if (loader == 'neoforge') {
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
             }
             targets[id] = [package: packageReport, runtime: runtime]
         }
@@ -150,19 +150,25 @@ class ReleaseChecks {
         product == 'lib' ? 'scripts/neoforge_library_smoke.py' : 'scripts/neoforge_smoke.py'
     }
 
+    static boolean usesModernForgeRunner(Map specification, String product) {
+        specification.buildProfile == 'forge-modern' ||
+                (product == 'cbbg' && specification.buildProfile == 'neoforge-modern' &&
+                        specification.renderer in ['gl3', 'blaze-texture-format', 'blaze-gpu-format'])
+    }
+
     private static List<String> runtimeCommand(Map specification, String product, File manifest, String target,
                                                File results, File root) {
+        if (usesModernForgeRunner(specification, product)) {
+            return ['python3', new File(root, 'scripts/forge_modern_smoke.py').absolutePath,
+                    '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
+        }
         switch (specification.loader) {
             case 'forge':
-                if (specification.buildProfile == 'forge-modern') {
-                    return ['python3', new File(root, 'scripts/forge_modern_smoke.py').absolutePath,
-                            '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
-                }
                 return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
-                        '--candidate', manifest.absolutePath, '--bundle', results.absolutePath]
+                        '--candidate', manifest.absolutePath, '--target', target, '--bundle', results.absolutePath]
             case 'neoforge':
                 return ['python3', new File(root, neoForgeRunner(product)).absolutePath,
-                        '--candidate', manifest.absolutePath, '--results', results.absolutePath, 'verify']
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
             default:
                 return ['python3', new File(root, 'scripts/fabric_acceptance.py').absolutePath,
                         '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath]
@@ -189,7 +195,8 @@ class ReleaseChecks {
                            runtime_lock_sha256: tests.runtime_lock.sha256,
                            dependency_lock_sha256: tests.dependency_lock.sha256])
         if (product == 'lib') {
-            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg')))])
+            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg'))),
+                               window_launcher_sha256: CandidateFiles.sha256(new File(root, 'scripts/native_window_smoke.py'))])
         }
         Map scenarios = contract.withReader(UTF8) { CandidateFiles.parse(it) } as Map
         List expected = scenarios.profiles.collectMany { profile, settings ->

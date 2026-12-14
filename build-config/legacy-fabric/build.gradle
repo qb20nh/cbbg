@@ -81,6 +81,7 @@ dependencies {
 def sourceGroups = ['renderers/gl2', 'adapters/legacy-fabric/common', "adapters/legacy-fabric/${target.minecraft}"]
 sourceSets.main {
     java.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
+    java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/lwjgl2/java'))
     resources.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
 }
 sourceSets {
@@ -101,6 +102,7 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
     }
     parity {
+        java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/parityLwjgl2/java'))
         java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/parity/java'))
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath

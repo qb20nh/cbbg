@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from fabric_acceptance import ROOT, required_runs, verify_results, verify_candidate_results
+from fabric_dependency_lock import locked_dependencies
 from parity_evidence import catalog_digest, digest, read_json
 from runtime_catalog import load_catalog, select_targets
 
@@ -22,12 +23,97 @@ class FabricAcceptanceTests(unittest.TestCase):
                     for backend in backends}
         self.assertEqual(actual, expected)
 
-    def test_classic_opengl_allocation_checks_both_fallbacks_in_both_profiles(self):
+    def test_subpass_release_runs(self):
+        target = select_targets(load_catalog(), '26.4-fabric')[0]
+        contract = read_json(ROOT / 'runtime-locks/26.4-fabric-scenarios.json')
+        runs = required_runs(target, contract)
+        ordinary = [run for run in runs if run['suite'] == 'ordinary']
+        self.assertEqual({(run['profile'], run['backend']) for run in ordinary},
+                         {(profile, backend) for profile in ('none', 'sodium')
+                          for backend in ('opengl', 'vulkan')})
+        for run in ordinary:
+            self.assertIn('com.qb20nh.cbbg.gametest.ReleaseSubpassGameTest', run['entrypoints'])
+        self.assertEqual({run['backend'] for run in runs if run.get('externalLibrary')},
+                         {'opengl', 'vulkan'})
+
+    def test_fabric_locks_use_downloadable_version_sources(self):
+        for spec in select_targets(load_catalog()):
+            if spec['loader'] not in ('fabric', 'legacy-fabric', 'quilt') or not spec['implemented']:
+                continue
+            target = spec['id']
+            lock = read_json(ROOT / 'runtime-locks' / (target + '-mods.json'))
+            for name, entry in lock['dependencies'].items():
+                with self.subTest(target=target, dependency=name):
+                    self.assertRegex(entry['source'], r'^https://api\.modrinth\.com/v2/'
+                                     r'(version/[A-Za-z0-9]+|version_file/[0-9a-f]{128}\?algorithm=sha512)$')
+
+    def test_quilt_runs_match_shared_driver_for_declared_profiles(self):
+        catalog = load_catalog()
+        for target in catalog['targets']:
+            if target['loader'] != 'quilt' or not target['implemented']:
+                continue
+            owner, = select_targets(catalog, target['artifactOf'])
+            with self.subTest(target=target['id']):
+                fabric, = select_targets(catalog, target['minecraft'] + '-fabric')
+                locks = ROOT / 'runtime-locks'
+                shared = read_json(locks / (fabric['id'] + '-scenarios.json'))
+                contract = read_json(locks / (target['id'] + '-scenarios.json'))
+                profiles = target['compatibilityProfiles']
+                # Quilt can exercise a profile that the Fabric matrix groups into a larger stack.
+                combined = dict(fabric, compatibilityProfiles={**profiles, **fabric['compatibilityProfiles']})
+                expected = [run for run in required_runs(combined, shared)
+                            if run['backend'] in profiles.get(run['profile'], [])]
+                self.assertEqual(required_runs(target, contract), expected)
+                lock = read_json(locks / (target['id'] + '-mods.json'))
+                shared_lock = read_json(locks / (fabric['id'] + '-mods.json'))
+                if owner['buildProfile'] != 'fabric-classic':
+                    self.assertEqual(lock['gametestApi'], shared_lock['gametestApi'])
+                    self.assertEqual(lock['gametestApi']['fabricApiPin'],
+                                     target['dependencies']['fabricApi'])
+                hashes = {name.lower(): entry['sha256']
+                          for name, entry in shared_lock['dependencies'].items()}
+                for profile in profiles:
+                    entries = locked_dependencies(target, profile, lock)
+                    self.assertEqual(entries['fabricApi']['sha256'],
+                                     target['dependencies']['fabricApiSha256'])
+                    for name, entry in entries.items():
+                        self.assertEqual(entry['sha256'], hashes[name.lower()])
+
+    def test_gl2_fabric_driver_covers_every_installed_profile(self):
+        target, = select_targets(load_catalog(), '1.16.5-fabric')
+        contract = read_json(ROOT / 'runtime-locks/1.16.5-fabric-scenarios.json')
+        runs = required_runs(target, contract)
+        self.assertCountEqual([(run['suite'], run['profile'], run['backend']) for run in runs],
+                              [('ordinary', profile, 'opengl') for profile in ('none', 'sodium', 'modmenu')])
+
+    def test_classic_java17_backports_cover_catalog_profiles_and_rgba16f_scenarios(self):
+        for name in ('1.18.2-fabric', '1.19.2-fabric'):
+            with self.subTest(target=name):
+                target, = select_targets(load_catalog(), name)
+                contract = read_json(ROOT / 'runtime-locks' / (name + '-scenarios.json'))
+                runs = required_runs(target, contract)
+                self.assertEqual({run['backend'] for run in runs}, {'opengl'})
+                profiles = set(target['compatibilityProfiles'])
+                expected = {('ordinary', profile) for profile in profiles}
+                expected.add(('locales', 'modmenu'))
+                for suite in ('opengl-lifecycle', 'opengl-pixels', 'opengl-shader-recovery',
+                              'cache-cold', 'cache-warm', 'cache-damaged', 'mode-restart'):
+                    expected.update((suite, profile) for profile in ('none', 'sodium'))
+                for profile in profiles:
+                    if 'iris' in profile.split('+'):
+                        expected.update({('iris', profile), ('iris-restart', profile)})
+                    if 'immediatelyfast' in profile.split('+'):
+                        expected.add(('stack', profile))
+                self.assertCountEqual(expected, [(run['suite'], run['profile']) for run in runs])
+                for run in runs:
+                    self.assertEqual(run['restart'], run['suite'] in ('mode-restart', 'iris-restart'))
+
+    def test_classic_opengl_allocation_checks_fallback_in_both_profiles(self):
         target = select_targets(load_catalog(), '1.20.1-fabric')[0]
         contract = read_json(ROOT / 'runtime-locks/1.20.1-fabric-scenarios.json')
         self.assertEqual(
-            [(case, profile, 'opengl', [case])
-             for case in ('opengl-fallback-float', 'opengl-fallback-eight-bit') for profile in ('none', 'sodium')],
+            [('opengl-fallback-eight-bit', profile, 'opengl', ['opengl-fallback-eight-bit'])
+             for profile in ('none', 'sodium')],
             [(run['suite'], run['profile'], run['backend'], run['entrypoints'])
              for run in required_runs(target, contract) if run['suite'].startswith('opengl-fallback-')],
         )
@@ -105,7 +191,6 @@ class FabricAcceptanceTests(unittest.TestCase):
              ('vulkan-lifecycle', 'vulkanmod', ['vulkan-lifecycle']),
              ('vulkan-pixels', 'vulkanmod', ['vulkan-pixels']),
              ('vulkan-settings', 'vulkanmod', ['vulkan-settings']),
-             ('vulkan-fallback-float', 'vulkanmod', ['vulkan-fallback-float']),
              ('vulkan-fallback-eight-bit', 'vulkanmod', ['vulkan-fallback-eight-bit']),
              ('vulkan-vma-depth', 'vulkanmod', ['vulkan-vma-depth']),
              ('vulkan-vma-float', 'vulkanmod', ['vulkan-vma-float']),
@@ -157,14 +242,21 @@ class FabricAcceptanceTests(unittest.TestCase):
             required_runs(target, contract)
 
     def test_library_consumer_uses_only_its_independent_profile(self):
-        for target_id in ('1.21.1-fabric', '1.21.11-fabric', '26.1-fabric',
-                          '26.1.1-fabric', '26.1.2-fabric', '26.2-fabric', '26.3-fabric'):
-            target = select_targets(load_catalog(), target_id)[0]
-            contract = read_json(ROOT / ('runtime-locks/lib/' + target_id + '-scenarios.json'))
-            runs = required_runs(target, contract)
-            self.assertEqual({('none', backend) for backend in target['backends']},
-                             {(run['profile'], run['backend']) for run in runs})
-            self.assertTrue(all(run['suite'] == 'ordinary' for run in runs))
+        catalog = load_catalog()
+        for target in catalog['targets']:
+            if not target['implemented']:
+                continue
+            owner, = select_targets(catalog, target.get('artifactOf', target['id']))
+            if owner['buildProfile'] not in ('fabric-modern', 'fabric-upstream'):
+                continue
+            with self.subTest(target=target['id']):
+                contract = read_json(ROOT / 'runtime-locks/lib' / (target['id'] + '-scenarios.json'))
+                self.assertEqual(target['id'], contract['target'])
+                self.assertEqual('lib', contract['product'])
+                runs = required_runs(target, contract)
+                self.assertEqual({('none', backend) for backend in target['backends']},
+                                 {(run['profile'], run['backend']) for run in runs})
+                self.assertTrue(all(run['suite'] == 'ordinary' for run in runs))
 
     def test_sulkan_vulkan_suspension_has_own_profile(self):
         runs = required_runs(self.target, self.contract)
@@ -421,9 +513,10 @@ class FabricCandidateTests(unittest.TestCase):
         for key in ('catalog', 'contract', 'ordinary_metadata', 'runtime_lock', 'dependency_lock'):
             client[key] = reference(client[key])
         client['drivers'] = {suite: reference(name) for suite, name in client['drivers'].items()}
+        inventory.append(dict(record, id='26.3-quilt'))
         self.manifest = {'schema': 2, 'release': 'v2.0.0-rc.1', 'commit': 'a' * 40,
                          'catalog_sha256': catalog_digest(self.catalog),
-                         'selected_targets': [self.target], 'targets': inventory}
+                         'selected_targets': [item['id'] for item in inventory], 'targets': inventory}
         self.path = self.root / 'candidate.json'
         self.path.write_text(json.dumps(self.manifest))
         self.results = self.enterContext(patch('fabric_acceptance.verify_results',

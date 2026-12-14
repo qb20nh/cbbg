@@ -61,27 +61,13 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
                 ScreenWidgets.from(Objects.requireNonNull(ClientTestAccess.screen(client)));
 
             assertEquals(
-                CbbgConfig.PixelFormat.RGBA32F,
+                CbbgConfig.PixelFormat.RGBA16F,
                 CbbgConfig.get().pixelFormat(),
                 "opening settings preserves the existing pixel format");
-            assertEquals(
-                CbbgConfig.PixelFormat.RGBA32F, w.format.getValue(), "existing format label");
-            assertTrue(w.format.active, "Existing pixel format must remain editable");
-            // The legacy value is displayed, but cannot be selected again after changing it.
-            for (int click = 0; click < 2; click++) {
-              ClientTestAccess.click(w.format, centerX(w.format), centerY(w.format));
-              assertEquals(
-                  CbbgConfig.PixelFormat.RGBA16F,
-                  CbbgConfig.get().pixelFormat(),
-                  "selectable pixel format");
-              assertEquals(
-                  CbbgConfig.PixelFormat.RGBA16F, w.format.getValue(), "selected format label");
-            }
-
             // Strength slider: click near max
             ClientTestAccess.click(w.strength, maxClickX(w.strength), centerY(w.strength));
           });
-      // A precision change may reset the renderer; isolate noise edits from that transition.
+      // Settle widget edits before tracking noise generation.
       context.waitTicks(3);
       var generationBeforeEdits = STBNGenerator.get();
       context.runOnClient(
@@ -187,7 +173,6 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
             assertTrue(w.mode.active && w.done.active, "Mode and Done must remain available");
             for (AbstractWidget widget :
                 List.of(
-                    w.format,
                     w.strength,
                     w.stbnSize,
                     w.stbnDepth,
@@ -222,7 +207,7 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
 
   private static void setKnownBaselineConfig() {
     CbbgConfig.setMode(CbbgConfig.Mode.ENABLED);
-    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F);
+    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
     CbbgConfig.setStrength(1.0f);
     CbbgConfig.setStbnSize(32);
     CbbgConfig.setStbnDepth(16);
@@ -315,7 +300,6 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
 
   private record ScreenWidgets(
       CycleButton<?> mode,
-      CycleButton<?> format,
       AbstractSliderButton strength,
       AbstractSliderButton stbnSize,
       AbstractSliderButton stbnDepth,
@@ -335,23 +319,22 @@ public class CbbgConfigScreenGameTest implements FabricClientGameTest {
         widgets.add(child);
       }
 
-      if (widgets.size() < 10) {
+      if (widgets.size() < 9) {
         throw new IllegalStateException(
-            "Expected >= 10 widgets, got " + widgets.size() + ": " + widgets);
+            "Expected >= 9 widgets, got " + widgets.size() + ": " + widgets);
       }
 
       // skipcq: JAVA-W1035
       return new ScreenWidgets(
           cast(widgets.get(0), CycleButton.class, "mode"),
-          cast(widgets.get(1), CycleButton.class, "format"),
-          cast(widgets.get(2), AbstractSliderButton.class, "strength"),
-          cast(widgets.get(3), AbstractSliderButton.class, "stbnSize"),
-          cast(widgets.get(4), AbstractSliderButton.class, "stbnDepth"),
-          cast(widgets.get(5), EditBox.class, "seed"),
-          cast(widgets.get(6), Button.class, "generate"),
-          cast(widgets.get(7), CycleButton.class, "notifyChat"),
-          cast(widgets.get(8), CycleButton.class, "notifyToast"),
-          cast(widgets.get(9), Button.class, "done"));
+          cast(widgets.get(1), AbstractSliderButton.class, "strength"),
+          cast(widgets.get(2), AbstractSliderButton.class, "stbnSize"),
+          cast(widgets.get(3), AbstractSliderButton.class, "stbnDepth"),
+          cast(widgets.get(4), EditBox.class, "seed"),
+          cast(widgets.get(5), Button.class, "generate"),
+          cast(widgets.get(6), CycleButton.class, "notifyChat"),
+          cast(widgets.get(7), CycleButton.class, "notifyToast"),
+          cast(widgets.get(8), Button.class, "done"));
     }
   }
 

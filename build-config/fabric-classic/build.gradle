@@ -8,30 +8,34 @@ def repositoryRoot = file('../..')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-fabric')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
-if (target.buildProfile != 'fabric-classic' || target.id != '1.20.1-fabric') {
-    throw new GradleException("The classic Fabric profile currently ports only 1.20.1-fabric")
+if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.18.2-fabric', '1.19.2-fabric', '1.20.1-fabric'])) {
+    throw new GradleException("Unsupported classic Fabric target: ${targetId}")
 }
+def legacyFabric = target.minecraft == '1.18.2'
+def gl2 = target.renderer == 'gl2'
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
-version = cbbg.gradle.CandidateManifest.packageVersion('v' + modProperties.mod_version, target)
+version = cbbg.gradle.CandidateManifest.packageVersion('v' + providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version), target)
 group = modProperties.maven_group
 base.archivesName = modProperties.archives_base_name
 layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
 
 repositories {
     mavenCentral()
+    if (gl2) maven { url = 'https://maven.terraformersmc.com/releases/'; content { includeGroup 'com.terraformersmc' } }
     maven { url = 'https://api.modrinth.com/maven' }
 }
 
 def compatibility = providers.gradleProperty('compat').getOrElse('none')
 def compatibilityDependencies = [
-    modmenu: "maven.modrinth:modmenu:${target.dependencies.modMenu}",
+    modmenu: gl2 ? "com.terraformersmc:modmenu:${target.dependencies.modMenu}" : "maven.modrinth:modmenu:${target.dependencies.modMenu}",
     sodium: "maven.modrinth:sodium:${target.dependencies.sodium}",
     vulkanmod: "maven.modrinth:vulkanmod:${target.dependencies.vulkanMod}",
     forcegl2: "maven.modrinth:forcegl2.0-remapped:${target.dependencies.forceGl2}",
     threatengl: "maven.modrinth:threatengl:${target.dependencies.threatenGl}"
 ]
-if (compatibility != 'none' && !compatibilityDependencies.containsKey(compatibility)) {
+if (compatibility != 'none' &&
+        (!compatibilityDependencies.containsKey(compatibility) || !target.compatibilityProfiles.containsKey(compatibility))) {
     throw new GradleException("Compatibility fixture ${compatibility} has not been ported to this profile")
 }
 def utilitiesRoot = new File(repositoryRoot, 'libraries/utilities')
@@ -52,7 +56,7 @@ dependencies {
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${target.dependencies.loader}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${target.dependencies.fabricApi}"
-    modCompileOnly("maven.modrinth:modmenu:${target.dependencies.modMenu}") { transitive = false }
+    modCompileOnly(compatibilityDependencies.modmenu) { transitive = false }
     if (target.dependencies.vulkanMod) {
         modCompileOnly("maven.modrinth:vulkanmod:${target.dependencies.vulkanMod}") { transitive = false }
         compileOnly 'org.lwjgl:lwjgl-vulkan:3.3.2'
@@ -70,25 +74,29 @@ java {
     withSourcesJar()
 }
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
+if (gl2) sharedProjects.add(project(':core:legacy'))
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 tasks.withType(JavaCompile).configureEach {
-    options.release = target.java as int
+    if (!gl2) options.release = target.java as int
 }
 
 sourceSets.main {
     java.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
-    java.srcDir(new File(repositoryRoot, "renderers/classic-gl/src/${target.projectionApi}/java"))
+    java.srcDir(new File(repositoryRoot, gl2 ? 'renderers/gl2/src/lwjgl3/java' : "renderers/classic-gl/src/${target.projectionApi}/java"))
     resources.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
 }
-def sharedFabric = objects.sourceDirectorySet('sharedFabric', 'Shared Fabric configuration and compat')
-sharedFabric.srcDir(new File(repositoryRoot, 'adapters/fabric/shared/src/main/java'))
-sharedFabric.exclude 'com/qb20nh/cbbg/compat/sodium/**', 'com/qb20nh/cbbg/render/MainTargets.java',
-        'com/qb20nh/cbbg/config/gui/WidgetPlatform.java', 'com/qb20nh/cbbg/render/stbn/StbnImagePixels.java'
-sourceSets.main.java.source(sharedFabric)
-def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
-notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
-notifications.include 'com/qb20nh/cbbg/render/GenerationNotifications.java'
-sourceSets.main.java.source(notifications)
+if (!gl2) {
+    def sharedFabric = objects.sourceDirectorySet('sharedFabric', 'Shared Fabric configuration and compat')
+    sharedFabric.srcDir(new File(repositoryRoot, 'adapters/fabric/shared/src/main/java'))
+    sharedFabric.exclude 'com/qb20nh/cbbg/compat/sodium/**', 'com/qb20nh/cbbg/render/MainTargets.java',
+            'com/qb20nh/cbbg/config/gui/WidgetPlatform.java', 'com/qb20nh/cbbg/render/stbn/StbnImagePixels.java'
+    if (legacyFabric) sharedFabric.exclude 'com/qb20nh/cbbg/platform/Text.java', 'com/qb20nh/cbbg/command/CommandPlatform.java'
+    sourceSets.main.java.source(sharedFabric)
+    def notifications = objects.sourceDirectorySet('notifications', 'Shared generation notifications')
+    notifications.srcDir(new File(repositoryRoot, 'renderers/modern/src/main/java'))
+    notifications.include 'com/qb20nh/cbbg/render/GenerationNotifications.java'
+    sourceSets.main.java.source(notifications)
+}
 
 tasks.named('processResources') {
     inputs.property 'version', project.version
@@ -182,11 +190,26 @@ tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets.create('packagedSmoke') {
     compileClasspath += sourceSets.main.compileClasspath
+    if (gl2) {
+        java.setSrcDirs(['src/1.16.5/java'])
+        resources.setSrcDirs(['src/1.16.5/resources'])
+        return
+    }
+    java.srcDir("src/${target.minecraft}/java")
+    java.srcDir(legacyFabric ? 'src/legacySmoke/java' : 'src/modernSmoke/java')
+    if (!target.dependencies.vulkanMod) java.exclude '**/ClassicFormatWarningObservation.java'
+    if (legacyFabric) {
+        java.srcDir(new File(repositoryRoot, 'adapters/minecraft/1.19.2/src/packagedSmoke/java'))
+    } else {
+        java.srcDir(new File(repositoryRoot, 'renderers/classic-gl/src/modernSmoke/java'))
+    }
+    java.srcDir(new File(repositoryRoot, "adapters/minecraft/${target.minecraft}/src/packagedSmoke/java"))
     if (target.dependencies.vulkanMod) {
         java.srcDir('src/vulkanSmoke/java')
     }
 }
 tasks.named('compilePackagedSmokeJava', JavaCompile) {
+    if (gl2) return
     source(new File(repositoryRoot, 'renderers/modern/src/gametest/java/com/qb20nh/cbbg/gametest/IrisFixture.java'),
             new File(repositoryRoot, 'renderers/gl3/src/gametest/java/com/qb20nh/cbbg/gametest/IrisImagePixels.java'),
             new File(repositoryRoot, 'renderers/classic-gl/src/packagedSmoke/java'),
@@ -194,7 +217,24 @@ tasks.named('compilePackagedSmokeJava', JavaCompile) {
             new File(repositoryRoot, 'core/src/testSupport/java/com/qb20nh/cbbg/reference/DitherReference.java'))
 }
 tasks.named('processPackagedSmokeResources') {
+    if (gl2) return
     dependsOn tasks.named('optimizeReleaseJar')
+    if (!target.dependencies.vulkanMod) {
+        doLast {
+            def mixins = new File(destinationDir, 'cbbg.classic-smoke.mixins.json')
+            def config = new groovy.json.JsonSlurper().parse(mixins)
+            config.client.removeAll(['ClassicFormatWarningObservation', 'ClassicVulkanObservation'])
+            if (target.minecraft == '1.19.2') config.client.add('ClassicHudBatchingMixin')
+            mixins.setText(groovy.json.JsonOutput.toJson(config), 'UTF-8')
+            def metadata = new File(destinationDir, 'fabric.mod.json')
+            def driver = new groovy.json.JsonSlurper().parse(metadata)
+            driver.custom['cbbg:scenarios'].retainAll {
+                it in ['world', 'locales', 'mode-restart'] || it.startsWith('opengl-') || it.startsWith('cache-') ||
+                        (target.dependencies.iris && it in ['iris', 'stack'])
+            }
+            metadata.setText(groovy.json.JsonOutput.toJson(driver), 'UTF-8')
+        }
+    }
     from(releaseOptimization.mappingFile) {
         rename { 'cbbg-test.map' }
     }
@@ -231,6 +271,7 @@ def smokeJar = tasks.register('packagedSmokeJar', Jar) {
                 'com/qb20nh/cbbg/parity/ClassicSamplerProbe*.class',
                 'com/qb20nh/cbbg/parity/ClassicPipelineProbe*.class'
     }
+    if (gl2) return
     from(formatProbeAgent.flatMap { it.archiveFile }) {
         rename { 'cbbg-format-probe-agent.jar' }
     }

@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
-/** Session capability policy plus full-size allocation fallback, preserving depth attachments. */
+/** Session capability policy plus full-size allocation, preserving depth attachments. */
 public final class MainTargetFormatSupport {
   private static final Set<PixelFormat> tested = new HashSet<>(Set.of(PixelFormat.RGBA8));
   private static final Set<PixelFormat> unsupported = new HashSet<>();
@@ -31,13 +31,12 @@ public final class MainTargetFormatSupport {
   public static void disable(PixelFormat format, @Nullable Throwable failure) {
     if (format != PixelFormat.RGBA8 && unsupported.add(format)) {
       tested.add(format);
-      Cbbg.LOGGER.warn(
-          "{} render target unavailable; falling back for this session", format, failure);
+      Cbbg.LOGGER.warn("{} render target unavailable", format, failure);
     }
   }
 
   public static boolean hasDetectedNoFloatFormats() {
-    return unsupported.contains(PixelFormat.RGBA16F) && unsupported.contains(PixelFormat.RGBA32F);
+    return unsupported.contains(PixelFormat.RGBA16F);
   }
 
   public static int internalFormat(PixelFormat format) {
@@ -58,31 +57,24 @@ public final class MainTargetFormatSupport {
       GlStateManager._bindTexture(target.getColorTextureId());
       GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId);
       PixelFormat attempt = getEffective(requested);
-      while (true) {
-        GlStateManager._getError();
-        GlStateManager._texImage2D(
-            GL11.GL_TEXTURE_2D,
-            0,
-            internalFormat(attempt),
-            target.width,
-            target.height,
-            0,
-            GL11.GL_RGBA,
-            attempt == PixelFormat.RGBA8 ? GL11.GL_UNSIGNED_BYTE : GL11.GL_FLOAT,
-            null);
-        boolean allocated = GlStateManager._getError() == GL11.GL_NO_ERROR;
-        if (allocated
-            && GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) == GL30.GL_FRAMEBUFFER_COMPLETE) {
-          return;
-        }
-        if (attempt == PixelFormat.RGBA8) {
-          throw new IllegalStateException("Could not allocate RGBA8 render target");
-        }
-        if (mainTarget) disable(attempt, null);
-        // Auxiliary failures are local: do not disable a working main format.
-        attempt =
-            attempt == PixelFormat.RGBA32F ? getEffective(PixelFormat.RGBA16F) : PixelFormat.RGBA8;
+      GlStateManager._getError();
+      GlStateManager._texImage2D(
+          GL11.GL_TEXTURE_2D,
+          0,
+          internalFormat(attempt),
+          target.width,
+          target.height,
+          0,
+          GL11.GL_RGBA,
+          attempt == PixelFormat.RGBA8 ? GL11.GL_UNSIGNED_BYTE : GL11.GL_FLOAT,
+          null);
+      boolean allocated = GlStateManager._getError() == GL11.GL_NO_ERROR;
+      if (allocated
+          && GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) == GL30.GL_FRAMEBUFFER_COMPLETE) {
+        return;
       }
+      if (mainTarget) disable(attempt, null);
+      throw new IllegalStateException("Could not allocate " + attempt + " render target");
     } finally {
       GlStateManager._bindTexture(texture);
       GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);

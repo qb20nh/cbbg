@@ -1,5 +1,6 @@
 package com.qb20nh.cbbg.parity;
 
+import com.mojang.blaze3d.pipeline.MainTarget;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -12,7 +13,6 @@ import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
@@ -21,10 +21,7 @@ import org.lwjgl.opengl.GL30;
 public final class ClassicOpenGlPixels {
   private static final String[] MODES = {"demo", "enabled", "disabled"};
   private static final int STRIPS = 32;
-  private static final @Nullable String ALLOCATION_FAULT =
-      System.getProperty("cbbg.test.openGlAllocation");
-  private static final boolean EIGHT_BIT =
-      "both".equals(ALLOCATION_FAULT) || "half".equals(ALLOCATION_FAULT);
+  private static boolean rejectingAllocation = false;
   private static int phase = 0;
   private static int readyAt = -1;
   private static boolean requested = false;
@@ -49,6 +46,9 @@ public final class ClassicOpenGlPixels {
     String mode = MODES[phase];
     boolean enabled = !mode.equals("disabled");
     compare(client.gameDirectory.toPath(), mode, enabled);
+    if (mode.equals("enabled") && "half".equals(System.getProperty("cbbg.test.openGlAllocation"))) {
+      verifyAllocationFailure(client);
+    }
     if (++phase == MODES.length) return true;
     command.set(MODES[phase]);
     readyAt = tick + 8;
@@ -57,11 +57,33 @@ public final class ClassicOpenGlPixels {
     return false;
   }
 
+  public static boolean rejectingAllocation() {
+    return rejectingAllocation;
+  }
+
+  private static void verifyAllocationFailure(Minecraft client) {
+    MainTarget scratch = new MainTarget(16, 16);
+    try {
+      rejectingAllocation = true;
+      scratch.resize(803, 601, false);
+      throw new AssertionError("Missing RGBA16F allocation failure");
+    } catch (IllegalStateException failure) {
+      if (!String.valueOf(failure.getMessage())
+          .startsWith("Classic framebuffer allocation failed for RGBA16F (GL 0, stored format "))
+        throw failure;
+      System.out.println("CBBG_CLASSIC_OPENGL_ALLOCATION_THROWN " + failure.getMessage());
+    } finally {
+      rejectingAllocation = false;
+      scratch.destroyBuffers();
+      client.getMainRenderTarget().bindWrite(true);
+    }
+  }
+
   public static void beforeBlit(Minecraft client, LongSupplier presentationCount) {
     if (!requested || drawn) return;
     RenderTarget target = client.getMainRenderTarget();
     String mode = MODES[phase];
-    int format = mode.equals("disabled") || EIGHT_BIT ? GL11.GL_RGBA8 : GL30.GL_RGBA16F;
+    int format = mode.equals("disabled") ? GL11.GL_RGBA8 : GL30.GL_RGBA16F;
     int texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
     GlStateManager._bindTexture(target.getColorTextureId());
     try {
@@ -200,7 +222,7 @@ public final class ClassicOpenGlPixels {
         int topSample = noise.getPixelRGBA(nx, top);
         for (int channel = 0; channel < 3; channel++) {
           int shift = 8 * channel;
-          float input = referenceInput(x * STRIPS / width, y < height / 2, channel);
+          float input = source(x * STRIPS / width, y < height / 2, channel);
           int expected =
               DitherReference.shaderChannel(
                   input, (sample >>> shift) & 255, strength, x, width, demo);
@@ -220,11 +242,6 @@ public final class ClassicOpenGlPixels {
 
   private static boolean hasExpectedNoise(boolean enabled, int changed, int topOriginErrors) {
     return enabled == (changed > 0) && enabled == (topOriginErrors > 0);
-  }
-
-  private static float referenceInput(int strip, boolean ramp, int channel) {
-    float input = source(strip, ramp, channel);
-    return EIGHT_BIT ? Math.round(input * 255f) / 255f : input;
   }
 
   private static void requireDimensions(NativeImage image, int width, int height) {

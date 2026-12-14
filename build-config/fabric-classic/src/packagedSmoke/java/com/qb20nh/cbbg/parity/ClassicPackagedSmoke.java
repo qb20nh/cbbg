@@ -7,21 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
@@ -63,6 +53,12 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   private final boolean locales = Boolean.getBoolean("cbbg.test.locales");
   private final boolean shaderRecovery = Boolean.getBoolean("cbbg.test.openGlShaderRecovery");
   private ClassicStackSmoke stackSmoke;
+  private static boolean hudBatchingObserved;
+
+  public static void observeHudBatching() {
+    hudBatchingObserved = true;
+  }
+
   private ClassicIrisSmoke irisSmoke;
   private ClassicSatinSmoke satinSmoke;
   private ClassicRenderScaleSmoke renderScaleSmoke;
@@ -140,6 +136,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     if (reference) {
       phase = Phase.REFERENCE;
     } else if (stack && !restart) {
+      if (FabricSmokePlatform.CHECK_HUD_BATCHING && !hudBatchingObserved) return;
       stackSmoke = new ClassicStackSmoke(client);
       phase = Phase.STACK;
     } else if (iris) {
@@ -185,16 +182,19 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
 
   private void runSatin(Minecraft client) throws Exception {
     if (!satinSmoke.tick(client)) return;
-    if (stack) {
+    if (stack && renderScale) {
       renderScaleSmoke = new ClassicRenderScaleSmoke(client, ticks);
       phase = Phase.RENDER_SCALE;
     } else {
-      finish(client);
+      finishCompatibilityChecks(client);
     }
   }
 
   private void runRenderScale(Minecraft client) throws Exception {
-    if (!renderScaleSmoke.tick(client, ticks)) return;
+    if (renderScaleSmoke.tick(client, ticks)) finishCompatibilityChecks(client);
+  }
+
+  private void finishCompatibilityChecks(Minecraft client) throws Exception {
     if (stack && iris) {
       setMode(client, "demo");
       Path game = client.gameDirectory.toPath();
@@ -277,29 +277,11 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   }
 
   static void reopenWorld(Minecraft client, TitleScreen title) {
-    client.createWorldOpenFlows().loadLevel(title, WORLD);
+    ClassicSmokeApi.load(client, title, WORLD);
   }
 
   static void createWorld(Minecraft client) {
-    client
-        .createWorldOpenFlows()
-        .createFreshLevel(
-            WORLD,
-            new LevelSettings(
-                "CBBG smoke",
-                GameType.CREATIVE,
-                false,
-                Difficulty.PEACEFUL,
-                true,
-                new GameRules(),
-                WorldDataConfiguration.DEFAULT),
-            new WorldOptions(1234L, false, false),
-            access ->
-                access
-                    .registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(WorldPresets.FLAT)
-                    .value()
-                    .createWorldDimensions());
+    FabricSmokePlatform.createWorld(client, WORLD);
   }
 
   private static void setMode(Minecraft client, String mode) throws CommandSyntaxException {
@@ -307,15 +289,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
   }
 
   static void command(Minecraft client, String command) throws CommandSyntaxException {
-    var commands = ClientCommandManager.getActiveDispatcher();
-    var connection = client.getConnection();
-    if (commands == null
-        || connection == null
-        || commands.execute(
-                command, (FabricClientCommandSource) connection.getSuggestionsProvider())
-            != 1) {
-      throw new AssertionError("CBBG client command failed: " + command);
-    }
+    FabricSmokeApi.command(client, command);
   }
 
   private void checkInstallation(Minecraft client) throws Exception {
@@ -352,9 +326,7 @@ public final class ClassicPackagedSmoke implements ClientModInitializer {
     }
     if (Boolean.getBoolean("cbbg.test.stack")) {
       for (String modId :
-          new String[] {
-            "modmenu", "sodium", "satin", "immediatelyfast", "chatpatches", "renderscale"
-          }) {
+          new String[] {"modmenu", "sodium", "satin", "immediatelyfast", "chatpatches"}) {
         if (!loader.isModLoaded(modId))
           throw new AssertionError("Missing compatibility mod: " + modId);
       }

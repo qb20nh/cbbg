@@ -2,7 +2,7 @@ package com.qb20nh.cbbg.parity;
 
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
+import net.minecraft.client.resources.language.I18n;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
@@ -10,11 +10,11 @@ final class ClassicSettingsControls {
   private ClassicSettingsControls() {}
 
   static boolean titleIs(Screen screen, String key) {
-    return screen.getTitle().getString().equals(Component.translatable(key).getString());
+    return screen.getTitle().getString().equals(I18n.get(key));
   }
 
   static void click(Screen screen, String translation) {
-    String label = Component.translatable(translation).getString();
+    String label = I18n.get(translation);
     var widget =
         screen.children().stream()
             .filter(AbstractWidget.class::isInstance)
@@ -22,8 +22,7 @@ final class ClassicSettingsControls {
             .filter(candidate -> candidate.getMessage().getString().equals(label))
             .findFirst()
             .orElseThrow(() -> new AssertionError("No control with label " + label));
-    if (!screen.mouseClicked(
-        widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0, 0)) {
+    if (!ClassicSmokePlatform.click(screen, widget)) {
       throw new AssertionError("Control did not accept mouse input: " + label);
     }
   }

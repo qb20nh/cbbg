@@ -1,0 +1,146 @@
+package com.qb20nh.cbbg.config.gui;
+
+import cpw.mods.fml.client.config.ConfigGuiType;
+import cpw.mods.fml.client.config.DummyConfigElement;
+import cpw.mods.fml.client.config.GuiConfig;
+import cpw.mods.fml.client.config.GuiConfigEntries;
+import cpw.mods.fml.client.config.IConfigElement;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiYesNoCallback;
+import net.minecraft.client.resources.I18n;
+
+/** Uses Forge's native scrolling, reset and undo controls. */
+public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallback {
+  public ForgeConfigScreen(GuiScreen parent) {
+    super(parent, elements(), "cbbg", false, false, "CBBG");
+  }
+
+  private static List<IConfigElement> elements() {
+    List<IConfigElement> elements = new ArrayList<>();
+    elements.add(new Value<>(LegacySetting.mode(), ConfigGuiType.STRING));
+    elements.add(new Value<>(LegacySetting.strength(), ConfigGuiType.DOUBLE));
+    elements.add(new Value<>(LegacySetting.size(), ConfigGuiType.STRING));
+    elements.add(new Value<>(LegacySetting.depth(), ConfigGuiType.STRING));
+    elements.add(new Value<>(LegacySetting.seed(), ConfigGuiType.STRING));
+    elements.add(new Value<>(LegacySetting.notifyChat(), ConfigGuiType.BOOLEAN));
+    elements.add(
+        new DummyConfigElement.DummyCategoryElement(
+            "generate", "cbbg.config.button.generate_stbn", GenerateEntry.class) {
+          @Override
+          public String getComment() {
+            return I18n.format("cbbg.config.tooltip.generate_stbn");
+          }
+        });
+    return elements;
+  }
+
+  @Override
+  public void confirmClicked(boolean confirmed, int id) {
+    LegacyControls.confirmGeneration(this, confirmed, id);
+    mc.displayGuiScreen(this);
+  }
+
+  static final class EntryArgs {
+    final GuiConfig screen;
+    final GuiConfigEntries entries;
+    final IConfigElement<?> element;
+
+    EntryArgs(GuiConfig screen, GuiConfigEntries entries, IConfigElement<?> element) {
+      this.screen = screen;
+      this.entries = entries;
+      this.element = element;
+    }
+  }
+
+  abstract static class ChoiceButtonBase extends GuiConfigEntries.ButtonEntry {
+    ChoiceButtonBase(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
+    }
+  }
+
+  public static final class ChoiceEntry extends LegacyControls.Choice {
+    public ChoiceEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement<?> element) {
+      super(new EntryArgs(screen, entries, element));
+    }
+  }
+
+  abstract static class GenerateCategoryBase extends GuiConfigEntries.CategoryEntry {
+    GenerateCategoryBase(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
+    }
+  }
+
+  public static final class GenerateEntry extends LegacyControls.Generate {
+    public GenerateEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement<?> element) {
+      super(new EntryArgs(screen, entries, element));
+    }
+  }
+
+  abstract static class SeedTextBase extends GuiConfigEntries.StringEntry {
+    SeedTextBase(EntryArgs args) {
+      super(args.screen, args.entries, args.element);
+    }
+  }
+
+  public static final class SeedEntry extends LegacyControls.Seed {
+    public SeedEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement<?> element) {
+      super(new EntryArgs(screen, entries, element));
+    }
+  }
+
+  public static final class StrengthEntry extends GuiConfigEntries.DoubleEntry {
+    public StrengthEntry(GuiConfig screen, GuiConfigEntries entries, IConfigElement<?> element) {
+      super(screen, entries, element);
+    }
+
+    @Override
+    public boolean enabled() {
+      return LegacyControls.editable((ForgeConfigScreen) owningScreen, "strength");
+    }
+  }
+
+  static final class Value<T> extends DummyConfigElement<T> {
+    private final LegacySetting<T> setting;
+
+    Value(LegacySetting<T> setting, ConfigGuiType type) {
+      super(
+          setting.name,
+          setting.defaultValue,
+          type,
+          setting.key,
+          setting.choices,
+          null,
+          setting.min,
+          setting.max);
+      this.setting = setting;
+      LegacyControls.bindEntry(this);
+    }
+
+    @Override
+    public Object get() {
+      return setting.read.get();
+    }
+
+    @Override
+    public String getComment() {
+      return I18n.format(setting.tooltip());
+    }
+
+    @Override
+    public void set(T value) {
+      setting.write.accept(value);
+    }
+
+    @Override
+    public boolean isDefault() {
+      return getDefault().equals(get());
+    }
+
+    @Override
+    public void setToDefault() {
+      setting.write.accept(setting.defaultValue);
+    }
+  }
+}

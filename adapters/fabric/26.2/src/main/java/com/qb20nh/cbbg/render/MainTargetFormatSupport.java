@@ -13,12 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
-/**
- * Tracks whether higher-precision main render target formats are usable on the current device.
- *
- * <p>If we detect an allocation/renderability failure, we fall back to a lower format for the
- * remainder of the session to avoid hard-crashes or broken output.
- */
+/** Tracks whether higher-precision main render target formats are usable on the current device. */
 @NullMarked
 public final class MainTargetFormatSupport {
 
@@ -50,26 +45,7 @@ public final class MainTargetFormatSupport {
   }
 
   public static CbbgConfig.PixelFormat getEffective(CbbgConfig.PixelFormat requested) {
-    if (requested == null) {
-      return CbbgConfig.PixelFormat.RGBA8;
-    }
-
-    return switch (requested) {
-      case RGBA8 -> CbbgConfig.PixelFormat.RGBA8;
-      case RGBA16F ->
-          isSupported(CbbgConfig.PixelFormat.RGBA16F)
-              ? CbbgConfig.PixelFormat.RGBA16F
-              : CbbgConfig.PixelFormat.RGBA8;
-      case RGBA32F -> {
-        if (isSupported(CbbgConfig.PixelFormat.RGBA32F)) {
-          yield CbbgConfig.PixelFormat.RGBA32F;
-        }
-        if (isSupported(CbbgConfig.PixelFormat.RGBA16F)) {
-          yield CbbgConfig.PixelFormat.RGBA16F;
-        }
-        yield CbbgConfig.PixelFormat.RGBA8;
-      }
-    };
+    return FormatPolicy.effective(requested, MainTargetFormatSupport::isSupported);
   }
 
   public static boolean isSupported(CbbgConfig.PixelFormat format) {
@@ -97,14 +73,9 @@ public final class MainTargetFormatSupport {
     }
   }
 
-  /**
-   * Reports whether this device rejected both float main-target formats.
-   *
-   * @return true if we have detected that neither RGBA16F nor RGBA32F can be used as a renderable
-   *     main target format on this device/driver.
-   */
+  /** Reports rejection of the only selectable floating-point format. */
   public static boolean hasDetectedNoFloatFormats() {
-    return rgba16f == SupportState.UNSUPPORTED && rgba32f == SupportState.UNSUPPORTED;
+    return rgba16f == SupportState.UNSUPPORTED;
   }
 
   private static boolean isRgba16fSupported() {
@@ -143,11 +114,9 @@ public final class MainTargetFormatSupport {
       return;
     }
     if (cause == null) {
-      Cbbg.LOGGER.warn(
-          "RGBA16F main render target disabled (unsupported on this device/driver); falling back.");
+      Cbbg.LOGGER.warn("RGBA16F main render target unsupported on this device/driver.");
     } else {
-      Cbbg.LOGGER.warn(
-          "RGBA16F main render target failed; disabling for this session and falling back.", cause);
+      Cbbg.LOGGER.warn("RGBA16F main render target failed.", cause);
     }
     logNoFloatFormatsIfApplicable();
   }
@@ -174,8 +143,7 @@ public final class MainTargetFormatSupport {
     if (!loggedNoFloatFormats.compareAndSet(false, true)) {
       return;
     }
-    Cbbg.LOGGER.warn(
-        "No supported float main render target formats detected (RGBA16F/RGBA32F). The main target will remain RGBA8.");
+    Cbbg.LOGGER.warn("RGBA16F is unavailable. Cannot create the requested target.");
   }
 
   private static boolean probeColorRenderable(CbbgConfig.PixelFormat format) {

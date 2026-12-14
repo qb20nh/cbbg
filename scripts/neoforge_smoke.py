@@ -43,15 +43,15 @@ DAMAGED_FRAME = 'corrupted-frame.bin'
 CACHE_DAMAGE = b'CBBG smoke fixture: invalid PNG\n'
 
 
-def candidate_inputs(path):
-    manifest, record, target = client_candidate(path, TARGET)
+def candidate_inputs(path, target_id=TARGET):
+    manifest, record, target = client_candidate(path, target_id)
     tests = record['client_tests']
     base = path.parent
     contract_path = checked_file(base, tests['contract'])
     contract = read_json(contract_path)
     lock = read_json(checked_file(base, tests['dependency_lock']))
     runtime = read_json(checked_file(base, tests['runtime_lock']))
-    if (target['loader'] != 'neoforge' or contract['target'] != TARGET or lock['target'] != TARGET
+    if (target['loader'] != 'neoforge' or contract['target'] != target_id or lock['target'] != target_id
             or contract['schemaVersion'] != 1 or lock['schemaVersion'] != 1
             or contract['scope'] != 'installed-smoke'
             or runtime['scope'] != 'neoforge-installed-libraries'
@@ -62,7 +62,7 @@ def candidate_inputs(path):
     return SimpleNamespace(
         profiles=contract['profiles'], dependencies=lock['dependencies'], runtime=runtime,
         artifact=checked_file(base, artifact), driver=checked_file(base, driver),
-        identity={'target': TARGET, 'release': manifest['release'], 'source_commit': manifest['commit'],
+        identity={'target': target_id, 'release': manifest['release'], 'source_commit': manifest['commit'],
                   'manifest_sha256': digest(path), 'runner_sha256': digest(__file__),
                   'runtime_lock_sha256': tests['runtime_lock']['sha256'],
                   'dependency_lock_sha256': tests['dependency_lock']['sha256'],
@@ -114,7 +114,7 @@ def observe(game, backend, shader):
     reenabled = presentation_marker(log, 'REENABLED')
     if log.count(disabled) != 1 or not reload.start() < log.index(disabled) < reenabled.start():
         raise ValueError('Missing or out-of-order NeoForge disable and re-enable evidence')
-    allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM'
+    allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT failure=propagated'
     if log.count(allocation) != 1 or not world.start() < log.index(allocation) < reload.start():
         raise ValueError('Missing or out-of-order NeoForge framebuffer allocation evidence')
     readback = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1'
@@ -135,7 +135,7 @@ def observe(game, backend, shader):
     generation = observe_generation(log, reenabled.end())
     locales = observe_locales(game, log[:world.start()])
     debug = observe_debug(log, backend)
-    return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
+    return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_failure': 'propagated',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
             'world_reentry': reentry, 'gradient_fixture': fixture, 'shader_failure': shader_failure,
@@ -427,6 +427,7 @@ def run_case(args, inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate', type=Path, required=True)
+    parser.add_argument('--target', default=TARGET)
     parser.add_argument('--results', type=Path, required=True)
     commands = parser.add_subparsers(dest='command', required=True)
     run = commands.add_parser('run')
@@ -440,7 +441,7 @@ def main():
     args = parser.parse_args()
     try:
         args.results = args.results.resolve()
-        inputs = candidate_inputs(args.candidate)
+        inputs = candidate_inputs(args.candidate, args.target)
         if args.command == 'run':
             report = run_case(args, inputs)
         else:

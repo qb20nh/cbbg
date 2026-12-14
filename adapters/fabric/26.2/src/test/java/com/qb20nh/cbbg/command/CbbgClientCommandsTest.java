@@ -1,8 +1,6 @@
 package com.qb20nh.cbbg.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import java.lang.reflect.Method;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -11,13 +9,9 @@ import org.junit.jupiter.api.Test;
 class CbbgClientCommandsTest {
 
   @Test
-  void commandTree_canBeRegisteredWithoutExecutingHandlers() throws Exception {
-    CommandDispatcher<FabricClientCommandSource> dispatcher = new CommandDispatcher<>();
-
-    Method registerCommands =
-        CbbgClientCommands.class.getDeclaredMethod("registerCommands", CommandDispatcher.class);
-    registerCommands.setAccessible(true);
-    registerCommands.invoke(null, dispatcher);
+  void commandTree_canBeRegisteredWithoutExecutingHandlers() {
+    CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
+    CbbgClientCommands.registerCommands(dispatcher, () -> {}, _ -> {}, (_, _) -> {}, (_, _) -> {});
 
     Assertions.assertNotNull(
         dispatcher.getRoot().getChild("cbbg"), "Expected /cbbg root command to be registered");

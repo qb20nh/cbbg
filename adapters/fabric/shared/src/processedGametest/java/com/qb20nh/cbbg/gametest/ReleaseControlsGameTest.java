@@ -37,10 +37,9 @@ public final class ReleaseControlsGameTest implements FabricClientGameTest {
               assertSaved("DISABLED", "RGBA16F", 16, 8, 42, original.get("strength").getAsFloat());
 
               execute(source, "mode set enabled", 1);
-              execute(source, "format set rgba32f", 1);
-              assertSaved("ENABLED", "RGBA32F", 16, 8, 42, original.get("strength").getAsFloat());
+              assertSaved("ENABLED", "RGBA16F", 16, 8, 42, original.get("strength").getAsFloat());
               execute(source, "mode set demo", 1);
-              assertSaved("DEMO", "RGBA32F", 16, 8, 42, original.get("strength").getAsFloat());
+              assertSaved("DEMO", "RGBA16F", 16, 8, 42, original.get("strength").getAsFloat());
 
               JsonObject beforeInvalid = settings();
               execute(source, "mode set invalid", 0);
@@ -54,7 +53,7 @@ public final class ReleaseControlsGameTest implements FabricClientGameTest {
               execute(source, "stbn reset", 1);
               assertSaved(
                   "DEMO",
-                  "RGBA32F",
+                  "RGBA16F",
                   DEFAULT_SIZE,
                   DEFAULT_DEPTH,
                   DEFAULT_SEED,

@@ -41,19 +41,13 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       try {
         context.runOnClient(
             client -> {
-              command(dispatcher, source, "format set rgba32f");
+              command(dispatcher, source, "format set rgba16f");
               command(dispatcher, source, "mode set enabled");
             });
         context.waitTicks(3);
         context.runOnClient(
             client -> {
               checkResize();
-              checkUsableFallback(
-                  List.of("rgba32f"), ReleaseAllocationFormat.firstFallbackAttempts(), "rgba16f");
-              checkUsableFallback(
-                  List.of("rgba32f", "rgba16f"),
-                  ReleaseAllocationFormat.secondFallbackAttempts(),
-                  "rgba8");
               checkExhaustedAllocation();
               checkRecovery();
             });
@@ -87,7 +81,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       GpuTexture oldDepth = Objects.requireNonNull(target.getDepthTexture());
       GpuTextureView oldColorView = Objects.requireNonNull(target.getColorTextureView());
       GpuTextureView oldDepthView = Objects.requireNonNull(target.getDepthTextureView());
-      assertFormat(oldColor, "rgba32f");
+      assertFormat(oldColor, "rgba16f");
       target.resize(4, 4);
       if (!oldColor.isClosed()
           || !oldDepth.isClosed()
@@ -95,7 +89,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
           || !oldDepthView.isClosed()) {
         throw new AssertionError("Main-target resize retained old attachments");
       }
-      assertFormat(Objects.requireNonNull(target.getColorTexture()), "rgba32f");
+      assertFormat(Objects.requireNonNull(target.getColorTexture()), "rgba16f");
       if (target.width != 4 || target.height != 4) {
         throw new AssertionError("Main-target resize used wrong dimensions");
       }
@@ -120,7 +114,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
 
   private static void checkExhaustedAllocation() {
     ATTEMPTS.clear();
-    rejected = List.of("rgba32f", "rgba16f", "rgba8");
+    rejected = List.of("rgba16f");
     MainTarget target = null;
     RuntimeException failure = null;
     try {
@@ -133,16 +127,13 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     }
     if (failure == null)
       throw new AssertionError("All rejected allocations unexpectedly succeeded");
-    List<String> expected = ReleaseAllocationFormat.exhaustedAttempts();
+    List<String> expected = List.of("rgba16f", "rgba16f");
     if (!ATTEMPTS.equals(expected)) {
-      throw new AssertionError("Wrong 32F/16F/8F fallback attempts: " + ATTEMPTS);
+      throw new AssertionError("Wrong RGBA16F dimension retry attempts: " + ATTEMPTS);
     }
   }
 
-  private static void checkUsableFallback(
-      List<String> rejectedFormats, List<String> expectedAttempts, String expectedFormat) {
-    ATTEMPTS.clear();
-    rejected = rejectedFormats;
+  private static void checkRecovery() {
     MainTarget target = null;
     GpuTexture color = null;
     GpuTexture depth = null;
@@ -150,14 +141,11 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     GpuTextureView depthView = null;
     try {
       target = new MainTarget(3, 3);
-      if (!ATTEMPTS.equals(expectedAttempts)) {
-        throw new AssertionError("Wrong fallback allocation attempts: " + ATTEMPTS);
-      }
       color = Objects.requireNonNull(target.getColorTexture());
       depth = Objects.requireNonNull(target.getDepthTexture());
       colorView = Objects.requireNonNull(target.getColorTextureView());
       depthView = Objects.requireNonNull(target.getDepthTextureView());
-      assertFormat(color, expectedFormat);
+      assertFormat(color, "rgba16f");
       if (target.width != 3
           || target.height != 3
           || colorView.getWidth(0) != 3
@@ -168,7 +156,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
           || depth.isClosed()
           || colorView.isClosed()
           || depthView.isClosed()) {
-        throw new AssertionError("Fallback main target has unusable attachments");
+        throw new AssertionError("Recovered main target has unusable attachments");
       }
     } finally {
       rejected = List.of();
@@ -182,18 +170,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
         || !depth.isClosed()
         || !colorView.isClosed()
         || !depthView.isClosed()) {
-      throw new AssertionError("Fallback main target retained attachments after destroy");
-    }
-  }
-
-  private static void checkRecovery() {
-    MainTarget target = new MainTarget(3, 3);
-    try {
-      assertFormat(
-          Objects.requireNonNull(target.getColorTexture()),
-          ReleaseAllocationFormat.recoveryFormat());
-    } finally {
-      target.destroyBuffers();
+      throw new AssertionError("Recovered main target retained attachments after destroy");
     }
   }
 
@@ -209,7 +186,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     if (rejected.isEmpty() || label == null || !"Main / Color".equals(label.get())) return;
     String actual = ReleaseAllocationFormat.attempt(format);
     ATTEMPTS.add(actual);
-    if (!List.of("rgba32f", "rgba16f", "rgba8").contains(actual)) {
+    if (!List.of("rgba16f", "rgba8").contains(actual)) {
       throw new AssertionError("Unexpected main-target allocation format: " + actual);
     }
     if (rejected.contains(actual)) {

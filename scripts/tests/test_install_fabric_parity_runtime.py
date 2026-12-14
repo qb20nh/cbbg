@@ -1,10 +1,13 @@
 import copy
+import hashlib
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import install_fabric_parity_runtime as installer
@@ -21,6 +24,51 @@ class FabricProfileTests(unittest.TestCase):
             "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
             "libraries": [{"name": "net.fabricmc:fabric-loader:0.19.5"}],
         }
+
+    def test_quilt_locks_match_catalog_and_loader_classpath(self):
+        root = Path(__file__).resolve().parents[2] / 'runtime-locks'
+        targets = [target for target in select_targets(load_catalog()) if target['loader'] == 'quilt']
+        self.assertTrue(targets)
+        for target in targets:
+            with self.subTest(target=target['id']):
+                lock = json.loads((root / (target['id'] + '-linux-x86_64.json')).read_text())
+                minecraft = target['minecraft']
+                pins = target['dependencies']
+                loader = pins['loader']
+                self.assertEqual(lock['profile'], installer.loader_profile(target))
+                self.assertEqual(lock['profiles'], [lock['profile'], minecraft])
+                self.assertFalse(any('/natives/META-INF/' in path for path in lock['files']))
+                first = lock['classpath'][0]
+                self.assertEqual(first, f'libraries/org/quiltmc/quilt-loader/{loader}/quilt-loader-{loader}.jar')
+                self.assertEqual(lock['files'][first], pins['loaderSha256'])
+                self.assertFalse(any('/fabric-loader/' in path for path in lock['classpath']))
+                intermediary = [path for path in lock['classpath'] if '/intermediary/' in path]
+                expected = f'libraries/net/fabricmc/intermediary/{minecraft}/intermediary-{minecraft}-v2.jar'
+                self.assertEqual(intermediary, [expected] if minecraft.startswith('1.') else [])
+
+    def test_quilt_profile_uses_verified_loader_metadata_and_runtime_version(self):
+        metadata = {'mainClass': {'client': 'org.quiltmc.loader.impl.launch.knot.KnotClient'},
+                    'libraries': {'common': [{'name': 'test:common:1', 'url': 'https://maven.fabricmc.net/'}],
+                                  'client': [{'name': 'test:client:1', 'url': installer.QUILT_MAVEN}],
+                                  'server': [{'name': 'test:server:1'}]}}
+        with io.BytesIO() as data:
+            with zipfile.ZipFile(data, 'w') as jar:
+                jar.writestr('quilt_installer.json', json.dumps(metadata))
+            content = data.getvalue()
+        for minecraft in ('1.20.1', '26.1.2'):
+            target = {'minecraft': minecraft, 'loader': 'quilt',
+                      'dependencies': {'loader': '0.30.2', 'loaderSha256': hashlib.sha256(content).hexdigest()}}
+            profile = installer.quilt_profile(target, content)
+            self.assertEqual(validate_profile(profile, target), 'quilt-loader-0.30.2-' + minecraft)
+            self.assertEqual(profile['inheritsFrom'], minecraft)
+            names = ['org.quiltmc:quilt-loader:0.30.2', 'test:common:1', 'test:client:1']
+            if minecraft == '1.20.1':
+                names.append('net.fabricmc:intermediary:1.20.1:v2')
+            self.assertEqual([lib['name'] for lib in profile['libraries']], names)
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                installer.quilt_profile(target, b'corrupt')
+            with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+                validate_profile(dict(profile, mainClass=self.profile['mainClass']), target)
 
     def test_matching_profile(self):
         self.assertEqual(validate_profile(self.profile, self.target), self.profile["id"])
@@ -87,7 +135,7 @@ class FabricProfileTests(unittest.TestCase):
         profile = {'id': 'fabric-loader-0.18.3-1.7.10', 'inheritsFrom': '1.7.10'}
         with (patch.dict(sys.modules, {'requests': requests}),
               self.assertRaisesRegex(ValueError, 'Minecraft 1.7.10 is missing from the Mojang manifest')):
-            installer.install_legacy(Path('unused'), profile, {}, {})
+            installer.install_locked(Path('unused'), profile, {}, {})
 
     def test_legacy_install_resumes_only_the_same_locked_profile(self):
         target = {'id': '1.7.10-legacy-fabric', 'loader': 'legacy-fabric', 'minecraft': '1.7.10',
@@ -115,7 +163,7 @@ class FabricProfileTests(unittest.TestCase):
                   patch.dict(sys.modules, {'requests': requests,
                                             'minecraft_launcher_lib': types.ModuleType('minecraft_launcher_lib'),
                                             'minecraft_launcher_lib.install': install}),
-                  patch.object(installer, 'install_legacy', side_effect=OSError('download interrupted')) as stage):
+                  patch.object(installer, 'install_locked', side_effect=OSError('download interrupted')) as stage):
                 with self.assertRaisesRegex(OSError, 'interrupted'):
                     installer.main()
                 requests.get.assert_called_once_with(
