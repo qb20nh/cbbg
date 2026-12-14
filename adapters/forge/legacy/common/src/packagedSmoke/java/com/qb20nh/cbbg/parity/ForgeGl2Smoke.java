@@ -75,28 +75,11 @@ final class ForgeGl2Smoke {
     try {
       int mid = image.getWidth() / 2;
       int y = image.getHeight() / 2;
-      int divider = image.getRGB(mid, y) & 255;
-      int left = image.getRGB(2, y) & 255;
-      boolean leftVaried = false;
-      int first = image.getRGB(mid + 2, y) & 255;
-      boolean varied = false;
-      for (int x = 2; x < mid - 2; x++) {
-        int before = image.getRGB(x, y) & 255;
-        leftVaried |= before != left;
-        if ((step == 1 || step == 2) && before != 64)
-          throw new IllegalStateException("Unexpected noise on undithered half");
-        int red = image.getRGB(mid + x, y) & 255;
-        if (red < 62 || red > 65) throw new IllegalStateException("Invalid dithered pixel");
-        varied |= red != first;
+      Gl2SmokePixels pixels = new Gl2SmokePixels(step, mid, x -> image.getRGB(x, y) & 255);
+      if (step == 1) {
+        System.out.println("CBBG GL2 demo divider=" + pixels.divider + " varied=" + pixels.varied);
       }
-      if ((step == 0 || step == 3) && !(leftVaried && varied)) return false;
-      if (step == 2) {
-        if (varied || first != 64) throw new IllegalStateException("Noise while disabled");
-      } else if (step == 1) {
-        System.out.println("CBBG GL2 demo divider=" + divider + " varied=" + varied);
-        if (!varied || divider < 189 || divider > 193)
-          throw new IllegalStateException("Missing demo noise or divider");
-      }
+      if (!pixels.check(step)) return false;
       java.nio.file.Files.move(file.toPath(), new File(capture).toPath());
       return true;
     } finally {
