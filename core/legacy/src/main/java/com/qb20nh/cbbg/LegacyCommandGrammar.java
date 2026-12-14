@@ -65,9 +65,7 @@ public final class LegacyCommandGrammar {
     if (kind.equals("mode") && action.equals("set")) {
       for (Mode mode : Mode.values()) candidates.add(mode.getSerializedName());
     } else if (kind.equals(FORMAT) && action.equals("set")) {
-      for (PixelFormat format : PixelFormat.values()) {
-        if (format != PixelFormat.RGBA8) candidates.add(format.getSerializedName());
-      }
+      candidates.add(PixelFormat.RGBA16F.getSerializedName());
     } else if (kind.equals(NOTIFICATION)
         && (action.equals("chat") || (action.equals(TOAST) && toast))) {
       java.util.Collections.addAll(candidates, "true", "false");
@@ -131,6 +129,7 @@ public final class LegacyCommandGrammar {
         return;
       }
       CbbgConfig.setPixelFormat(format);
+      if (format != PixelFormat.RGBA16F) return;
     }
     // The render-thread tick applies mode/precision changes without regenerating noise.
     send(feedback, false, kind + ".set", name(kind, feedback));

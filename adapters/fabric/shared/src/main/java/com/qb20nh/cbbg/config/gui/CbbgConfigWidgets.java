@@ -28,7 +28,7 @@ final class CbbgConfigWidgets {
   }
 
   static final int CARD_WIDTH = 260;
-  static final int CARD_HEIGHT = 258;
+  static final int CARD_HEIGHT = 234;
   static final int CARD_BG_COLOR = 0xCC000000;
   static final int CARD_BORDER_COLOR = 0xFF444444;
 
@@ -104,27 +104,7 @@ final class CbbgConfigWidgets {
                       updateLocks.run();
                     }));
 
-    // 1.5 Pixel Format
-    CycleButton<CbbgConfig.PixelFormat> formatButton =
-        this.add(
-            WidgetPlatform.cycle(
-                    CbbgConfigWidgets::getPixelFormatName,
-                    CbbgConfig.get().pixelFormat(),
-                    CbbgConfig.PixelFormat.RGBA16F)
-                .create(
-                    cx - 100,
-                    yStart + 24,
-                    200,
-                    20,
-                    Text.translatable("cbbg.config.format"),
-                    (button, value) -> {
-                      if (lockedByError || CbbgConfig.get().mode() == CbbgConfig.Mode.DISABLED) {
-                        return;
-                      }
-                      CbbgConfig.setPixelFormat(value);
-                    }));
-
-    int y = yStart + 48;
+    int y = yStart + 24;
 
     // 2. Strength Slider (0.5-4.0)
     FloatSlider strengthSlider =
@@ -291,7 +271,6 @@ final class CbbgConfigWidgets {
           modeButton.active = !lockedByError;
           for (AbstractWidget widget :
               List.of(
-                  formatButton,
                   strengthSlider,
                   sizeSlider,
                   depthSlider,
@@ -431,9 +410,5 @@ final class CbbgConfigWidgets {
     private float getValueFloat() {
       return min + (float) this.value * (max - min);
     }
-  }
-
-  private static Component getPixelFormatName(CbbgConfig.PixelFormat format) {
-    return Text.translatable("cbbg.pixel_format." + format.getSerializedName());
   }
 }

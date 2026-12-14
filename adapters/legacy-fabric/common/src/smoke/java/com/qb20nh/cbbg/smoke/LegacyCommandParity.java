@@ -47,8 +47,8 @@ final class LegacyCommandParity {
         LegacyCommands.suggest("/cbbg mode s").equals(java.util.Arrays.asList("set")),
         "Missing set completion");
     require(
-        LegacyCommands.suggest("/cbbg format set ").size() == 2
-            && !LegacyCommands.suggest("/cbbg format set ").contains("rgba8"),
+        LegacyCommands.suggest("/cbbg format set ").size() == 1
+            && LegacyCommands.suggest("/cbbg format set ").contains("rgba16f"),
         "Invalid precision completion");
     require(
         LegacyCommands.suggest("/cbbg notification ").contains("toast") == LegacyToasts.supported(),

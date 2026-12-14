@@ -37,7 +37,7 @@ public final class MainTargetFormatSupport {
   }
 
   public static boolean hasDetectedNoFloatFormats() {
-    return unsupported.contains(PixelFormat.RGBA16F) && unsupported.contains(PixelFormat.RGBA32F);
+    return unsupported.contains(PixelFormat.RGBA16F);
   }
 
   public static int internalFormat(PixelFormat format) {

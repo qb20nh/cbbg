@@ -85,7 +85,7 @@ public final class CbbgConfigScreen extends Screen {
         graphics,
         Text.translatable("cbbg.config.seed.label").append(":"),
         cx - 100,
-        top + 132,
+        top + 108,
         0xFFAAAAAA);
     if (IrisCompat.isShaderPackActive()) {
       drawCenteredString(

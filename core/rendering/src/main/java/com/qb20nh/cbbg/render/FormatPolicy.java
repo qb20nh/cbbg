@@ -10,9 +10,6 @@ public final class FormatPolicy {
 
   public static PixelFormat effective(
       @Nullable PixelFormat requested, Predicate<PixelFormat> supported) {
-    if (requested == PixelFormat.RGBA32F && supported.test(PixelFormat.RGBA32F)) {
-      return PixelFormat.RGBA32F;
-    }
     if ((requested == PixelFormat.RGBA16F || requested == PixelFormat.RGBA32F)
         && supported.test(PixelFormat.RGBA16F)) {
       return PixelFormat.RGBA16F;

@@ -37,7 +37,6 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
   private int sceneHeight;
   private boolean checkedFormats;
   private boolean halfFloatSupported;
-  private boolean fullFloatSupported;
   private boolean initialReloadDone;
 
   public VulkanModMainPass(Renderer renderer, MainPass original) {
@@ -45,7 +44,11 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
     this.original = original;
     ClassicDither.setBackendFailure(dither::hasFailed);
     ClassicFramebuffers.setFormatStatus(
-        () -> checkedFormats && !halfFloatSupported && !fullFloatSupported);
+        () ->
+            checkedFormats
+                && (!halfFloatSupported
+                    || (scene != null
+                        && scene.framebuffer.getFormat() == VK_FORMAT_R8G8B8A8_UNORM)));
   }
 
   @Override
@@ -81,7 +84,8 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
       if (!checkedFormats) {
         VkFormatProperties properties = VkFormatProperties.malloc(stack);
         halfFloatSupported = supportsFormat(VK_FORMAT_R16G16B16A16_SFLOAT, properties);
-        fullFloatSupported = supportsFormat(VK_FORMAT_R32G32B32A32_SFLOAT, properties);
+        if (!halfFloatSupported)
+          Cbbg.LOGGER.error("VulkanMod does not support the required RGBA16F scene format");
         checkedFormats = true;
       }
       resizeScene();
@@ -109,9 +113,8 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
               requested,
               candidate ->
                   !failed.contains(candidate)
-                      && (candidate == PixelFormat.RGBA16F
-                          ? halfFloatSupported
-                          : fullFloatSupported));
+                      && candidate == PixelFormat.RGBA16F
+                      && halfFloatSupported);
       int format = toVkFormat(selected);
       VulkanAllocationException.begin();
       try {
@@ -129,7 +132,7 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
         return;
       } catch (VulkanAllocationException failure) {
         releaseScene();
-        Cbbg.LOGGER.warn(
+        Cbbg.LOGGER.error(
             "VulkanMod scene allocation failed for {} at {}x{}: {}",
             selected,
             width,
@@ -214,8 +217,7 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
   private static int toVkFormat(CbbgConfig.PixelFormat format) {
     return switch (format) {
       case RGBA8 -> VK_FORMAT_R8G8B8A8_UNORM;
-      case RGBA16F -> VK_FORMAT_R16G16B16A16_SFLOAT;
-      case RGBA32F -> VK_FORMAT_R32G32B32A32_SFLOAT;
+      case RGBA16F, RGBA32F -> VK_FORMAT_R16G16B16A16_SFLOAT;
     };
   }
 

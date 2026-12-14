@@ -156,9 +156,13 @@ public final class Gl2Dither {
     return preparation != null && preparation.isReady();
   }
 
-  /** Reports failed preparation or shader compilation for the current renderer state. */
+  /**
+   * Reports failed allocation, preparation or shader compilation for the current renderer state.
+   */
   public boolean hasFailed() {
-    return programFailed || preparation != null && preparation.hasFailed();
+    return Gl2Framebuffers.hasFormatFailure()
+        || programFailed
+        || preparation != null && preparation.hasFailed();
   }
 
   /** Exposes the current batch to the adapter, or {@code null} before upload. */

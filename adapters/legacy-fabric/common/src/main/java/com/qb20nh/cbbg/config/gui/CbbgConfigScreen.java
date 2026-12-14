@@ -38,17 +38,16 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
   public void init() {
     Keyboard.enableRepeatEvents(true);
     buttons.clear();
-    top = Math.max(8, (height - 238) / 2);
+    top = Math.max(8, (height - 214) / 2);
     int x = width / 2 - 100;
     int y = top + 20;
     CbbgConfig config = CbbgConfig.get();
     buttons.add(new ButtonWidget(0, x, y, 200, 20, ""));
-    buttons.add(new ButtonWidget(1, x, y + 24, 200, 20, ""));
     buttons.add(
         new Slider(
             2,
             x,
-            y + 48,
+            y + 24,
             200,
             "strength.label",
             0.5,
@@ -60,7 +59,7 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
         new Slider(
             3,
             x,
-            y + 72,
+            y + 48,
             98,
             "size.label",
             4,
@@ -72,7 +71,7 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
         new Slider(
             4,
             x + 102,
-            y + 72,
+            y + 48,
             98,
             "depth.label",
             3,
@@ -81,13 +80,13 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
             true,
             value -> CbbgConfig.setStbnDepth((int) value)));
     String previous = seed == null ? Long.toString(config.stbnSeed()) : seed.getText();
-    seed = LegacyWidgets.seed(textRenderer, x + 40, y + 96);
+    seed = LegacyWidgets.seed(textRenderer, x + 40, y + 72);
     seed.setMaxLength(32);
     seed.setText(previous);
-    buttons.add(new ButtonWidget(5, x, y + 120, 200, 20, text("cbbg.config.button.generate_stbn")));
-    buttons.add(new ButtonWidget(6, x, y + 144, LegacyToasts.supported() ? 98 : 200, 20, ""));
-    if (LegacyToasts.supported()) buttons.add(new ButtonWidget(7, x + 102, y + 144, 98, 20, ""));
-    buttons.add(new ButtonWidget(8, x, y + 168, 200, 20, text("cbbg.config.button.done")));
+    buttons.add(new ButtonWidget(5, x, y + 96, 200, 20, text("cbbg.config.button.generate_stbn")));
+    buttons.add(new ButtonWidget(6, x, y + 120, LegacyToasts.supported() ? 98 : 200, 20, ""));
+    if (LegacyToasts.supported()) buttons.add(new ButtonWidget(7, x + 102, y + 120, 98, 20, ""));
+    buttons.add(new ButtonWidget(8, x, y + 144, 200, 20, text("cbbg.config.button.done")));
     refresh();
   }
 
@@ -113,9 +112,6 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
       button.active = button.id == 8 || (button.id == 0 ? !LegacyDither.hasFailed() : editable());
       if (button.id == 0)
         button.message = label("mode", text("cbbg.mode." + config.mode().getSerializedName()));
-      if (button.id == 1)
-        button.message =
-            label("format", text("cbbg.pixel_format." + config.pixelFormat().getSerializedName()));
       if (button.id == 5) button.active &= parsedSeed() != null;
       if (button.id == 6)
         button.message =
@@ -137,9 +133,6 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
       case 0:
         CbbgConfig.Mode[] modes = CbbgConfig.Mode.values();
         CbbgConfig.setMode(modes[(config.mode().ordinal() + 1) % modes.length]);
-        break;
-      case 1:
-        CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
         break;
       case 5:
         CbbgConfig.setStbnSeed(parsedSeed());
@@ -211,7 +204,7 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
     renderBackground();
     refresh();
     drawCenteredString(textRenderer, text("cbbg.config.title"), width / 2, top, 0xFFFFFF);
-    textRenderer.draw(text("cbbg.config.seed.label"), width / 2 - 100, top + 122, 0xAAAAAA);
+    textRenderer.draw(text("cbbg.config.seed.label"), width / 2 - 100, top + 98, 0xAAAAAA);
     super.render(mouseX, mouseY, delta);
     seed.render();
     if (LegacyDither.hasFailed() || !editable()) {
@@ -222,14 +215,14 @@ public class CbbgConfigScreen extends Screen implements IdentifiableBooleanConsu
                   ? "cbbg.config.status.disabled_render_error"
                   : "cbbg.config.status.mode_disabled"),
           width / 2,
-          top + 216,
+          top + 192,
           0xAAAAAA);
     }
     renderButtonTooltips(mouseX, mouseY);
     if (mouseX >= width / 2 - 60
         && mouseX < width / 2 + 100
-        && mouseY >= top + 116
-        && mouseY < top + 136) {
+        && mouseY >= top + 92
+        && mouseY < top + 112) {
       renderSettingTooltip("cbbg.config.tooltip.stbn_seed", mouseX, mouseY);
     }
   }

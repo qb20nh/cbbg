@@ -13,7 +13,7 @@ CLASSIC_DRIVER = 'cbbg_classic_smoke'
 CLASSIC_ENTRYPOINT = 'com.qb20nh.cbbg.parity.ClassicPackagedSmoke'
 VULKAN_SCENARIOS = {'vulkan-lifecycle': 'vulkanLifecycle', 'vulkan-pixels': 'vulkanPixels',
                     'vulkan-settings': 'vulkanSettings'}
-VULKAN_FORMAT_CASES = {'vulkan-fallback-eight-bit': ('both', 37)}
+VULKAN_FORMAT_CASES = {'vulkan-fallback-eight-bit': ('half', 37)}
 FORMAT_PROBE_AGENT = 'cbbg-format-probe-agent.jar'
 VMA_PROBE_AGENT = 'cbbg-vma-probe-agent.jar'
 VULKAN_VMA_CASES = {
@@ -478,7 +478,7 @@ def vulkan_fallback_captures(log, evidence, scenario, scenes, width, height):
     _, expected_format = VULKAN_FORMAT_CASES[scenario]
     queries = int(one_reading(log, r'CBBG_FORMAT_AGENT querySites=(\d+)(?=\r?\n|\Z)'))
     actual_mask = set(re.findall(r'CBBG_CLASSIC_VULKAN_MASK format=(\d+) feature=blend', log))
-    if (queries != 1 or actual_mask != {'97', '109'}
+    if (queries != 1 or actual_mask != {'97'}
             or scenes != [(str(expected_format), 'false')] * 2):
         raise ValueError('Vulkan format probe or framebuffer fallback differs')
     format_id, draws = one_reading(log, r'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format=(\d+) draws=(\d+)')
