@@ -202,7 +202,7 @@
     "libraries/org/ow2/asm/asm-util/9.11/asm-util-9.11.jar": "d5a23a677f31b8a7d2419895906e1fcbd9ac995beffb20944c8610c1bc377609",
     "libraries/org/ow2/asm/asm/9.11/asm-9.11.jar": "5fe3b469b8646e5bc53a897840952d63b712d4923d2a7a26aebc585f1fec7676",
     "libraries/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
-    "versions/26.3/26.3.json": "dac46924cc1cf012a42ee43ef955c2a347639891bea62def98c9f8f8b09aa0ce",
+    "versions/26.3/26.3.json": "c6507ef0176af6ab8a572d20b44f6f9818f0094c2c26ec99cbd20893941d1172",
     "versions/neoforge-26.3.0.118/neoforge-26.3.0.118.json": "d6526b222948bc3f8e66234c1e2dcbdb5eb06f210ccc6773b3a8f2a24fb6779f"
   }
 }
