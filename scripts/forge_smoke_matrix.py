@@ -31,7 +31,7 @@ CANDIDATE_SUITES = {'restart', 'reduced-context', *GRAPHICS_SUITES}
 
 
 def required_runs(catalog, target_id=launcher.TARGET):
-    if target_id not in launcher.TARGETS:
+    if target_id not in launcher.MATRIX_TARGETS:
         raise ValueError('Unsupported classic Forge target')
     target, = select_targets(catalog, target_id)
     profiles = target['compatibilityProfiles']
@@ -151,7 +151,7 @@ def verify_candidate_matrix(manifest_path, bundle, target_id=launcher.TARGET):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=launcher.TARGETS, default=launcher.TARGET)
+    parser.add_argument('--target', choices=launcher.MATRIX_TARGETS, default=launcher.TARGET)
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--candidate', type=Path, help='Read identities and locks from the candidate manifest')
     parser.add_argument('--candidate-matrix', action='store_true',

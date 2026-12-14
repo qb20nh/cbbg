@@ -19,13 +19,16 @@ from fabric_classic_scenarios import (
     retain_classic_cache, validate_classic_gl_context, validate_opengl_allocation, verify_classic_locales,
 )
 from fabric_parity_runtime import java_identity, source_dirty
-from forge_runtime_lock import verify_runtime
+from forge_runtime_lock import launchwrapper_command, verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import ROOT, load_catalog, select_targets
 
 TARGET = '1.20.1-forge'
 GL2_TARGET = '1.16.5-forge'
-TARGETS = (GL2_TARGET, '1.18.2-forge', '1.19.2-forge', TARGET)
+MIXIN_BOOTSTRAPS = {'1.7.10-forge': 'unimixins', '1.12.2-forge': 'mixinBooter'}
+GL2_TARGETS = (*MIXIN_BOOTSTRAPS, GL2_TARGET)
+MATRIX_TARGETS = (GL2_TARGET, '1.18.2-forge', '1.19.2-forge', TARGET)
+TARGETS = (*MIXIN_BOOTSTRAPS, *MATRIX_TARGETS)
 LOADERS = {'forge': 'forge', 'early-neoforge': 'earlyNeoForge'}
 GRAPHICS_PROFILES = ('none', 'embeddium')
 GAMEPLAY_VARIANTS = ('absent', 'disabled', 'enabled')
@@ -55,7 +58,19 @@ STATE_FILES = (*CONFIG_FILES, 'config/oculus.properties', 'saves/cbbg-forge-smok
                'shaderpacks/cbbg-parity/shaders/final.fsh', 'shaderpacks/cbbg-parity/shaders/final.vsh')
 
 
+def runtime_profile(target, loader):
+    minecraft = target['minecraft']
+    dependencies = target['dependencies']
+    if target['id'] == '1.7.10-forge':
+        return f'{minecraft}-Forge{dependencies["forgeSdk"].removeprefix(minecraft + "-")}'
+    if target['id'] == '1.12.2-forge':
+        return f'{minecraft}-forge{dependencies["forgeSdk"]}'
+    return f'{minecraft}-forge-{dependencies[LOADERS[loader]]}'
+
+
 def required_dependencies(target, profile):
+    if target.get('id') in MIXIN_BOOTSTRAPS and profile == 'none':
+        return {MIXIN_BOOTSTRAPS[target['id']]}
     if target['compatibilityProfiles'].get(profile) != ['opengl']:
         raise ValueError('Unknown Forge OpenGL profile')
     required = set() if profile == 'none' else {MOD_NAMES[name] for name in profile.split('+')}
@@ -76,9 +91,10 @@ def checked_dependencies(target, required, specifications):
     if dependencies.keys() != required:
         raise ValueError(f'Expected dependencies {sorted(required)}')
     for name, path in dependencies.items():
+        algorithm = 'sha256' if name in MIXIN_BOOTSTRAPS.values() else 'sha512'
         with path.open('rb') as stream:
-            actual = hashlib.file_digest(stream, 'sha512').hexdigest()
-        if actual != target['dependencies'][name + 'Sha512']:
+            actual = hashlib.file_digest(stream, algorithm).hexdigest()
+        if actual != target['dependencies'][name + algorithm.capitalize()]:
             raise ValueError(f'Dependency checksum mismatch: {name}')
     return dependencies
 
@@ -207,7 +223,7 @@ def observe_gl2(game, log):
 def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pixels=False, cache=None, shader=False,
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
-    if target_id == GL2_TARGET:
+    if target_id in GL2_TARGETS:
         return observe_gl2(game, log)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
@@ -604,9 +620,9 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
 
-    version_id = f'{target["minecraft"]}-forge-{target["dependencies"][LOADERS[args.loader]]}'
+    version_id = runtime_profile(target, args.loader)
     lock = ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
-    legacy = target['id'] == GL2_TARGET
+    legacy = target['id'] in GL2_TARGETS
     java = java_identity(args.java, legacy=legacy)
     if not legacy and not re.search(r'version "17(?:\.|\")', java['versionOutput']):
         raise ValueError('The Forge smoke driver requires Java 17')
@@ -617,6 +633,8 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
         'nativesDirectory': str(game / 'natives'), 'jvmArguments': jvm, 'customResolution': True,
         'resolutionWidth': str(width), 'resolutionHeight': str(height),
     })
+    if target['id'] in MIXIN_BOOTSTRAPS:
+        command = launchwrapper_command(runtime, version_id, command)
     verify_runtime(runtime, version_id, command, args.installer, read_json(lock))
     return command, version_id, lock, java
 
@@ -741,14 +759,15 @@ def observe_run(game, log, phase, profile, gameplay, options, target_id):
 
 def selected_target(catalog, args):
     target, = select_targets(catalog, getattr(args, 'target', TARGET))
-    if LOADERS[args.loader] not in target['dependencies']:
+    key = 'forgeSdk' if args.loader == 'forge' and target['id'] in MIXIN_BOOTSTRAPS else LOADERS[args.loader]
+    if key not in target['dependencies']:
         raise ValueError(f"Unsupported loader for {target['id']}: {args.loader}")
-    if target['id'] == GL2_TARGET:
+    if target['id'] in GL2_TARGETS:
         unsupported = ('restart', 'restart_phase', 'gameplay', 'pixels', 'lifecycle', 'cache_lifecycle',
                        'cache_scenario', 'shader_recovery', 'allocation_fallback', 'notifications',
                        'locales', 'commands', 'resource_lifetime', 'mesa_gl3', 'measure_generation')
         if args.compat != 'none' or any(getattr(args, flag, False) for flag in unsupported):
-            raise ValueError('Forge 1.16.5 supports only the plain smoke scenario')
+            raise ValueError(f"{target['id']} supports only the plain smoke scenario")
     return target
 
 

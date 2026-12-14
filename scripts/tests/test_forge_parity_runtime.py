@@ -16,9 +16,33 @@ from parity_evidence import digest
 
 class ForgeLauncherTests(unittest.TestCase):
     def test_older_forge_targets_cannot_select_early_neoforge(self):
-        for target in ('1.16.5-forge', '1.18.2-forge', '1.19.2-forge'):
+        for target in ('1.7.10-forge', '1.12.2-forge', '1.16.5-forge', '1.18.2-forge', '1.19.2-forge'):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'Unsupported loader for ' + target):
                 run(SimpleNamespace(target=target, loader='early-neoforge'))
+
+    def test_launchwrapper_profiles_and_required_mixin_dependencies(self):
+        for name, dependency in (('1.7.10-forge', 'unimixins'), ('1.12.2-forge', 'mixinBooter')):
+            with self.subTest(target=name):
+                args = SimpleNamespace(target=name, loader='forge', compat='none')
+                target = launcher.selected_target(launcher.load_catalog(), args)
+                lock = launcher.read_json(launcher.ROOT / 'runtime-locks' / (name + '-linux-x86_64.json'))
+                self.assertEqual(launcher.runtime_profile(target, args.loader), lock['profile'])
+                self.assertEqual(launcher.required_dependencies(target, 'none'), {dependency})
+                with self.assertRaisesRegex(ValueError, 'plain smoke'):
+                    launcher.selected_target(launcher.load_catalog(), SimpleNamespace(
+                        target=name, loader='forge', compat='none', gameplay='enabled'))
+                result, _ = observe(self.game, self.gl2_log(), None, 'none', target_id=name)
+                self.assertEqual(result['divider'], 191)
+                jar = self.game / (dependency + '.jar')
+                jar.write_bytes(b'mixin fixture')
+                target['dependencies'][dependency + 'Sha256'] = digest(jar)
+                spec = [f'{dependency}={jar}']
+                self.assertEqual(launcher.checked_dependencies(target, {dependency}, spec), {dependency: jar})
+                jar.write_bytes(b'other version')
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    launcher.checked_dependencies(target, {dependency}, spec)
+                with self.assertRaisesRegex(ValueError, 'Expected dependencies'):
+                    launcher.checked_dependencies(target, {dependency}, [])
 
     @staticmethod
     def gl2_log():
