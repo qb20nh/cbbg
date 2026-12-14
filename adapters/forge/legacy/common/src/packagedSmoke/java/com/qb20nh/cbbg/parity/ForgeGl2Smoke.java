@@ -3,8 +3,11 @@ package com.qb20nh.cbbg.parity;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.util.ScreenShotHelper;
@@ -16,6 +19,37 @@ final class ForgeGl2Smoke {
   private static final String[] MODES = {"enabled", "demo", "disabled", "enabled"};
   private int step;
   private int frames;
+
+  static void checkToggle(
+      Class<?> buttonEntry,
+      Object entry,
+      Supplier<Object> current,
+      Runnable toggle,
+      Runnable undo) {
+    Object original = current.get();
+    toggle.run();
+    if (original.equals(current.get()))
+      throw new AssertionError("Chat notification toggle did not change");
+    checkToggleLabel(buttonEntry, entry, current.get());
+    undo.run();
+    if (!original.equals(current.get()))
+      throw new AssertionError("Chat notification toggle did not undo");
+    checkToggleLabel(buttonEntry, entry, original);
+  }
+
+  private static void checkToggleLabel(Class<?> buttonEntry, Object entry, Object value) {
+    try {
+      java.lang.reflect.Field field = buttonEntry.getDeclaredField("btnValue");
+      field.setAccessible(true);
+      GuiButton button = (GuiButton) field.get(entry);
+      String expected = I18n.format(Boolean.TRUE.equals(value) ? "options.on" : "options.off");
+      if (!expected.equals(button.displayString)) {
+        throw new AssertionError("Expected " + expected + ", got " + button.displayString);
+      }
+    } catch (ReflectiveOperationException failure) {
+      throw new AssertionError("Cannot inspect Forge toggle", failure);
+    }
+  }
 
   void tick(Minecraft client, ICommandSender player) throws IOException {
     if (step == MODES.length || ++frames % 30 != 0) return;

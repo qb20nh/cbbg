@@ -1,6 +1,8 @@
 package com.qb20nh.cbbg.config.gui;
 
 import com.qb20nh.cbbg.config.CbbgConfig;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -38,6 +40,18 @@ final class LegacySetting<T> {
     if (name.equals("mode")) return "cbbg.config.mode";
     if (name.startsWith("notify_")) return "cbbg.config." + name.replace('_', '.');
     return "cbbg.config." + name + ".label";
+  }
+
+  static String choiceKey(String name, Object value) {
+    if (name.equals("mode")) return "cbbg.mode." + value;
+    if (value instanceof Boolean) return (Boolean) value ? "options.on" : "options.off";
+    return String.valueOf(value);
+  }
+
+  static Object nextChoice(Object value, String[] validValues) {
+    if (value instanceof Boolean) return !((Boolean) value);
+    List<String> choices = Arrays.asList(validValues);
+    return choices.get((choices.indexOf(value) + 1) % choices.size());
   }
 
   static LegacySetting<String> mode() {

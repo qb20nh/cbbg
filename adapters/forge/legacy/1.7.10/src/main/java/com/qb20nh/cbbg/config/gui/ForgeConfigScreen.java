@@ -70,24 +70,19 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
 
     @Override
     public void updateValueButtonText() {
-      String value = String.valueOf(current);
       String name = configElement.getName();
-      btnValue.displayString = I18n.format(name.equals("mode") ? "cbbg.mode." + value : value);
+      btnValue.displayString = I18n.format(LegacySetting.choiceKey(name, current));
       if (name.equals("mode")) {
         toolTip =
             mc.fontRenderer.listFormattedStringToWidth(
-                I18n.format("cbbg.config.mode.tooltip." + value), 300);
+                I18n.format("cbbg.config.mode.tooltip." + current), 300);
       }
     }
 
     @Override
     public void valueButtonPressed(int index) {
       if (!enabled()) return;
-      if (current instanceof Boolean) current = !((Boolean) current);
-      else {
-        List<String> choices = java.util.Arrays.asList(configElement.getValidValues());
-        current = choices.get((choices.indexOf(current) + 1) % choices.size());
-      }
+      current = LegacySetting.nextChoice(current, configElement.getValidValues());
       updateValueButtonText();
     }
 

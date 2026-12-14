@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.parity;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.client.IModGuiFactory;
 import cpw.mods.fml.client.config.GuiConfig;
+import cpw.mods.fml.client.config.GuiConfigEntries;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.Mod;
@@ -50,6 +51,14 @@ public final class InstalledSmoke {
     if (!names.equals("mode,strength,size,depth,seed,notify_chat,generate")) {
       throw new AssertionError("Unexpected Forge settings: " + names);
     }
+    GuiConfigEntries.ButtonEntry chat =
+        (GuiConfigEntries.ButtonEntry) screen.entryList.listEntries.get(5);
+    ForgeGl2Smoke.checkToggle(
+        GuiConfigEntries.ButtonEntry.class,
+        chat,
+        chat::getCurrentValue,
+        () -> chat.valueButtonPressed(5),
+        chat::undoChanges);
     System.out.println("CBBG_FORGE_SETTINGS_PASS " + names);
   }
 
