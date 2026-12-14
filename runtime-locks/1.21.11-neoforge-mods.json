@@ -1,5 +1,13 @@
 {
   "schemaVersion": 1,
   "target": "1.21.11-neoforge",
-  "dependencies": {}
+  "dependencies": {
+    "sodium": {
+      "pin": "F0YAC5tk",
+      "version": "mc1.21.11-0.8.15-neoforge",
+      "channel": "release",
+      "sha256": "4a35b9177f92664332a63a38686187bbaef942603a3afeb8cd7a62d5ed5e7610",
+      "source": "https://api.modrinth.com/v2/version/F0YAC5tk"
+    }
+  }
 }
