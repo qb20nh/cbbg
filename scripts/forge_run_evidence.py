@@ -123,6 +123,8 @@ def verify_phase(game, args, target, expected_identity, phase, *, cache=None):
         game, paths[log_name].read_text(errors='replace'), phase, args.compat, target_id=target['id'], **options)
     if receipt['result'] != observations:
         raise ValueError('Forge observations differ from the client evidence')
+    if args.compat == 'angelica':
+        expected_files.extend(launcher.angelica_libraries(game))
     expected_files.extend((log_name, input_name))
     check_phase_configuration(game, name, phase, args, options, receipt, expected_files)
     if set(paths) != set(expected_files):

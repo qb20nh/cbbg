@@ -234,4 +234,27 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
     }
 }
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
-tasks.register('ciCheck') { dependsOn tasks.named('check') }
+
+sourceSets {
+    packagedSmoke {
+        java.setSrcDirs(sourceGroups.findAll { it.startsWith('adapters/') }.collect {
+            new File(repositoryRoot, "${it}/src/packagedSmoke/java")
+        })
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+tasks.register('packagedSmokeJar', Jar) {
+    from(sourceSets.packagedSmoke.output)
+    archiveClassifier = 'smoke-named'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/smoke')
+}
+def smokeDriver = tasks.named('reobfPackagedSmokeJar') {
+    archiveClassifier = 'smoke'
+    destinationDirectory = layout.buildDirectory.dir('drivers')
+    doLast { cbbg.gradle.ReproducibleJar.normalize(archiveFile.get().asFile) }
+}
+
+tasks.register('ciCheck') { dependsOn tasks.named('check'), smokeDriver }
+ext.candidateTargetId = targetId
+ext.singleCandidateDriver = smokeDriver
+apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')

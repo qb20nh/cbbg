@@ -18,9 +18,14 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
                                     candidate_sha256='b' * 64, driver_sha256='c' * 64, runner_sha256='d' * 64)
 
     def test_java8_forge_contract_is_plain_smoke_only(self):
-        self.assertEqual(candidate_runs(load_catalog(), target_id='1.16.5-forge'), [('forge', 'smoke', 'none')])
+        for target in ('1.12.2-forge', '1.16.5-forge'):
+            self.assertEqual(candidate_runs(load_catalog(), target_id=target), [('forge', 'smoke', 'none')])
         with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):
             candidate_runs(load_catalog(), SCENARIO_CONTRACT, '1.16.5-forge')
+
+    def test_legacy_forge_requires_angelica_alongside_plain_smoke(self):
+        self.assertEqual(candidate_runs(load_catalog(), target_id='1.7.10-forge'),
+                         [('forge', 'smoke', 'none'), ('forge', 'smoke', 'angelica')])
 
     def test_older_forge_matrix_requires_every_plain_graphics_suite(self):
         for target in ('1.18.2-forge', '1.19.2-forge'):
