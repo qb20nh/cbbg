@@ -290,7 +290,9 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
     display_jvm_arguments = ['-DMC_DEBUG_ENABLED=true',
                              '-DMC_DEBUG_PREFER_WAYLAND=' + str(bool(args.wayland_display)).lower()]
     width, height = classic_viewport(args.classic_scenario) if classic else (960, 540)
-    jvm_arguments = ['-XX:-CreateCoredumpOnCrash', '-Djava.awt.headless=true']
+    jvm_arguments = ['-Djava.awt.headless=true']
+    if target.get('java') != 8:
+        jvm_arguments.insert(0, '-XX:-CreateCoredumpOnCrash')
     if legacy:
         jvm_arguments = ['-Xms256m', '-Xmx1g', '-XX:ActiveProcessorCount=2',
                          '-Dcbbg.test.optimizedReport=' + str(evidence / LEGACY_EVIDENCE[2])]
