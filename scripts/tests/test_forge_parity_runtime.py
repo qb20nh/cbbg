@@ -44,6 +44,23 @@ class ForgeLauncherTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Expected dependencies'):
                     launcher.checked_dependencies(target, {dependency}, [])
 
+    def test_angelica_checks_additional_runtime_jars(self):
+        directory = self.game / 'falsepattern'
+        directory.mkdir()
+        library = directory / 'library.jar'
+        library.write_bytes(b'library')
+        expected = {'falsepattern/library.jar': digest(library)}
+        with patch.object(launcher, 'read_json', return_value=expected):
+            self.assertEqual(launcher.angelica_libraries(self.game), list(expected))
+            extra = directory / 'extra.jar'
+            extra.write_bytes(b'other')
+            with self.assertRaisesRegex(ValueError, 'Angelica'):
+                launcher.angelica_libraries(self.game)
+            extra.unlink()
+            library.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Angelica'):
+                launcher.angelica_libraries(self.game)
+
     @staticmethod
     def gl2_log():
         prefix = '[13:09:51] [Render thread/INFO] [STDOUT/]: [com.qb20nh.cbbg.parity.ForgeGl2Smoke:tick:44]: '

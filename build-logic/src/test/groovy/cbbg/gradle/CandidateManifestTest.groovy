@@ -13,8 +13,10 @@ class CandidateManifestTest {
         def locks = [forge: [path: 'forge.json']]
         def record = [id: '1.19.2-forge', client_tests: [drivers: [ordinary: [path: 'driver.jar']], runtime_locks: locks]]
         assertTrue(CandidateManifest.references(record).contains(locks.forge))
-        record.id = '1.16.5-forge'
-        assertTrue(CandidateManifest.references(record).contains(locks.forge))
+        for (String id : ['1.7.10-forge', '1.12.2-forge', '1.16.5-forge']) {
+            record.id = id
+            assertTrue(CandidateManifest.references(record).contains(locks.forge))
+        }
         record.id = '1.20.1-forge'
         assertThrows(org.gradle.api.GradleException) { CandidateManifest.references(record) }
         locks['early-neoforge'] = [path: 'early.json']

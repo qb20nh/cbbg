@@ -27,8 +27,7 @@ TARGET = '1.20.1-forge'
 GL2_TARGET = '1.16.5-forge'
 MIXIN_BOOTSTRAPS = {'1.7.10-forge': 'unimixins', '1.12.2-forge': 'mixinBooter'}
 GL2_TARGETS = (*MIXIN_BOOTSTRAPS, GL2_TARGET)
-MATRIX_TARGETS = (GL2_TARGET, '1.18.2-forge', '1.19.2-forge', TARGET)
-TARGETS = (*MIXIN_BOOTSTRAPS, *MATRIX_TARGETS)
+TARGETS = (*GL2_TARGETS, '1.18.2-forge', '1.19.2-forge', TARGET)
 LOADERS = {'forge': 'forge', 'early-neoforge': 'earlyNeoForge'}
 GRAPHICS_PROFILES = ('none', 'embeddium')
 GAMEPLAY_VARIANTS = ('absent', 'disabled', 'enabled')
@@ -69,8 +68,12 @@ def runtime_profile(target, loader):
 
 
 def required_dependencies(target, profile):
-    if target.get('id') in MIXIN_BOOTSTRAPS and profile == 'none':
-        return {MIXIN_BOOTSTRAPS[target['id']]}
+    if target.get('id') in MIXIN_BOOTSTRAPS:
+        if profile == 'none':
+            return {MIXIN_BOOTSTRAPS[target['id']]}
+        if target['id'] == '1.7.10-forge' and profile == 'angelica':
+            return {'unimixins', 'angelica', 'gtnhlib'}
+        raise ValueError('Unknown legacy Forge OpenGL profile')
     if target['compatibilityProfiles'].get(profile) != ['opengl']:
         raise ValueError('Unknown Forge OpenGL profile')
     required = set() if profile == 'none' else {MOD_NAMES[name] for name in profile.split('+')}
@@ -91,12 +94,23 @@ def checked_dependencies(target, required, specifications):
     if dependencies.keys() != required:
         raise ValueError(f'Expected dependencies {sorted(required)}')
     for name, path in dependencies.items():
-        algorithm = 'sha256' if name in MIXIN_BOOTSTRAPS.values() else 'sha512'
+        algorithm = 'sha256' if target.get('id') in MIXIN_BOOTSTRAPS else 'sha512'
         with path.open('rb') as stream:
             actual = hashlib.file_digest(stream, algorithm).hexdigest()
         if actual != target['dependencies'][name + algorithm.capitalize()]:
             raise ValueError(f'Dependency checksum mismatch: {name}')
     return dependencies
+
+
+def angelica_libraries(game):
+    # GTNHLib loads additional JARs outside mods. Check the installed set after exit and on replay.
+    expected = read_json(ROOT / 'runtime-locks/1.7.10-forge-angelica.json')
+    directory = game / 'falsepattern'
+    files = sorted(path.relative_to(game).as_posix() for path in directory.rglob('*.jar'))
+    if (not files or directory.is_symlink() or any((game / name).is_symlink() for name in files)
+            or snapshot(game, files) != expected):
+        raise ValueError('Angelica runtime libraries differ from the lock')
+    return files
 
 
 def selected_artifacts(target, args):
@@ -766,8 +780,9 @@ def selected_target(catalog, args):
         unsupported = ('restart', 'restart_phase', 'gameplay', 'pixels', 'lifecycle', 'cache_lifecycle',
                        'cache_scenario', 'shader_recovery', 'allocation_fallback', 'notifications',
                        'locales', 'commands', 'resource_lifetime', 'mesa_gl3', 'measure_generation')
-        if args.compat != 'none' or any(getattr(args, flag, False) for flag in unsupported):
-            raise ValueError(f"{target['id']} supports only the plain smoke scenario")
+        profiles = ('none', 'angelica') if target['id'] == '1.7.10-forge' else ('none',)
+        if args.compat not in profiles or any(getattr(args, flag, False) for flag in unsupported):
+            raise ValueError(f"{target['id']} supports only the plain smoke scenario for {profiles}")
     return target
 
 
@@ -829,6 +844,8 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
         receipt['result'], observed_files = observe_run(
             game, log, phase, profile, gameplay, options, receipt['identity']['target'])
         files.extend(observed_files)
+        if profile == 'angelica':
+            files.extend(angelica_libraries(game))
         if phase:
             shader_state(game, phase == 'write')
             receipt['savedState'] = snapshot(game, STATE_FILES)
