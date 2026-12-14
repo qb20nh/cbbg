@@ -7,6 +7,7 @@ import net.minecraft.world.GameType;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -19,6 +20,11 @@ public final class InstalledSmoke {
 
   @Mod.EventHandler
   public void init(FMLInitializationEvent event) {
+    if ("nothirium".equals(System.getProperty("cbbg.test.forge.profile"))) {
+      if (!Loader.isModLoaded("nothirium") || !Loader.isModLoaded("renderlib"))
+        throw new IllegalStateException("Expected Nothirium and RenderLib");
+      System.out.println("CBBG_FORGE_PROFILE_PASS nothirium");
+    }
     MinecraftForge.EVENT_BUS.register(this);
   }
 
