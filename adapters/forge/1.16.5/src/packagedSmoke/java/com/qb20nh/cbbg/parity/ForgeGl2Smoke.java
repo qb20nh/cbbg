@@ -36,9 +36,8 @@ public final class ForgeGl2Smoke {
     if (event.phase != TickEvent.Phase.END || step == MODES.length) return;
     Minecraft client = Minecraft.getInstance();
     Screen parent = client.screen;
-    if (!(parent instanceof MainMenuScreen)
-        || client.getOverlay() != null
-        || ++frames % 30 != 0) return;
+    if (!(parent instanceof MainMenuScreen) || client.getOverlay() != null || ++frames % 30 != 0)
+      return;
     Framebuffer target = client.getMainRenderTarget();
     int format = textureFormat(target);
     if (format != (step == 2 ? GL11.GL_RGBA8 : GL30.GL_RGBA16F))

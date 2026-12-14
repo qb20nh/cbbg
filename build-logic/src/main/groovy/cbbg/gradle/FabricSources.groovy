@@ -67,7 +67,8 @@ class FabricSources {
                     'render/GenerationNotifications', 'render/NotificationPlatform'))
             List<String> compatibility = classes('platform/LoaderPlatform', 'compat/sulkan/SulkanCompat',
                     'platform/Text', MAIN_TARGETS, 'compat/sodium/CbbgSodiumConfig',
-                    'command/CbbgClientCommands', 'command/CommandPlatform')
+                    'command/CbbgClientCommands', 'command/CommandPlatform',
+                    'config/gui/CbbgConfigWidgets', 'config/gui/WidgetPlatform')
             result.main.java << tree('adapters/fabric/shared/src/main/java', compatibility)
             result.main.java << tree('adapters/fabric/modern/src/main/java', compatibility)
             processed << tree(adapter + 'processedGametest/java')
