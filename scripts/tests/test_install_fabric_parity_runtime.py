@@ -37,6 +37,7 @@ class FabricProfileTests(unittest.TestCase):
                 loader = pins['loader']
                 self.assertEqual(lock['profile'], installer.loader_profile(target))
                 self.assertEqual(lock['profiles'], [lock['profile'], minecraft])
+                self.assertFalse(any('/natives/META-INF/' in path for path in lock['files']))
                 first = lock['classpath'][0]
                 self.assertEqual(first, f'libraries/org/quiltmc/quilt-loader/{loader}/quilt-loader-{loader}.jar')
                 self.assertEqual(lock['files'][first], pins['loaderSha256'])

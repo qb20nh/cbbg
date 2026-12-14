@@ -289,10 +289,26 @@ def _validate_driver_selection(args, parser, expected, initial_config, classic):
 
 
 
-def _build_launch_command(args, get_minecraft_command, target, gametest_target, classic, runtime,
-                          game, evidence, identity, driver_id, probe_agent, *, legacy=False):
+def _gametest_jvm_arguments(args, target, gametest_target, evidence, driver_id):
     display_jvm_arguments = ['-DMC_DEBUG_ENABLED=true',
                              '-DMC_DEBUG_PREFER_WAYLAND=' + str(bool(args.wayland_display)).lower()]
+    jvm_arguments = [
+        '-Xmx2G', *display_jvm_arguments, '-Dfabric.client.gametest',
+        '-Dcbbg.test.dsa=' + (args.dsa_mode or 'auto'),
+        '-Dcbbg.test.restart=' + (args.restart_phase or ''),
+        '-Dfabric.client.gametest.modid=' + driver_id,
+        '-Dcbbg.test.backend=' + args.backend,
+        '-Dcbbg.test.artifact-target=' + (gametest_target.get('artifactOf') or gametest_target['id']),
+        '-Dcbbg.test.compat=' + args.compat,
+    ]
+    if 'modMenu' in target['dependencies']:
+        jvm_arguments.append('-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'])
+    jvm_arguments.append('-Dcbbg.test.evidence=' + str(evidence))
+    return jvm_arguments
+
+
+def _build_launch_command(args, get_minecraft_command, target, gametest_target, classic, runtime,
+                          game, evidence, identity, driver_id, probe_agent, *, legacy=False):
     width, height = classic_viewport(args.classic_scenario) if classic else (960, 540)
     jvm_arguments = ['-Djava.awt.headless=true']
     if target.get('java') != 8:
@@ -309,18 +325,7 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
             if probe_agent == VMA_PROBE_AGENT:
                 jvm_arguments[-1] += '=' + str(game / 'mods/vulkanMod.jar')
     else:
-        jvm_arguments += [
-            '-Xmx2G', *display_jvm_arguments, '-Dfabric.client.gametest',
-            '-Dcbbg.test.dsa=' + (args.dsa_mode or 'auto'),
-            '-Dcbbg.test.restart=' + (args.restart_phase or ''),
-            '-Dfabric.client.gametest.modid=' + driver_id,
-            '-Dcbbg.test.backend=' + args.backend,
-            '-Dcbbg.test.artifact-target=' + (gametest_target.get('artifactOf') or gametest_target['id']),
-            '-Dcbbg.test.compat=' + args.compat,
-        ]
-        if 'modMenu' in target['dependencies']:
-            jvm_arguments.append('-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'])
-        jvm_arguments.append('-Dcbbg.test.evidence=' + str(evidence))
+        jvm_arguments += _gametest_jvm_arguments(args, target, gametest_target, evidence, driver_id)
     command = get_minecraft_command(identity, str(runtime), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
