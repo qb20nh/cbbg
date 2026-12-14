@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "target": "26.4-fabric",
+  "ordinaryMetadata": "adapters/fabric/26.4/src/processedGametest/resources/fabric.mod.json",
+  "additionalRuns": [
+    {
+      "suite": "library-external",
+      "profiles": ["none"],
+      "backends": ["opengl", "vulkan"],
+      "restart": false,
+      "externalLibrary": true,
+      "entrypoints": ["ReleaseLibraryResolutionGameTest", "ReleaseUtilitiesGameTest"]
+    }
+  ]
+}
