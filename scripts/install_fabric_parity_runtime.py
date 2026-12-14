@@ -9,7 +9,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from runtime_catalog import load_catalog, select_targets
-from fabric_runtime_lock import capture_runtime, fabric_command, profile_sha256, verify_runtime
+from fabric_runtime_lock import (capture_runtime, fabric_1165_libraries, fabric_command,
+                                 profile_sha256, verify_runtime)
 
 
 def validate_profile(profile, target, loader=None):
@@ -132,6 +133,16 @@ def _prepare_installation(args, runtime, receipt_path, receipt):
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
+def install_1165_libraries(runtime, callback):
+    from minecraft_launcher_lib.install import download_file
+
+    for _, coordinate, digest in fabric_1165_libraries():
+        destination = runtime / 'libraries' / coordinate
+        download_file('https://repo.maven.apache.org/maven2/' + coordinate.as_posix(),
+                      str(destination), callback)
+        require_hash(destination, 'sha256', digest)
+
+
 def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
     from minecraft_launcher_lib.install import install_minecraft_version
 
@@ -149,6 +160,8 @@ def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
     callback = {"setStatus": lambda text: print(text, flush=True)}
     if lock is None:
         install_minecraft_version(identity, runtime, callback=callback)
+        if target['minecraft'] == '1.16.5':
+            install_1165_libraries(runtime, callback)
     else:
         install_legacy(runtime, profile, lock, callback)
     pinned_loader = target["dependencies"]["loader"]
