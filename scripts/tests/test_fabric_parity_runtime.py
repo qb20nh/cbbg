@@ -133,6 +133,15 @@ class LauncherFailureTests(unittest.TestCase):
         self.assertEqual(selected['dependencies']['fabricApi'], '0.155.3+26.1.2')
         self.assertEqual(self.launch_options['jvmArguments'][-2], '-Dcbbg.test.modmenu.version=18.0.2')
 
+    def test_quilt_launch_uses_alias_runtime_and_shared_artifact(self):
+        self.run.side_effect = subprocess.TimeoutExpired(['java', 'fixture.Main'], 240)
+        with (patch.object(sys, 'argv', sys.argv + ['--target', '26.1.2-quilt']),
+              self.assertRaises(subprocess.TimeoutExpired)):
+            launcher.main()
+        self.assertEqual(self.launch_identity, 'quilt-loader-0.30.2-26.1.2')
+        self.assertEqual(self.receipt()['target'], '26.1.2-quilt')
+        self.assertIn('-Dcbbg.test.artifact-target=26.1-fabric', self.launch_options['jvmArguments'])
+
     def test_26_1_patch_rejects_vulkan_before_launch(self):
         arguments = sys.argv + ['--target', '26.1.2-fabric']
         arguments[arguments.index('opengl')] = 'vulkan'

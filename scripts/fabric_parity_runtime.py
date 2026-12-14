@@ -31,7 +31,7 @@ from fabric_legacy_scenarios import (LEGACY_CONFIG, LEGACY_EVIDENCE, LEGACY_OPTI
 from fabric_runtime_lock import resolve_fabric_command, verify_runtime
 from fabric_scenario_evidence import (STARTUP_CACHE_FILES, STARTUP_DRIVER, graphics_identity,
                                       validate_scenarios, validate_shutdown, validate_startup)
-from runtime_catalog import load_catalog, select_targets, uses_classic_fabric_driver
+from runtime_catalog import load_catalog, loader_profile, select_targets, uses_classic_fabric_driver
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -136,11 +136,13 @@ def verify_external_library(candidate, library):
 
 def _parse_launch_options():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=[target['id'] for target in load_catalog()['targets']
-                                            if target['loader'] in ('fabric', 'legacy-fabric')
-                                            and target.get('buildProfile') in ('fabric-modern', 'fabric-upstream',
-                                                                              'fabric-classic', 'legacy-fabric')],
-                        default='26.3-fabric')
+    targets = load_catalog()['targets']
+    profiles = {t['id']: t.get('buildProfile') for t in targets}
+    parser.add_argument('--target', choices=[
+        t['id'] for t in targets if t['loader'] in ('fabric', 'legacy-fabric', 'quilt')
+        and profiles[t.get('artifactOf', t['id'])] in (
+            'fabric-modern', 'fabric-upstream', 'fabric-classic', 'legacy-fabric')],
+        default='26.3-fabric')
     for name in ('runtime', 'java', 'game-dir', 'candidate', 'driver',
                  'runtime-lock', 'dependency-lock', 'xdg-runtime-dir'):
         parser.add_argument('--' + name, type=Path, required=True)
@@ -217,6 +219,8 @@ def _validate_target_options(args, parser, classic, initial_config, *, legacy=Fa
 def _runtime_target(args, parser, target, gametest_version):
     if args.gametest_api_version and args.gametest_api_version != gametest_version:
         parser.error('GameTest API must match the catalog build dependency')
+    if target.get('loader') == 'quilt' and (args.loader_version or args.fabric_api_version):
+        parser.error('Quilt requires the catalog-pinned loader and API')
     if args.loader_version or args.fabric_api_version:
         target = dict(target, dependencies=dict(target['dependencies']))
         if args.loader_version:
@@ -313,9 +317,10 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
             '-Dcbbg.test.backend=' + args.backend,
             '-Dcbbg.test.artifact-target=' + (gametest_target.get('artifactOf') or gametest_target['id']),
             '-Dcbbg.test.compat=' + args.compat,
-            '-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'],
-            '-Dcbbg.test.evidence=' + str(evidence),
         ]
+        if 'modMenu' in target['dependencies']:
+            jvm_arguments.append('-Dcbbg.test.modmenu.version=' + target['dependencies']['modMenu'])
+        jvm_arguments.append('-Dcbbg.test.evidence=' + str(evidence))
     command = get_minecraft_command(identity, str(runtime), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
@@ -593,7 +598,7 @@ def main():
     evidence = game / ('evidence-' + args.restart_phase if args.restart_phase else 'evidence')
     log_path = game / (args.restart_phase + '-launch.log' if args.restart_phase else 'launch.log')
     receipt_path = game / (args.restart_phase + '-probe.json' if args.restart_phase else 'probe.json')
-    identity = 'fabric-loader-' + target['dependencies']['loader'] + '-' + target['minecraft']
+    identity = loader_profile(target)
     probe_agent = vulkan_probe_agent(args.classic_scenario) if classic else None
     command, runtime_bytes = _build_launch_command(
         args, get_minecraft_command, target, gametest_target, classic, runtime,

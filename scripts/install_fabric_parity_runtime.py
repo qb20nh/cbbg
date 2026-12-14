@@ -1,29 +1,54 @@
 #!/usr/bin/env python3
-"""Install a catalog-pinned Fabric or Legacy Fabric runtime for packaged-artifact tests."""
+"""Install a catalog-pinned Fabric, Quilt or Legacy Fabric runtime for packaged-artifact tests."""
 
 import argparse
 import hashlib
 from importlib.metadata import version
+import io
 import json
 from pathlib import Path
 from urllib.parse import quote
+import zipfile
 
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, loader_profile, select_targets
 from fabric_runtime_lock import (capture_runtime, fabric_1165_libraries, fabric_command,
                                  profile_sha256, verify_runtime)
 
 
+QUILT_MAVEN = 'https://maven.quiltmc.org/repository/release/'
+
+
+def quilt_profile(target, content):
+    """Use the pinned loader's client classpath, in the order used by the installed smoke."""
+    pins = target['dependencies']
+    if hashlib.sha256(content).hexdigest() != pins['loaderSha256']:
+        raise ValueError('Quilt loader checksum mismatch')
+    with zipfile.ZipFile(io.BytesIO(content)) as jar:
+        spec = json.loads(jar.read('quilt_installer.json'))
+    minecraft = target['minecraft']
+    libraries = [{'name': 'org.quiltmc:quilt-loader:' + pins['loader'], 'url': QUILT_MAVEN}]
+    for side in ('common', 'client'):
+        libraries.extend({'name': lib['name'], 'url': lib['url']} for lib in spec['libraries'][side])
+    if minecraft.startswith('1.'):
+        libraries.append({'name': 'net.fabricmc:intermediary:' + minecraft + ':v2',
+                          'url': 'https://maven.fabricmc.net/'})
+    return {'id': loader_profile(target), 'inheritsFrom': minecraft, 'jar': minecraft,
+            'mainClass': spec['mainClass']['client'], 'libraries': libraries}
+
+
 def validate_profile(profile, target, loader=None):
     loader = loader or target["dependencies"]["loader"]
-    identity = "fabric-loader-" + loader + "-" + target["minecraft"]
-    if (profile.get("id") != identity
-            or profile.get("inheritsFrom") != target["minecraft"]
-            or profile.get("mainClass") != "net.fabricmc.loader.impl.launch.knot.KnotClient"):
-        raise ValueError("Fabric profile identity mismatch")
-    loaders = [lib["name"] for lib in profile.get("libraries", [])
-               if lib["name"].startswith("net.fabricmc:fabric-loader:")]
-    if loaders != ["net.fabricmc:fabric-loader:" + loader]:
-        raise ValueError("Fabric profile loader mismatch")
+    identity = loader_profile(target, loader)
+    quilt = target.get('loader') == 'quilt'
+    main = ('org.quiltmc' if quilt else 'net.fabricmc') + '.loader.impl.launch.knot.KnotClient'
+    if (profile.get('id') != identity or profile.get('inheritsFrom') != target['minecraft']
+            or profile.get('mainClass') != main):
+        raise ValueError('Loader profile identity mismatch')
+    coordinate = 'org.quiltmc:quilt-loader:' if quilt else 'net.fabricmc:fabric-loader:'
+    loaders = [lib['name'] for lib in profile.get('libraries', [])
+               if lib['name'].startswith(('net.fabricmc:fabric-loader:', 'org.quiltmc:quilt-loader:'))]
+    if loaders != [coordinate + loader]:
+        raise ValueError('Profile loader mismatch')
     return identity
 
 
@@ -44,7 +69,7 @@ def _mojang_version(minecraft):
         raise ValueError(f'Minecraft {minecraft} is missing from the Mojang manifest') from error
 
 
-def install_legacy(runtime, profile, lock, callback):
+def install_locked(runtime, profile, lock, callback):
     identity = profile['id']
     parent = profile['inheritsFrom']
     entry = _mojang_version(parent)
@@ -71,6 +96,14 @@ def install_legacy(runtime, profile, lock, callback):
             path = runtime / 'libraries' / coordinate
             download_file(url, str(path), callback)
             require_hash(path, 'sha256', lock['files']['libraries/' + coordinate.as_posix()])
+    # Launcher-lib 8 installs the base coordinate even for a classified JAR.
+    if identity.startswith('quilt-loader-') and parent.startswith('1.'):
+        relative = f'libraries/net/fabricmc/intermediary/{parent}/intermediary-{parent}-v2.jar'
+        download_file('https://maven.fabricmc.net/' + relative.removeprefix('libraries/'),
+                      str(runtime / relative), callback)
+        require_hash(runtime / relative, 'sha256', lock['files'][relative])
+    if parent == '1.16.5':
+        install_1165_libraries(runtime, callback)
     libraries = inherit_json(profile, runtime)['libraries']
     install_libraries(identity, libraries, str(runtime), callback, max_workers=4)
     verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
@@ -94,20 +127,20 @@ def _installation_options():
     parser.add_argument("--target", required=True)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--shared-runtime", type=Path)
-    parser.add_argument("--runtime-lock", type=Path, help="Pinned Linux x86-64 lock for Legacy Fabric")
+    parser.add_argument("--runtime-lock", type=Path, help="Pinned Linux x86-64 lock for Legacy Fabric and Quilt")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--loader-version", help="Loader under compatibility testing")
     args = parser.parse_args()
     selected = select_targets(load_catalog(), args.target)
-    if len(selected) != 1 or selected[0]["loader"] not in ("fabric", "legacy-fabric"):
-        parser.error("Select exactly one Fabric or Legacy Fabric target")
+    if len(selected) != 1 or selected[0]["loader"] not in ("fabric", "legacy-fabric", "quilt"):
+        parser.error("Select exactly one Fabric, Legacy Fabric or Quilt target")
     target = selected[0]
-    legacy = target["loader"] == "legacy-fabric"
-    if legacy and (args.runtime_lock is None or args.loader_version not in (None, target["dependencies"]["loader"])):
-        parser.error("Legacy Fabric installation requires --runtime-lock and the catalog-pinned loader")
-    if not legacy and args.runtime_lock is not None:
-        parser.error("--runtime-lock is for Legacy Fabric installations")
-    return args, target, legacy
+    locked = target["loader"] in ("legacy-fabric", "quilt")
+    if locked and (args.runtime_lock is None or args.loader_version not in (None, target["dependencies"]["loader"])):
+        parser.error("Legacy Fabric or Quilt installation requires --runtime-lock and the catalog-pinned loader")
+    if not locked and args.runtime_lock is not None:
+        parser.error("--runtime-lock is for Legacy Fabric or Quilt installations")
+    return args, target, locked
 
 
 def _locked_profile(path, identity, profile_hash):
@@ -118,7 +151,7 @@ def _locked_profile(path, identity, profile_hash):
     if (lock["profile"] != identity
             or lock.get("profileTimestampFieldsExcluded") != ["time", "releaseTime"]
             or lock["files"][f"versions/{identity}/{identity}.json"] != profile_hash):
-        raise ValueError("Legacy Fabric profile differs from the runtime lock")
+        raise ValueError("Loader profile differs from the runtime lock")
     return lock, hashlib.sha256(lock_data).hexdigest()
 
 
@@ -163,14 +196,17 @@ def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
         if target['minecraft'] == '1.16.5':
             install_1165_libraries(runtime, callback)
     else:
-        install_legacy(runtime, profile, lock, callback)
+        install_locked(runtime, profile, lock, callback)
     pinned_loader = target["dependencies"]["loader"]
     loader = args.loader_version or pinned_loader
-    jar = runtime / "libraries/net/fabricmc/fabric-loader" / loader / ("fabric-loader-" + loader + ".jar")
+    if target['loader'] == 'quilt':
+        jar = runtime / f'libraries/org/quiltmc/quilt-loader/{loader}/quilt-loader-{loader}.jar'
+    else:
+        jar = runtime / f'libraries/net/fabricmc/fabric-loader/{loader}/fabric-loader-{loader}.jar'
     digest = hashlib.sha256(jar.read_bytes()).hexdigest()
     expected = target["dependencies"].get("loaderSha256") if loader == pinned_loader else None
     if expected is not None and digest != expected:
-        raise ValueError("Fabric loader checksum mismatch")
+        raise ValueError("Installed loader checksum mismatch")
     if lock is None:
         lock = capture_runtime(runtime, identity, fabric_command(runtime, identity))
     lock_bytes = (json.dumps(lock, indent=2) + '\n').encode('utf-8')
@@ -179,31 +215,39 @@ def _install_runtime(args, runtime, target, profile, profile_bytes, lock):
 
 
 def main():
-    args, target, legacy = _installation_options()
+    args, target, locked = _installation_options()
     loader = args.loader_version or target["dependencies"]["loader"]
     if version("minecraft-launcher-lib") != "8.0":
         raise ValueError("Use minecraft-launcher-lib==8.0 in an isolated environment")
     import requests
 
-    host = "meta.legacyfabric.net" if legacy else "meta.fabricmc.net"
-    url = ("https://" + host + "/v2/versions/loader/" + target["minecraft"]
-           + "/" + loader + "/profile/json")
+    if target['loader'] == 'quilt':
+        url = QUILT_MAVEN + f'org/quiltmc/quilt-loader/{loader}/quilt-loader-{loader}.jar'
+    else:
+        host = "meta.legacyfabric.net" if target['loader'] == 'legacy-fabric' else "meta.fabricmc.net"
+        url = ("https://" + host + "/v2/versions/loader/" + target["minecraft"]
+               + "/" + loader + "/profile/json")
     response = requests.get(url, timeout=30)
     response.raise_for_status()
-    profile = response.json()
+    if target['loader'] == 'quilt':
+        profile = quilt_profile(target, response.content)
+        profile_bytes = json.dumps(profile, indent=2).encode()
+    else:
+        profile = response.json()
+        profile_bytes = response.content
     identity = validate_profile(profile, target, loader)
-    profile_hash = profile_sha256(response.content, exclude_timestamps=legacy)
+    profile_hash = profile_sha256(profile_bytes, exclude_timestamps=locked)
     lock, lock_hash = _locked_profile(args.runtime_lock, identity, profile_hash)
     runtime = args.runtime.resolve()
     receipt_path = runtime / "cbbg-install-receipt.json"
     receipt = {"target": target["id"], "profile": identity, "source": url,
                "profileSha256": profile_hash,
                "installed": False, "runtimeTested": False}
-    if legacy:
+    if locked:
         receipt["expectedRuntimeLockSha256"] = lock_hash
     _prepare_installation(args, runtime, receipt_path, receipt)
     try:
-        loader_hash, runtime_hash = _install_runtime(args, runtime, target, profile, response.content, lock)
+        loader_hash, runtime_hash = _install_runtime(args, runtime, target, profile, profile_bytes, lock)
         receipt.update(installed=True, loaderSha256=loader_hash, runtimeLockSha256=runtime_hash)
     finally:
         receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
