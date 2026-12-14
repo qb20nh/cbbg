@@ -1,6 +1,5 @@
 package com.qb20nh.cbbg.config.gui;
 
-import com.qb20nh.cbbg.render.ForgeDither;
 import cpw.mods.fml.client.config.ConfigGuiType;
 import cpw.mods.fml.client.config.DummyConfigElement;
 import cpw.mods.fml.client.config.GuiConfig;
@@ -39,11 +38,7 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
 
   @Override
   public void confirmClicked(boolean confirmed, int id) {
-    if (confirmed && id == 0 && LegacyControls.canGenerate(this)) {
-      entryList.saveConfigElements();
-      ForgeDither.renderer().regenerate();
-      needsRefresh = true;
-    }
+    LegacyControls.confirmGeneration(this, confirmed, id);
     mc.displayGuiScreen(this);
   }
 
@@ -59,8 +54,8 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     }
   }
 
-  abstract static class ButtonEntry extends GuiConfigEntries.ButtonEntry {
-    ButtonEntry(EntryArgs args) {
+  abstract static class ChoiceButtonBase extends GuiConfigEntries.ButtonEntry {
+    ChoiceButtonBase(EntryArgs args) {
       super(args.screen, args.entries, args.element);
     }
   }
@@ -71,8 +66,8 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     }
   }
 
-  abstract static class CategoryEntry extends GuiConfigEntries.CategoryEntry {
-    CategoryEntry(EntryArgs args) {
+  abstract static class GenerateCategoryBase extends GuiConfigEntries.CategoryEntry {
+    GenerateCategoryBase(EntryArgs args) {
       super(args.screen, args.entries, args.element);
     }
   }
@@ -83,8 +78,8 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     }
   }
 
-  abstract static class StringEntry extends GuiConfigEntries.StringEntry {
-    StringEntry(EntryArgs args) {
+  abstract static class SeedTextBase extends GuiConfigEntries.StringEntry {
+    SeedTextBase(EntryArgs args) {
       super(args.screen, args.entries, args.element);
     }
   }
@@ -106,7 +101,7 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     }
   }
 
-  private static final class Value<T> extends DummyConfigElement<T> {
+  static final class Value<T> extends DummyConfigElement<T> {
     private final LegacySetting<T> setting;
 
     Value(LegacySetting<T> setting, ConfigGuiType type) {
@@ -120,10 +115,7 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
           setting.min,
           setting.max);
       this.setting = setting;
-      if (setting.choices != null || type == ConfigGuiType.BOOLEAN)
-        setConfigEntryClass(ChoiceEntry.class);
-      else if (type == ConfigGuiType.DOUBLE) setConfigEntryClass(StrengthEntry.class);
-      else setConfigEntryClass(SeedEntry.class);
+      LegacyControls.bindEntry(this);
     }
 
     @Override
