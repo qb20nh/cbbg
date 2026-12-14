@@ -24,6 +24,7 @@ from parity_evidence import digest, read_json
 from runtime_catalog import ROOT, load_catalog, select_targets
 
 TARGET = '1.20.1-forge'
+TARGETS = ('1.18.2-forge', '1.19.2-forge', TARGET)
 LOADERS = {'forge': 'forge', 'early-neoforge': 'earlyNeoForge'}
 GRAPHICS_PROFILES = ('none', 'embeddium')
 GAMEPLAY_VARIANTS = ('absent', 'disabled', 'enabled')
@@ -717,10 +718,15 @@ def observe_run(game, log, phase, profile, gameplay, options):
     return observe(game, log, phase, profile, **options)
 
 
-def run(args):
-    target, = select_targets(load_catalog(), getattr(args, 'target', TARGET))
+def selected_target(catalog, args):
+    target, = select_targets(catalog, getattr(args, 'target', TARGET))
     if LOADERS[args.loader] not in target['dependencies']:
         raise ValueError(f"Unsupported loader for {target['id']}: {args.loader}")
+    return target
+
+
+def run(args):
+    target = selected_target(load_catalog(), args)
     profile, phase = args.compat, args.restart_phase
     gameplay = getattr(args, 'gameplay', None)
     options = observer_options(args, getattr(args, 'cache_scenario', None))
@@ -794,7 +800,7 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=('1.18.2-forge', '1.19.2-forge', TARGET), default=TARGET)
+    parser.add_argument('--target', choices=TARGETS, default=TARGET)
     parser.add_argument('--loader', choices=LOADERS, required=True)
     parser.add_argument('--compat', default='none')
     scenario = parser.add_mutually_exclusive_group()

@@ -551,6 +551,10 @@ class ForgeLauncherTests(unittest.TestCase):
             verified_runtime.reset_mock(side_effect=True)
             run(args)
 
+            for target in ('1.18.2-forge', '1.19.2-forge'):
+                verified_runtime.reset_mock()
+                run(SimpleNamespace(**(vars(args) | {'target': target, 'game_dir': game.parent / target})))
+
             def fake_disabled_client(command, cwd, **unused):
                 settings = json.loads((cwd / 'config/cbbg.json').read_text())
                 self.assertEqual(settings['mode'], 'DISABLED')
@@ -577,6 +581,13 @@ class ForgeLauncherTests(unittest.TestCase):
         result = verify(args.game_dir, expected)
         self.assertEqual(result['receipts']['smoke.json'], digest(args.game_dir / 'smoke.json'))
         self.assertFalse(result['releaseAcceptance'])
+        for target in ('1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target):
+                older = SimpleNamespace(**vars(expected), target=target)
+                report = verify(game.parent / target, older)
+                self.assertEqual(report['target'], target)
+                with self.assertRaisesRegex(ValueError, 'expected run inputs'):
+                    verify(game.parent / target, expected)
         self.check_cache_receipts(cache_group, invalid, expected)
         for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
             with self.subTest(name=name):

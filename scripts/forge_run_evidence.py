@@ -1,4 +1,4 @@
-"""Independently verify an installed Minecraft 1.20.1 Forge smoke receipt."""
+"""Independently verify an installed classic Forge smoke receipt."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import forge_parity_runtime as launcher
 from parity_evidence import checked_file, digest, read_json
-from runtime_catalog import ROOT, load_catalog, select_targets
+from runtime_catalog import ROOT, load_catalog
 
 
 def passing_receipt(game, name):
@@ -140,7 +140,7 @@ def verify_cache_phases(game, args, target, expected, runtime):
             raise ValueError('Forge cache runs do not share the same inputs and renderer')
     if runs['cache-damaged']['result']['cache']['output'] != cold['result']['cache']['output']:
         raise ValueError('Damaged Forge cache did not regenerate the cold-start bytes')
-    return {'target': launcher.TARGET, 'runtime': runtime, 'source_commit': args.source_commit,
+    return {'target': target['id'], 'runtime': runtime, 'source_commit': args.source_commit,
             'profile': args.compat, 'releaseAcceptance': False,
             'receipts': launcher.snapshot(game, [f'{name}/{name}.json' for name in runs])}
 
@@ -161,15 +161,15 @@ def verify_restart_pair(game, args, target, expected):
 
 def verify(game, args):
     game = Path(game)
-    target, = select_targets(load_catalog(args.catalog), launcher.TARGET)
-    lock = args.runtime_lock or ROOT / f'runtime-locks/1.20.1-{args.loader}-linux-x86_64.json'
+    target = launcher.selected_target(load_catalog(args.catalog), args)
+    lock = args.runtime_lock or ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
     loader_version = target['dependencies'][launcher.LOADERS[args.loader]]
     runtime = f'{target["minecraft"]}-forge-{loader_version}'
     if read_json(lock).get('profile') != runtime:
         raise ValueError('Runtime lock differs from the expected loader')
     pixels = getattr(args, 'pixels', False)
     allocation = getattr(args, 'allocation_fallback', False)
-    expected = {'target': launcher.TARGET, 'loader': args.loader, 'runtime': runtime,
+    expected = {'target': target['id'], 'loader': args.loader, 'runtime': runtime,
                 'profile': args.compat, 'sourceHead': args.source_commit,
                 'viewport': list(launcher.scenario_viewport(pixels or allocation)),
                 'runtimeLockSha256': digest(lock), 'catalogSha256': digest(args.catalog),
@@ -200,13 +200,14 @@ def verify(game, args):
         verify_phase(game, args, target, expected, None, cache=cache)
         names = [(cache or launcher.scenario_name(None, lifecycle, pixels, shader, allocation, notifications,
                                                   locales=locales, commands=commands)) + '.json']
-    return {'target': launcher.TARGET, 'runtime': runtime, 'source_commit': args.source_commit,
+    return {'target': target['id'], 'runtime': runtime, 'source_commit': args.source_commit,
             'profile': args.compat, 'receipts': launcher.snapshot(game, names), 'releaseAcceptance': False}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-dir', type=Path, required=True)
+    parser.add_argument('--target', choices=launcher.TARGETS, default=launcher.TARGET)
     parser.add_argument('--loader', choices=launcher.LOADERS, required=True)
     parser.add_argument('--compat', default='none')
     scenario = parser.add_mutually_exclusive_group()
