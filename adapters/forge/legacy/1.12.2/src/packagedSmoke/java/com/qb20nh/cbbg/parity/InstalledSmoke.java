@@ -1,12 +1,17 @@
 package com.qb20nh.cbbg.parity;
 
 import java.io.IOException;
+import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.world.GameType;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.client.FMLClientHandler;
+import net.minecraftforge.fml.client.IModGuiFactory;
+import net.minecraftforge.fml.client.config.GuiConfig;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
@@ -28,11 +33,28 @@ public final class InstalledSmoke {
     MinecraftForge.EVENT_BUS.register(this);
   }
 
+  private static void checkSettings(GuiScreen parent) {
+    IModGuiFactory factory =
+        FMLClientHandler.instance()
+            .getGuiFactoryFor(Loader.instance().getIndexedModList().get("cbbg"));
+    if (!factory.hasConfigGui()) throw new AssertionError("Missing Forge settings");
+    GuiConfig screen = (GuiConfig) factory.createConfigGui(parent);
+    String names =
+        screen.configElements.stream()
+            .map(element -> element.getName())
+            .collect(Collectors.joining(","));
+    if (!names.equals("mode,strength,size,depth,seed,notify_chat,notify_toast,generate")) {
+      throw new AssertionError("Unexpected Forge settings: " + names);
+    }
+    System.out.println("CBBG_FORGE_SETTINGS_PASS " + names);
+  }
+
   @SubscribeEvent
   public void render(TickEvent.RenderTickEvent event) throws IOException {
     if (event.phase != TickEvent.Phase.END) return;
     Minecraft client = Minecraft.getMinecraft();
     if (!started && client.currentScreen instanceof GuiMainMenu) {
+      checkSettings(client.currentScreen);
       started = true;
       client.launchIntegratedServer(
           "cbbg-forge-smoke",

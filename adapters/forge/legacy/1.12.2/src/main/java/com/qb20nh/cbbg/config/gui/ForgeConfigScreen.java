@@ -4,9 +4,6 @@ import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.render.ForgeDither;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiYesNo;
 import net.minecraft.client.gui.GuiYesNoCallback;
@@ -25,85 +22,13 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
 
   private static List<IConfigElement> elements() {
     List<IConfigElement> entries = new ArrayList<>();
-    entries.add(
-        new Value<String>(
-            "mode",
-            "cbbg.config.mode",
-            "enabled",
-            ConfigGuiType.STRING,
-            () -> CbbgConfig.get().mode().getSerializedName(),
-            value -> CbbgConfig.setMode(CbbgConfig.Mode.valueOf(value.toUpperCase(Locale.ROOT))),
-            new String[] {"enabled", "demo", "disabled"},
-            null,
-            null));
-    entries.add(
-        new Value<Double>(
-            "strength",
-            "cbbg.config.strength.label",
-            1.0,
-            ConfigGuiType.DOUBLE,
-            () -> (double) CbbgConfig.get().strength(),
-            value -> CbbgConfig.setStrength(value.floatValue()),
-            null,
-            0.5,
-            4.0));
-    entries.add(
-        new Value<String>(
-            "size",
-            "cbbg.config.size.label",
-            "128",
-            ConfigGuiType.STRING,
-            () -> Integer.toString(CbbgConfig.get().stbnSize()),
-            value -> CbbgConfig.setStbnSize(Integer.parseInt(value)),
-            new String[] {"16", "32", "64", "128", "256"},
-            null,
-            null));
-    entries.add(
-        new Value<String>(
-            "depth",
-            "cbbg.config.depth.label",
-            "64",
-            ConfigGuiType.STRING,
-            () -> Integer.toString(CbbgConfig.get().stbnDepth()),
-            value -> CbbgConfig.setStbnDepth(Integer.parseInt(value)),
-            new String[] {"8", "16", "32", "64", "128"},
-            null,
-            null));
-    Value<String> seed =
-        new Value<>(
-            "seed",
-            "cbbg.config.seed.label",
-            "0",
-            ConfigGuiType.STRING,
-            () -> Long.toString(CbbgConfig.get().stbnSeed()),
-            value -> CbbgConfig.setStbnSeed(value.isEmpty() ? 0 : Long.parseLong(value)),
-            null,
-            null,
-            null);
-    seed.setConfigEntryClass(SeedEntry.class);
-    entries.add(seed);
-    entries.add(
-        new Value<Boolean>(
-            "notify_chat",
-            "cbbg.config.notify.chat",
-            true,
-            ConfigGuiType.BOOLEAN,
-            () -> CbbgConfig.get().notifyChat(),
-            CbbgConfig::setNotifyChat,
-            null,
-            null,
-            null));
-    entries.add(
-        new Value<Boolean>(
-            "notify_toast",
-            "cbbg.config.notify.toast",
-            true,
-            ConfigGuiType.BOOLEAN,
-            () -> CbbgConfig.get().notifyToast(),
-            CbbgConfig::setNotifyToast,
-            null,
-            null,
-            null));
+    entries.add(new Value<>(LegacySetting.mode(), ConfigGuiType.STRING));
+    entries.add(new Value<>(LegacySetting.strength(), ConfigGuiType.DOUBLE));
+    entries.add(new Value<>(LegacySetting.size(), ConfigGuiType.STRING));
+    entries.add(new Value<>(LegacySetting.depth(), ConfigGuiType.STRING));
+    entries.add(new Value<>(LegacySetting.seed(), ConfigGuiType.STRING));
+    entries.add(new Value<>(LegacySetting.notifyChat(), ConfigGuiType.BOOLEAN));
+    entries.add(new Value<>(LegacySetting.notifyToast(), ConfigGuiType.BOOLEAN));
     entries.add(
         new DummyConfigElement.DummyCategoryElement(
             "generate", "cbbg.config.button.generate_stbn", GenerateEntry.class) {
@@ -271,49 +196,39 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
   }
 
   private static final class Value<T> extends DummyConfigElement {
-    private final Supplier<T> read;
-    private final Consumer<T> write;
+    private final LegacySetting<T> setting;
 
-    Value(
-        String name,
-        String key,
-        T defaultValue,
-        ConfigGuiType type,
-        Supplier<T> read,
-        Consumer<T> write,
-        String[] choices,
-        T min,
-        T max) {
-      super(name, defaultValue, type, key, choices, null, min, max);
-      this.read = read;
-      this.write = write;
-      if (choices != null) setConfigEntryClass(ChoiceEntry.class);
-      else if (type == ConfigGuiType.BOOLEAN) setConfigEntryClass(ChoiceEntry.class);
+    Value(LegacySetting<T> setting, ConfigGuiType type) {
+      super(
+          setting.name,
+          setting.defaultValue,
+          type,
+          setting.key,
+          setting.choices,
+          null,
+          setting.min,
+          setting.max);
+      this.setting = setting;
+      if (setting.choices != null || type == ConfigGuiType.BOOLEAN)
+        setConfigEntryClass(ChoiceEntry.class);
       else if (type == ConfigGuiType.DOUBLE) setConfigEntryClass(StrengthEntry.class);
+      else setConfigEntryClass(SeedEntry.class);
     }
 
     @Override
     public Object get() {
-      return read.get();
+      return setting.read.get();
     }
 
     @Override
     public String getComment() {
-      String name = getName();
-      if (name.equals("mode"))
-        return I18n.format(
-            "cbbg.config.mode.tooltip." + CbbgConfig.get().mode().getSerializedName());
-      if (name.equals("size") || name.equals("depth") || name.equals("seed")) {
-        return I18n.format("cbbg.config.tooltip.stbn_" + name);
-      }
-      if (name.equals("strength")) return I18n.format("cbbg.config.tooltip.strength");
-      return I18n.format(getLanguageKey());
+      return I18n.format(setting.tooltip());
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public void set(Object value) {
-      write.accept((T) value);
+      setting.write.accept((T) value);
     }
 
     @Override
@@ -338,15 +253,7 @@ public final class ForgeConfigScreen extends GuiConfig implements GuiYesNoCallba
     }
 
     private boolean valid() {
-      String value = textFieldValue.getText();
-      if (value.isEmpty()) return true;
-      if (!value.matches("-?[0-9]+")) return false;
-      try {
-        Long.parseLong(value);
-        return true;
-      } catch (NumberFormatException invalid) {
-        return false;
-      }
+      return LegacySetting.validSeed(textFieldValue.getText());
     }
 
     @Override
