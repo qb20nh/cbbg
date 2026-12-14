@@ -164,10 +164,7 @@ print(json.dumps({'pythonVersion':sys.version,'launcherVersion':version('minecra
             if (!externallyInstalled) {
                 FabricRuntimeInstallation.ensure(runtime, id, profile) { boolean resume ->
                     List install = [options.python, new File(root, 'scripts/install_fabric_parity_runtime.py'),
-                                    TARGET_OPTION, id, '--runtime', runtime]
-                    if (legacy || target.loader == 'quilt') {
-                        install.addAll(['--runtime-lock', files.runtime_lock])
-                    }
+                                    TARGET_OPTION, id, '--runtime', runtime, '--runtime-lock', files.runtime_lock]
                     if (resume) {
                         install.add('--resume')
                     }
