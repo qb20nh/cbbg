@@ -32,32 +32,37 @@ public final class Gl2AllocationParity {
         supported.clear();
         final int failures = rejected;
         java.util.List<Integer> attempts = new java.util.ArrayList<>();
-        Gl2Framebuffers.allocateColor(
-            PixelFormat.RGBA16F,
-            GL11.GL_RGBA8,
-            format -> {
-              attempts.add(format);
-              int storage = format == GL30.GL_RGBA16F && failures == 1 ? GL11.GL_RGBA8 : format;
-              GL11.glTexImage2D(
-                  GL11.GL_TEXTURE_2D,
-                  0,
-                  storage,
-                  8,
-                  8,
-                  0,
-                  GL11.GL_RGBA,
-                  GL11.GL_UNSIGNED_BYTE,
-                  (ByteBuffer) null);
-            });
+        try {
+          Gl2Framebuffers.allocateColor(
+              PixelFormat.RGBA16F,
+              GL11.GL_RGBA8,
+              format -> {
+                attempts.add(format);
+                int storage = format == GL30.GL_RGBA16F && failures == 1 ? GL11.GL_RGBA8 : format;
+                GL11.glTexImage2D(
+                    GL11.GL_TEXTURE_2D,
+                    0,
+                    storage,
+                    8,
+                    8,
+                    0,
+                    GL11.GL_RGBA,
+                    GL11.GL_UNSIGNED_BYTE,
+                    (ByteBuffer) null);
+              });
+          if (failures == 1) throw new AssertionError("Rejected RGBA16F succeeded");
+        } catch (IllegalStateException failure) {
+          if (failures != 1 || !String.valueOf(failure.getMessage()).contains("RGBA16F"))
+            throw failure;
+        }
         int expected = rejected == 0 ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
         if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
             != expected) {
           throw new AssertionError("Wrong allocation fallback storage");
         }
         checks++;
-        java.util.List<Integer> sequence = java.util.Arrays.asList(GL30.GL_RGBA16F, GL11.GL_RGBA8);
-        if (!attempts.equals(sequence.subList(0, rejected + 1)))
-          throw new AssertionError("Wrong fallback order: " + attempts);
+        if (!attempts.equals(java.util.Collections.singletonList(GL30.GL_RGBA16F)))
+          throw new AssertionError("Wrong allocation order: " + attempts);
         checks++;
         if (GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING) != read
             || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != draw

@@ -31,39 +31,36 @@ public final class Gl2Framebuffers {
       context = capabilities;
       SUPPORTED.clear();
     }
-    while (true) {
-      PixelFormat format =
-          FormatPolicy.effective(
-              requested,
-              candidate ->
-                  SUPPORTED.computeIfAbsent(
-                      candidate,
-                      value -> {
-                        boolean supported = probe(value, new Gl2Capabilities());
-                        if (!supported)
-                          LOGGER.severe("Legacy framebuffer probe failed for " + value);
-                        return supported;
-                      }));
-      if (format == PixelFormat.RGBA8) {
-        allocate.accept(originalFormat);
-        return;
-      }
-      int internalFormat = glFormat(format);
-      allocate.accept(internalFormat);
-      int error = GL11.glGetError();
-      int stored =
-          GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-      if (error == GL11.GL_NO_ERROR && stored == internalFormat) return;
-      SUPPORTED.put(format, false);
-      LOGGER.severe(
-          "Legacy framebuffer allocation failed for "
-              + format
-              + " (GL "
-              + error
-              + ", stored format "
-              + stored
-              + "); falling back");
+    PixelFormat format =
+        FormatPolicy.effective(
+            requested,
+            candidate ->
+                SUPPORTED.computeIfAbsent(
+                    candidate,
+                    value -> {
+                      boolean supported = probe(value, new Gl2Capabilities());
+                      if (!supported) LOGGER.severe("Legacy framebuffer probe failed for " + value);
+                      return supported;
+                    }));
+    if (format == PixelFormat.RGBA8) {
+      allocate.accept(originalFormat);
+      return;
     }
+    int internalFormat = glFormat(format);
+    allocate.accept(internalFormat);
+    int error = GL11.glGetError();
+    int stored =
+        GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+    if (error == GL11.GL_NO_ERROR && stored == internalFormat) return;
+    SUPPORTED.put(format, false);
+    throw new IllegalStateException(
+        "Legacy framebuffer allocation failed for "
+            + format
+            + " (GL "
+            + error
+            + ", stored format "
+            + stored
+            + ")");
   }
 
   static boolean hasFormatFailure() {

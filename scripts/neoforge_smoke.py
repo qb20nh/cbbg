@@ -114,7 +114,7 @@ def observe(game, backend, shader):
     reenabled = presentation_marker(log, 'REENABLED')
     if log.count(disabled) != 1 or not reload.start() < log.index(disabled) < reenabled.start():
         raise ValueError('Missing or out-of-order NeoForge disable and re-enable evidence')
-    allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM'
+    allocation = 'CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT failure=propagated'
     if log.count(allocation) != 1 or not world.start() < log.index(allocation) < reload.start():
         raise ValueError('Missing or out-of-order NeoForge framebuffer allocation evidence')
     readback = 'CBBG_SMOKE_READBACK_OK format=RGBA16_FLOAT native=2x2 downscaled=1x1'
@@ -135,7 +135,7 @@ def observe(game, backend, shader):
     generation = observe_generation(log, reenabled.end())
     locales = observe_locales(game, log[:world.start()])
     debug = observe_debug(log, backend)
-    return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_fallback': 'RGBA8_UNORM',
+    return {'graphics_driver': driver, 'presentations': int(world[1]), 'allocation_failure': 'propagated',
             'readback_dimensions': {name: list(size) for name, size in READBACKS.items()},
             'demo_screenshot': demo, 'world_screenshot': screenshot, 'generation': generation, 'window': window,
             'world_reentry': reentry, 'gradient_fixture': fixture, 'shader_failure': shader_failure,

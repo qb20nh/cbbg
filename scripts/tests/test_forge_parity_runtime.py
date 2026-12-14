@@ -295,16 +295,16 @@ class ForgeLauncherTests(unittest.TestCase):
         fallback = fallback.replace('CBBG_FORGE_PIXELS_PASS', marker) + '\n'
         fallback += ('CBBG_FORGE_ALLOCATION_RENDERER Hardware GPU\n'
                      'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size=803x601\n'
-                     'Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408); falling back\n')
-        fallback += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format=32856\n'
-                            for mode in ('demo', 'enabled', 'disabled'))
+                     'CBBG_CLASSIC_OPENGL_ALLOCATION_THROWN Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408)\n')
+        fallback += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format={fmt}\n'
+                       for mode, fmt in (('demo', 34842), ('enabled', 34842), ('disabled', 32856)))
         final = self.game / 'final-cbbg.json'
         config = launcher.initial_config(False, allocation=True)
         final.write_text(json.dumps(dict(config, mode='DISABLED')))
         result, files = observe(self.game, fallback, None, 'none', allocation=True)
-        self.assertEqual(result['allocationFallback'], {'rejected': 'RGBA16F', 'effective': 'RGBA8'})
+        self.assertEqual(result['allocationFailure'], {'rejected': 'RGBA16F', 'exception': 'IllegalStateException'})
         self.assertIn('final-cbbg.json', files)
-        with self.assertRaisesRegex(ValueError, 'fallback trace'):
+        with self.assertRaisesRegex(ValueError, 'failure trace'):
             observe(self.game, fallback.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED'),
                     None, 'none', allocation=True)
         final.write_text(json.dumps(dict(config, mode='DISABLED', pixelFormat='RGBA8')))

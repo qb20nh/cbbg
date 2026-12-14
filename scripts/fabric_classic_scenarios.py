@@ -13,7 +13,7 @@ CLASSIC_DRIVER = 'cbbg_classic_smoke'
 CLASSIC_ENTRYPOINT = 'com.qb20nh.cbbg.parity.ClassicPackagedSmoke'
 VULKAN_SCENARIOS = {'vulkan-lifecycle': 'vulkanLifecycle', 'vulkan-pixels': 'vulkanPixels',
                     'vulkan-settings': 'vulkanSettings'}
-VULKAN_FORMAT_CASES = {'vulkan-fallback-eight-bit': ('half', 37)}
+VULKAN_FORMAT_CASES = {'vulkan-fallback-eight-bit': ('half', 97)}
 FORMAT_PROBE_AGENT = 'cbbg-format-probe-agent.jar'
 VMA_PROBE_AGENT = 'cbbg-vma-probe-agent.jar'
 VULKAN_VMA_CASES = {
@@ -49,7 +49,7 @@ CLASSIC_MODE_RESTART = 'mode-restart'
 CLASSIC_MODE_RESTART_PROFILES = ('none', 'sodium')
 OPENGL_PIXELS = 'opengl-pixels'
 OPENGL_ALLOCATION_CASES = {
-    'opengl-fallback-eight-bit': ('half', 32856, ('RGBA16F',)),
+    'opengl-fallback-eight-bit': ('half', 34842, ('RGBA16F',)),
 }
 OPENGL_PIXEL_SCENARIOS = (OPENGL_PIXELS, *OPENGL_ALLOCATION_CASES)
 OPENGL_LIFECYCLE = 'opengl-lifecycle'
@@ -171,16 +171,12 @@ def _vulkan_jvm_arguments(scenario):
         mode = VULKAN_VMA_CASES[scenario]
         arguments.append('-Dcbbg.test.vulkanAllocation=' + mode)
         if mode == 'resize':
-            arguments += ['-Dcbbg.test.vulkanLifecycle=true', '-Dcbbg.test.vulkanResizedFormat=37',
+            arguments += ['-Dcbbg.test.vulkanLifecycle=true', '-Dcbbg.test.vulkanResizedFormat=97',
                           '-Dcbbg.test.vulkanReloadedFormat=97']
-        else:
-            expected = {'depth': 37, 'float': 37, 'all': 44}[mode]
-            arguments.append('-Dcbbg.test.vulkanSceneFormat=' + str(expected))
-            if mode == 'all':
-                arguments.append('-Dcbbg.test.vulkanOriginalTarget=true')
+
     if scenario in VULKAN_NATIVE_CASES:
         resource, _, _ = VULKAN_NATIVE_CASES[scenario]
-        arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource, '-Dcbbg.test.vulkanSceneFormat=37']
+        arguments += ['-Dcbbg.test.vulkanNativeFailure=' + resource]
     if scenario in VULKAN_SAMPLER_CASES:
         arguments += ['-Dcbbg.test.vulkanSamplerRecovery=true',
                       '-Dcbbg.test.vulkanSamplerFault=' + VULKAN_SAMPLER_CASES[scenario]]
@@ -519,7 +515,7 @@ def vulkan_vma_captures(log, evidence, scenario, scenes, width, height):
     float_failures = ['REJECT color format=97', f'RGBA16F {size}']
     depth_failure = ['REJECT depth format=129', 'PARTIAL_FREE count=1']
     traces = {'depth': depth_failure + [f'RGBA16F {size}'], 'float': float_failures,
-              'all': float_failures + ['REJECT color format=37', f'RGBA8 {size}'],
+              'all': float_failures,
               'resize': depth_failure + [f'RGBA16F {resize}']}
     if sites != ('1', '1') or observed != traces[mode]:
         raise ValueError('Incomplete Vulkan VMA failure and cleanup evidence')
@@ -530,10 +526,9 @@ def vulkan_vma_captures(log, evidence, scenario, scenes, width, height):
     if saved != expected_config:
         raise ValueError('Vulkan VMA failure changed the saved settings')
     if mode == 'resize':
-        return vulkan_lifecycle_captures(log, scenes, width, height, resized_format='37')
-    expected_scene = {'depth': ('37', 'false'), 'float': ('37', 'false'), 'all': ('44', 'true')}[mode]
-    if scenes != [expected_scene]:
-        raise ValueError('Unexpected Vulkan VMA fallback framebuffer')
+        return vulkan_lifecycle_captures(log, scenes, width, height)
+    if scenes != [('97', 'false')]:
+        raise ValueError('Unexpected Vulkan VMA retry framebuffer')
     return {'vulkan-world.png': (width, height)}
 
 
@@ -568,7 +563,7 @@ def vulkan_native_captures(log, evidence, scenario, scenes, width, height):
             or 'CBBG_CLASSIC_VULKAN_NATIVE_RELEASED' in before + recovered
             or 'CBBG_CLASSIC_VULKAN_NATIVE_CREATED' in remaining):
         raise ValueError('Vulkan native rollback did not release every handle before retry')
-    if scenes != [('37', 'false')] or 'CBBG_CLASSIC_VULKAN_SCENE format=37 disabled=false' not in recovered:
+    if scenes != [('97', 'false')] or 'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false' not in recovered:
         raise ValueError('Vulkan native rollback did not restore the expected framebuffer')
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('Vulkan native rollback changed the saved precision preference')
@@ -587,7 +582,7 @@ def vulkan_sampler_captures(log, evidence, scenario, scenes, width, height):
         raise ValueError('Vulkan sampler failure, cleanup or recovery differs')
     if log.count('Failed to create texture sampler: VK_ERROR_OUT_OF_DEVICE_MEMORY') != 1:
         raise ValueError('Vulkan sampler failure result differs')
-    if scenes != [('37' if scene else '97', 'false'), ('97', 'false')]:
+    if scenes != [('97', 'false'), ('97', 'false')]:
         raise ValueError('Vulkan sampler fallback or reloaded framebuffer differs')
     if (evidence / 'final-cbbg.json').read_bytes() != (evidence / 'initial-cbbg.json').read_bytes():
         raise ValueError('Vulkan sampler failure changed the saved configuration')
@@ -658,14 +653,14 @@ def validate_opengl_allocation(log, evidence, case, config, width, height):
     _, scene, rejected = case
     events = re.findall(
         rf'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=(RGBA\d+F) size={width}x{height}(?=\r?\n|\Z)'
-        r'|Classic framebuffer allocation failed for (RGBA\d+F) \(GL 0, stored format \d+\); falling back', log)
+        r'|CBBG_CLASSIC_OPENGL_ALLOCATION_THROWN Classic framebuffer allocation failed for (RGBA\d+F) \(GL 0, stored format \d+\)(?=\r?\n|\Z)', log)
     expected = [event for name in rejected for event in ((name, ''), ('', name))]
     modes = re.findall(r'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode=(\w+) format=(\d+)(?=\r?\n|\Z)', log)
     if (events != expected
             or modes != [('demo', str(scene)), ('enabled', str(scene)), ('disabled', '32856')]):
-        raise ValueError('OpenGL allocation failure and fallback trace differs')
+        raise ValueError('OpenGL allocation failure trace differs')
     if json.loads((evidence / 'final-cbbg.json').read_text()) != dict(config, mode='DISABLED'):
-        raise ValueError('OpenGL allocation fallback changed the stored precision preference')
+        raise ValueError('OpenGL allocation failure changed the stored precision preference')
 
 
 def opengl_shader_captures(log, evidence, width, height, *, initial_config='initial-cbbg.json'):
@@ -784,6 +779,11 @@ def _classic_vulkan_pixels(log, evidence, scenes, width, height):
 
 def _classic_vulkan_captures(scenario, log, evidence, width, height):
     captures = {'vulkan-world.png': (width, height)}
+    expect_failure = (scenario in VULKAN_FORMAT_CASES or scenario in VULKAN_VMA_CASES
+                      or scenario in VULKAN_NATIVE_CASES or VULKAN_SAMPLER_CASES.get(scenario) == 'scene')
+    thrown = re.findall(r'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=(\d+)(?=\r?\n|\Z)', log)
+    if thrown != (['97'] if expect_failure else []):
+        raise ValueError('Unexpected Vulkan allocation exception trace')
     scenes = re.findall(r'CBBG_CLASSIC_VULKAN_SCENE format=(\d+) disabled=(true|false)', log)
     if scenario in ('world', 'vulkan-settings'):
         if scenes != [('97', 'false')]:

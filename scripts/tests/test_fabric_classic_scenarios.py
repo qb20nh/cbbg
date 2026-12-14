@@ -400,13 +400,13 @@ class ClassicScenarioTests(unittest.TestCase):
                        + f'CBBG_CLASSIC_VULKAN_SCENE format={observed} disabled=false\n'
                        'CBBG_FORMAT_AGENT querySites=1\n'
                        'CBBG_CLASSIC_VULKAN_MASK format=97 feature=blend\n'
-                       'CBBG_CLASSIC_VULKAN_FORMAT_LABEL x=200 y=243 width=223 height=9 text=Localized warning\n'
-                       f'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format={observed} draws=4\n')
+                       'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\n'
+                       f'CBBG_CLASSIC_VULKAN_FORMAT_WARNING format={observed} draws=0\n')
                 classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
                 for bad in (log.replace('querySites=1', 'querySites=2'),
                             log.replace('format=97 feature=blend', 'format=37 feature=blend'),
                             log + 'CBBG_CLASSIC_VULKAN_MASK format=109 feature=blend\n',
-                            log.replace('draws=4', 'draws=0')):
+                            log.replace('draws=0', 'draws=1'), log.replace('ALLOCATION_THROWN', 'MISSED')):
                     with self.assertRaises(ValueError):
                         classic_result(scenario, 'vulkanmod', 'vulkan', bad, self.evidence, 0)
                 (self.evidence / 'final-cbbg.json').write_text(json.dumps({**config, 'pixelFormat': 'RGBA8'}))
@@ -424,31 +424,29 @@ class ClassicScenarioTests(unittest.TestCase):
         cleanup = 'CBBG_CLASSIC_VULKAN_PARTIAL_FREE count=1\n'
         failure = ('VulkanMod scene allocation failed for RGBA16F at 800x600: '
                    'Failed to create image: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
-        log = self.log.replace('format=97', 'format=37') + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
+        log = self.log + 'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\nCBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
         classic_result(scenario, 'vulkanmod', 'vulkan', log + reject + cleanup + failure, self.evidence, 0)
         for invalid in (reject + failure, reject + failure + cleanup, reject + cleanup * 2 + failure):
             with self.assertRaisesRegex(ValueError, 'failure and cleanup'):
                 classic_result(scenario, 'vulkanmod', 'vulkan', log + invalid, self.evidence, 0)
 
-    def test_vma_total_failure_requires_original_swapchain(self):
+    def test_vma_total_failure_must_not_try_rgba8(self):
         scenario = 'vulkan-vma-all'
         config = json.dumps(classic_config('vulkan', scenario))
         for name in ('initial-cbbg.json', 'final-cbbg.json'):
             (self.evidence / name).write_text(config)
-        log = (self.log.replace('format=97 disabled=false', 'format=44 disabled=true')
-               + 'CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n')
-        for code, name in ((97, 'RGBA16F'), (37, 'RGBA8')):
-            log += (f'CBBG_CLASSIC_VULKAN_REJECT color format={code}\n'
-                    f'VulkanMod scene allocation failed for {name} at 800x600: '
-                    'Failed to create image: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
+        log = ('CBBG_ALLOC_AGENT allocationSites=1 freeSites=1\n'
+               'CBBG_CLASSIC_VULKAN_REJECT color format=97\n'
+               'VulkanMod scene allocation failed for RGBA16F at 800x600: '
+               'Failed to create image: VK_ERROR_OUT_OF_DEVICE_MEMORY\n'
+               'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\n' + self.log)
         classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
-        with self.assertRaisesRegex(ValueError, 'fallback framebuffer'):
-            classic_result(scenario, 'vulkanmod', 'vulkan', log.replace('disabled=true', 'disabled=false'),
-                           self.evidence, 0)
-        self.assertIn('-Dcbbg.test.vulkanOriginalTarget=true',
-                      classic_jvm_arguments('candidate.jar', scenario, 'vulkan', 'vulkanmod'))
+        for bad in (log.replace('ALLOCATION_THROWN', 'MISSED'), log.replace('SCENE format=97', 'SCENE format=37'),
+                    log + 'CBBG_CLASSIC_VULKAN_REJECT color format=37\n'):
+            with self.assertRaises(ValueError):
+                classic_result(scenario, 'vulkanmod', 'vulkan', bad, self.evidence, 0)
 
-    def test_vma_resize_requires_fallback_then_recovery_on_reload(self):
+    def test_vma_resize_requires_exception_then_recovery_on_reload(self):
         scenario = 'vulkan-vma-resize'
         config = classic_config('vulkan', scenario)
         (self.evidence / 'initial-cbbg.json').write_text(json.dumps(config))
@@ -467,7 +465,8 @@ class ClassicScenarioTests(unittest.TestCase):
                'CBBG_CLASSIC_VULKAN_SCENE format=44 disabled=true\n'
                'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
                'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
-               'CBBG_CLASSIC_VULKAN_SCENE format=37 disabled=false\n')
+               'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\n'
+               'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n')
         restored = 'CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n'
         classic_result(scenario, 'vulkanmod', 'vulkan', log + restored, self.evidence, 0)
         with self.assertRaisesRegex(ValueError, 'Vulkan lifecycle evidence'):
@@ -498,7 +497,7 @@ class ClassicScenarioTests(unittest.TestCase):
         retry = ('VulkanMod scene allocation failed for RGBA16F at 800x600: '
                  'Failed to create framebuffer: VK_ERROR_OUT_OF_DEVICE_MEMORY\n')
         prefix = hooks + created + reject
-        recovered = self.log.replace('format=97', 'format=37')
+        recovered = 'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\n' + self.log
         classic_result(scenario, 'vulkanmod', 'vulkan', prefix + released + retry + recovered, self.evidence, 0)
         for bad in (released.replace('resource=ImageView\n', 'resource=Image\n', 1) + retry,
                     retry + released, released + released + retry):
@@ -521,12 +520,12 @@ class ClassicScenarioTests(unittest.TestCase):
                 for name in ('initial-cbbg.json', 'final-cbbg.json'):
                     (self.evidence / name).write_text(config)
                 scene = mode == 'scene'
-                fallback_format = 37 if scene else 97
+                thrown = 'CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97\n' if scene else ''
                 freed = 1 if scene else 2
                 marker = f'CBBG_CLASSIC_VULKAN_SAMPLER_RECOVERED scene={str(scene).lower()} failures=1 freedImages={freed}\n'
                 log = (hooks + 'CBBG_CLASSIC_VULKAN_SAMPLER_REJECTED count=1\n'
                        'Failed to create texture sampler: VK_ERROR_OUT_OF_DEVICE_MEMORY\n'
-                       f'CBBG_CLASSIC_VULKAN_SCENE format={fallback_format} disabled=false\n' + self.log + marker)
+                       f'{thrown}CBBG_CLASSIC_VULKAN_SCENE format=97 disabled=false\n' + self.log + marker)
                 classic_result(scenario, 'vulkanmod', 'vulkan', log, self.evidence, 0)
                 for bad in (log.replace(marker, marker.replace(f'freedImages={freed}', 'freedImages=0')),
                             log.replace('hooks=2', 'hooks=1'),
@@ -725,14 +724,15 @@ class ClassicScenarioTests(unittest.TestCase):
         final = self.evidence / 'final-cbbg.json'
         final.write_text(json.dumps(dict(config, mode='DISABLED')))
         log = ('CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size=803x601\n'
-               'Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408); falling back\n')
-        log += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format=32856\n'
-                       for mode in ('demo', 'enabled', 'disabled'))
+               'CBBG_CLASSIC_OPENGL_ALLOCATION_THROWN Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408)\n')
+        log += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format={fmt}\n'
+                       for mode, fmt in (('demo', 34842), ('enabled', 34842), ('disabled', 32856)))
         classic_result(scenario, 'sodium', 'opengl', self.opengl_pixel_log() + log, self.evidence, 0)
         for bad in (log.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED', 1),
                     log.replace('format=32856', 'format=34842', 1),
-                    log.replace('falling back', 'no fallback', 1)):
-            with self.assertRaisesRegex(ValueError, 'fallback trace'):
+                    log.replace('ALLOCATION_THROWN', 'ALLOCATION_RETURNED'), log + log,
+                    log.replace('format=34842', 'format=32856', 1)):
+            with self.assertRaisesRegex(ValueError, 'failure trace'):
                 validate_opengl_allocation(bad, self.evidence, OPENGL_ALLOCATION_CASES[scenario], config, 803, 601)
         final.write_text(json.dumps(dict(config, mode='DISABLED', pixelFormat='RGBA8')))
         with self.assertRaisesRegex(ValueError, 'stored precision'):

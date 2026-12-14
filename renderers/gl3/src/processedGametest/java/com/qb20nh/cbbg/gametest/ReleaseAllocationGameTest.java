@@ -56,8 +56,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
         || GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D) != target.getColorTextureId())
       return false;
     attempts.add(format);
-    if (format == GL11.GL_RGBA8 && rejected.contains(format) && (mainScope || auxiliaryScope))
-      failed(target);
+    if (rejected.contains(format) && (mainScope || auxiliaryScope)) failed(target);
     return rejected.contains(format);
   }
 
@@ -136,21 +135,17 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
           allocationReady = true;
           try {
             check(target, List.of(), List.of(GL30.GL_RGBA16F), GL30.GL_RGBA16F);
-            check(
-                target,
-                List.of(GL30.GL_RGBA16F),
-                List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8),
-                GL11.GL_RGBA8);
-            rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
+            rejected = List.of(GL30.GL_RGBA16F);
             attempts.clear();
             try {
               allocate(target);
               throw new AssertionError("Exhausted allocation succeeded");
             } catch (IllegalStateException expected) {
-              if (!Objects.equals(expected.getMessage(), "Could not allocate RGBA8 render target"))
+              if (!Objects.equals(
+                  expected.getMessage(), "Could not allocate RGBA16F render target"))
                 throw new AssertionError("Unexpected allocation failure", expected);
             }
-            if (!attempts.equals(List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8)))
+            if (!attempts.equals(List.of(GL30.GL_RGBA16F)))
               throw new AssertionError("Exhausted fallback order changed: " + attempts);
             check(target, List.of(), List.of(GL30.GL_RGBA16F), GL30.GL_RGBA16F);
             if (target.getColorTextureId() != color
@@ -228,25 +223,15 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       scopedFormat(null);
       command("mode set enabled");
       command("format set rgba16f");
-      for (List<Integer> reject : List.of(List.<Integer>of(), List.of(GL30.GL_RGBA16F))) {
-        tested.clear();
-        tested.addAll(originalTested);
-        unsupported.clear();
-        unsupported.addAll(originalUnsupported);
-        rejected = reject;
+      {
+        rejected = List.of();
         attempts.clear();
         mainScope = true;
         MainTarget target = new MainTarget(64, 48);
         try {
-          int format = reject.isEmpty() ? GL30.GL_RGBA16F : GL11.GL_RGBA8;
-          List<Integer> expected =
-              reject.isEmpty() ? List.of(GL30.GL_RGBA16F) : List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
-          if (!attempts.equals(expected))
-            throw new AssertionError("Main constructor fallback order changed: " + attempts);
-          assertTarget(target, format, 64, 48);
-          if (!reject.isEmpty() && unsupported.size() != originalUnsupported.size() + reject.size())
-            throw new AssertionError(
-                "Main allocation failures did not persist as session rejections");
+          int format = GL30.GL_RGBA16F;
+          if (!attempts.equals(List.of(format)))
+            throw new AssertionError("Wrong main allocation: " + attempts);
           int before = disposals;
           rejected = List.of();
           attempts.clear();
@@ -254,7 +239,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
           if (disposals != before + 1)
             throw new AssertionError("Main resize did not dispose old attachments");
           assertTarget(target, format, 80, 60);
-          List<Integer> resizeAttempts = format == GL11.GL_RGBA8 ? List.of() : List.of(format);
+          List<Integer> resizeAttempts = List.of(format);
           if (!attempts.equals(resizeAttempts))
             throw new AssertionError("Main resize retried session-rejected formats: " + attempts);
         } finally {
@@ -307,7 +292,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
   }
 
   private static void checkExhaustedMain() {
-    rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
+    rejected = List.of(GL30.GL_RGBA16F);
     attempts.clear();
     mainScope = true;
     failedTarget = null;
@@ -351,7 +336,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     int before = disposals;
     attempts.clear();
     failedTarget = null;
-    rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
+    rejected = List.of(GL30.GL_RGBA16F);
     int unsupportedBefore = capabilities("unsupported").size();
     try {
       try {
@@ -366,8 +351,12 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
       }
       rejected = List.of();
       attempts.clear();
-      target.resize(64, 48, Minecraft.ON_OSX);
-      assertTarget(target, GL11.GL_RGBA8, 64, 48);
+      try {
+        target.resize(64, 48, Minecraft.ON_OSX);
+        throw new AssertionError("Session rejection silently downgraded the target");
+      } catch (IllegalStateException expected) {
+        if (!String.valueOf(expected.getMessage()).contains("RGBA16F")) throw expected;
+      }
       if (!attempts.isEmpty())
         throw new AssertionError("Recovery resize retried session-rejected formats");
     } finally {
@@ -385,7 +374,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
     try {
       scopedFormat(rgba16f());
       for (boolean depth : new boolean[] {true, false}) {
-        rejected = List.of(GL30.GL_RGBA16F, GL11.GL_RGBA8);
+        rejected = List.of(GL30.GL_RGBA16F);
         attempts.clear();
         auxiliaryScope = true;
         failedTarget = null;
@@ -433,7 +422,7 @@ public final class ReleaseAllocationGameTest implements FabricClientGameTest {
   }
 
   private static void assertCleanFailure(IllegalStateException expected, int expectedDisposals) {
-    if (!Objects.equals(expected.getMessage(), "Could not allocate RGBA8 render target"))
+    if (!Objects.equals(expected.getMessage(), "Could not allocate RGBA16F render target"))
       throw new AssertionError("Allocation hook changed the original failure", expected);
     RenderTarget failed = Objects.requireNonNull(failedTarget);
     if (!attempts.equals(rejected))

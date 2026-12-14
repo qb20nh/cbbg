@@ -29,7 +29,7 @@ public final class Gl2AllocationParity {
 
   public static void main(String[] args) throws Exception {
     scenario(PixelFormat.RGBA16F, false, GL30.GL_RGBA16F, GL30.GL_RGBA16F);
-    scenario(PixelFormat.RGBA16F, true, GL11.GL_RGB8, GL30.GL_RGBA16F, GL11.GL_RGB8);
+    scenario(PixelFormat.RGBA16F, true, GL11.GL_RGBA8, GL30.GL_RGBA16F);
     // A new context must discard failures cached by the preceding scenario.
     scenario(PixelFormat.RGBA16F, false, GL30.GL_RGBA16F, GL30.GL_RGBA16F);
     scenario(PixelFormat.RGBA8, false, GL11.GL_RGB8, GL11.GL_RGB8);
@@ -53,27 +53,32 @@ public final class Gl2AllocationParity {
         GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
         List<Integer> attempted = new ArrayList<>();
-        Gl2Framebuffers.allocateColor(
-            requested,
-            GL11.GL_RGB8,
-            format -> {
-              bindings(read, draw, texture);
-              attempted.add(format);
-              // Simulate another texture-allocation hook replacing unsupported storage.
-              int stored = reject16 && format == GL30.GL_RGBA16F ? GL11.GL_RGBA8 : format;
-              GL11.glTexImage2D(
-                  GL11.GL_TEXTURE_2D,
-                  0,
-                  stored,
-                  8,
-                  8,
-                  0,
-                  GL11.GL_RGBA,
-                  GL11.GL_FLOAT,
-                  (ByteBuffer) null);
-            });
+        try {
+          Gl2Framebuffers.allocateColor(
+              requested,
+              GL11.GL_RGB8,
+              format -> {
+                bindings(read, draw, texture);
+                attempted.add(format);
+                // Simulate another texture-allocation hook replacing unsupported storage.
+                int stored = reject16 && format == GL30.GL_RGBA16F ? GL11.GL_RGBA8 : format;
+                GL11.glTexImage2D(
+                    GL11.GL_TEXTURE_2D,
+                    0,
+                    stored,
+                    8,
+                    8,
+                    0,
+                    GL11.GL_RGBA,
+                    GL11.GL_FLOAT,
+                    (ByteBuffer) null);
+              });
+          if (reject16) throw new AssertionError("Rejected RGBA16F succeeded");
+        } catch (IllegalStateException failure) {
+          if (!reject16 || !String.valueOf(failure.getMessage()).contains("RGBA16F")) throw failure;
+        }
         bindings(read, draw, texture);
-        require(attempted.equals(Arrays.asList(calls)), "Wrong fallback order: " + attempted);
+        require(attempted.equals(Arrays.asList(calls)), "Wrong allocation order: " + attempted);
         require(
             GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
                 == expected,

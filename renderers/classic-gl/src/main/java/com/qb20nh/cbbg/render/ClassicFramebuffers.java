@@ -64,30 +64,31 @@ public final class ClassicFramebuffers {
       allocate.accept(originalFormat);
       return;
     }
-    while (true) {
-      CbbgConfig.PixelFormat format =
-          FormatPolicy.effective(
-              CbbgConfig.get().pixelFormat(),
-              candidate ->
-                  candidate == CbbgConfig.PixelFormat.RGBA8
-                      || SUPPORTED.computeIfAbsent(candidate, value -> probe(glFormat(value))));
-      if (format == CbbgConfig.PixelFormat.RGBA8) {
-        allocate.accept(originalFormat);
-        return;
-      }
-      allocate.accept(glFormat(format));
-      int error = GL11.glGetError();
-      int storedFormat =
-          GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
-      // Other GL hooks can consume the error flag; verify the resulting storage too.
-      if (error == GL11.GL_NO_ERROR && storedFormat == glFormat(format)) return;
-      SUPPORTED.put(format, false);
-      Cbbg.LOGGER.warn(
-          "Classic framebuffer allocation failed for {} (GL {}, stored format {}); falling back",
-          format,
-          error,
-          storedFormat);
+    CbbgConfig.PixelFormat format =
+        FormatPolicy.effective(
+            CbbgConfig.get().pixelFormat(),
+            candidate ->
+                candidate == CbbgConfig.PixelFormat.RGBA8
+                    || SUPPORTED.computeIfAbsent(candidate, value -> probe(glFormat(value))));
+    if (format == CbbgConfig.PixelFormat.RGBA8) {
+      allocate.accept(originalFormat);
+      return;
     }
+    allocate.accept(glFormat(format));
+    int error = GL11.glGetError();
+    int storedFormat =
+        GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+    // Other GL hooks can consume the error flag; verify the resulting storage too.
+    if (error == GL11.GL_NO_ERROR && storedFormat == glFormat(format)) return;
+    SUPPORTED.put(format, false);
+    throw new IllegalStateException(
+        "Classic framebuffer allocation failed for "
+            + format
+            + " (GL "
+            + error
+            + ", stored format "
+            + storedFormat
+            + ")");
   }
 
   private static int glFormat(CbbgConfig.PixelFormat format) {

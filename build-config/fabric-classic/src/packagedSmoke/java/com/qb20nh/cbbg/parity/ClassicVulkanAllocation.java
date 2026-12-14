@@ -35,7 +35,7 @@ public final class ClassicVulkanAllocation {
     boolean isColor = isColorAttachment(flags, colorFormat);
     boolean isDepth = flags == 0x24;
     boolean scene = (isColor || isDepth) && hasCbbgCaller();
-    if (scene && isColor && rejectsColor(colorFormat)) {
+    if (!ClassicVulkanSmoke.allocationFailed && scene && isColor && rejectsColor(colorFormat)) {
       return reject(colorFormat, "color");
     }
     if (scene && isDepth && partialColor != 0 && !depthRejected) {

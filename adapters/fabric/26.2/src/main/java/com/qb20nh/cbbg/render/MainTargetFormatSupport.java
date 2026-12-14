@@ -13,12 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
-/**
- * Tracks whether higher-precision main render target formats are usable on the current device.
- *
- * <p>If we detect an allocation/renderability failure, we fall back to a lower format for the
- * remainder of the session to avoid hard-crashes or broken output.
- */
+/** Tracks whether higher-precision main render target formats are usable on the current device. */
 @NullMarked
 public final class MainTargetFormatSupport {
 
@@ -119,11 +114,9 @@ public final class MainTargetFormatSupport {
       return;
     }
     if (cause == null) {
-      Cbbg.LOGGER.warn(
-          "RGBA16F main render target disabled (unsupported on this device/driver); falling back.");
+      Cbbg.LOGGER.warn("RGBA16F main render target unsupported on this device/driver.");
     } else {
-      Cbbg.LOGGER.warn(
-          "RGBA16F main render target failed; disabling for this session and falling back.", cause);
+      Cbbg.LOGGER.warn("RGBA16F main render target failed.", cause);
     }
     logNoFloatFormatsIfApplicable();
   }
@@ -150,7 +143,7 @@ public final class MainTargetFormatSupport {
     if (!loggedNoFloatFormats.compareAndSet(false, true)) {
       return;
     }
-    Cbbg.LOGGER.warn("RGBA16F is unavailable. The main target will remain RGBA8.");
+    Cbbg.LOGGER.warn("RGBA16F is unavailable. Cannot create the requested target.");
   }
 
   private static boolean probeColorRenderable(CbbgConfig.PixelFormat format) {

@@ -1,7 +1,6 @@
 package com.qb20nh.cbbg.mixin;
 
 import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.GpuOutOfMemoryException;
 import com.mojang.blaze3d.pipeline.MainTarget;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -9,7 +8,6 @@ import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.render.GlFormatOverride;
 import com.qb20nh.cbbg.render.MainTargetFormatSupport;
-import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -47,9 +45,7 @@ public abstract class MainTargetMixin {
       return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
     }
 
-    GpuTexture texture = null;
-    GpuOutOfMemoryException oom = null;
-    Exception failure = null;
+    GpuTexture texture;
     boolean isOpenGl = MainTargetFormatSupport.isOpenGl();
 
     if (isOpenGl) GlFormatOverride.pushMainTargetColor();
@@ -63,45 +59,10 @@ public abstract class MainTargetMixin {
               height,
               depthOrLayers,
               mipLevels);
-    } catch (GpuOutOfMemoryException e) {
-      oom = e;
-    } catch (Exception e) {
-      failure = e;
     } finally {
       if (isOpenGl) GlFormatOverride.popMainTargetColor();
     }
 
-    if (oom == null && failure == null) {
-      return Objects.requireNonNull(texture);
-    }
-
-    MainTargetFormatSupport.disable(effective, oom != null ? oom : failure);
-
-    // Retry once with the next-best effective format (e.g. 32F -> 16F), otherwise fall back to
-    // vanilla RGBA8.
-    CbbgConfig.PixelFormat fallback = MainTargetFormatSupport.getEffective(requested);
-    if (fallback == CbbgConfig.PixelFormat.RGBA8) {
-      return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-    }
-
-    if (isOpenGl) GlFormatOverride.pushMainTargetColor();
-    try {
-      return device.createTexture(
-          label,
-          usage,
-          isOpenGl ? format : MainTargetFormatSupport.toGpuFormat(fallback),
-          width,
-          height,
-          depthOrLayers,
-          mipLevels);
-    } catch (GpuOutOfMemoryException e) {
-      MainTargetFormatSupport.disable(fallback, e);
-      throw e;
-    } catch (Exception e) {
-      MainTargetFormatSupport.disable(fallback, e);
-      return device.createTexture(label, usage, format, width, height, depthOrLayers, mipLevels);
-    } finally {
-      if (isOpenGl) GlFormatOverride.popMainTargetColor();
-    }
+    return texture;
   }
 }

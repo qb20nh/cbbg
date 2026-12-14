@@ -74,22 +74,15 @@ public final class FloatAttachmentsGameTest implements FabricClientGameTest {
                 };
             try (GpuTexture texture =
                 FloatAttachments.create(device, label, 15, PixelFormat.RGBA16F, 2, 2, 1, 1)) {
-              GpuFormat expected =
-                  switch (failures) {
-                    case 0 -> GpuFormat.RGBA16_FLOAT;
-                    case 1 -> GpuFormat.RGBA8_UNORM;
-                    default -> throw new AssertionError("Expected terminal allocation failure");
-                  };
-              if (texture.getFormat() != expected || attempts.size() != failures + 1) {
+              if (failures != 0 || texture.getFormat() != GpuFormat.RGBA16_FLOAT) {
                 throw new AssertionError("Wrong precision fallback: " + attempts);
               }
             } catch (GpuOutOfMemoryException failure) {
-              if (failures != 2 || failure.getSuppressed().length != 1) {
+              if (failures == 0 || !"Injected allocation failure 1".equals(failure.getMessage())) {
                 throw new AssertionError("Lost allocation failure evidence", failure);
               }
             }
-            List<GpuFormat> expectedOrder = List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM);
-            if (!attempts.equals(expectedOrder.subList(0, Math.min(failures + 1, 2)))) {
+            if (!attempts.equals(List.of(GpuFormat.RGBA16_FLOAT))) {
               throw new AssertionError("Wrong allocation order: " + attempts);
             }
           }

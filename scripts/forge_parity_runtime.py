@@ -41,7 +41,7 @@ COMMAND_RESULTS = (
 )
 CACHE_FIXTURE_PATH = Path(__file__).with_name('fabric_classic_scenarios.py')
 OPENGL_ALLOCATION_FALLBACK = 'opengl-allocation-fallback'
-RGBA16F_ALLOCATION_CASE = ('half', 32856, ('RGBA16F',))
+RGBA16F_ALLOCATION_CASE = ('half', 34842, ('RGBA16F',))
 MOD_NAMES = {'immediatelyfast': 'immediatelyFast', 'renderscale': 'renderScale',
              'embeddium': 'embeddium', 'oculus': 'oculus',
              'forcegl2': 'forceGl2', 'threatengl': 'threatenGl'}
@@ -404,7 +404,7 @@ def observe_allocation(game, log, pixels, cache, viewport, extra, result):
     config = initial_config(pixels, cache, allocation=True)
     validate_opengl_allocation(log, game, RGBA16F_ALLOCATION_CASE, config, *viewport)
     extra.append('final-cbbg.json')
-    result['allocationFallback'] = {'rejected': 'RGBA16F', 'effective': 'RGBA8'}
+    result['allocationFailure'] = {'rejected': 'RGBA16F', 'exception': 'IllegalStateException'}
 
 
 def observe_notifications(game, log, channels, measure_generation, viewport, dimensions, extra, result):

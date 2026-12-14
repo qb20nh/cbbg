@@ -10,7 +10,6 @@ import com.qb20nh.cbbg.mixin.vulkanmod.DefaultMainPassAccess;
 import com.qb20nh.cbbg.render.ClassicDither;
 import com.qb20nh.cbbg.render.ClassicFramebuffers;
 import com.qb20nh.cbbg.render.FormatPolicy;
-import java.util.EnumSet;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -86,9 +85,9 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
         halfFloatSupported = supportsFormat(VK_FORMAT_R16G16B16A16_SFLOAT, properties);
         if (!halfFloatSupported)
           Cbbg.LOGGER.error("VulkanMod does not support the required RGBA16F scene format");
-        checkedFormats = true;
       }
       resizeScene();
+      checkedFormats = true;
     }
     active = active && scene != null;
     dither.prepare(active);
@@ -101,48 +100,38 @@ public final class VulkanModMainPass implements MainPass, SimpleSynchronousResou
     int width = swapchain.getWidth();
     int height = swapchain.getHeight();
     PixelFormat preference = CbbgConfig.get().pixelFormat();
-    if (requested == preference && sceneWidth == width && sceneHeight == height) return;
+    if (scene != null && requested == preference && sceneWidth == width && sceneHeight == height)
+      return;
     requested = preference;
     sceneWidth = width;
     sceneHeight = height;
 
-    var failed = EnumSet.noneOf(PixelFormat.class);
-    while (true) {
-      PixelFormat selected =
-          FormatPolicy.effective(
-              requested,
-              candidate ->
-                  !failed.contains(candidate)
-                      && candidate == PixelFormat.RGBA16F
-                      && halfFloatSupported);
-      int format = toVkFormat(selected);
-      VulkanAllocationException.begin();
-      try {
-        if (scene == null || scene.framebuffer.getFormat() != format) {
-          if (scene != null) {
-            Vulkan.waitIdle();
-            releaseScene();
-          }
-          scene = new Scene(width, height, format);
-        } else if (scene.framebuffer.getWidth() != width
-            || scene.framebuffer.getHeight() != height) {
-          // VulkanMod waits for the device before updating the swapchain extent.
-          scene.resize(width, height);
+    PixelFormat selected = FormatPolicy.effective(requested, candidate -> halfFloatSupported);
+    int format = toVkFormat(selected);
+    VulkanAllocationException.begin();
+    try {
+      if (scene == null || scene.framebuffer.getFormat() != format) {
+        if (scene != null) {
+          Vulkan.waitIdle();
+          releaseScene();
         }
-        return;
-      } catch (VulkanAllocationException failure) {
-        releaseScene();
-        Cbbg.LOGGER.error(
-            "VulkanMod scene allocation failed for {} at {}x{}: {}",
-            selected,
-            width,
-            height,
-            failure.getMessage());
-        if (selected == PixelFormat.RGBA8) return;
-        failed.add(selected);
-      } finally {
-        VulkanAllocationException.end();
+        scene = new Scene(width, height, format);
+      } else if (scene.framebuffer.getWidth() != width || scene.framebuffer.getHeight() != height) {
+        // VulkanMod waits for the device before updating the swapchain extent.
+        scene.resize(width, height);
       }
+    } catch (VulkanAllocationException failure) {
+      releaseScene();
+      Cbbg.LOGGER.error(
+          "VulkanMod scene allocation failed for {} at {}x{}: {}",
+          selected,
+          width,
+          height,
+          failure.getMessage());
+      if (selected == PixelFormat.RGBA8) return;
+      throw failure;
+    } finally {
+      VulkanAllocationException.end();
     }
   }
 
