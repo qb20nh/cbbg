@@ -63,6 +63,8 @@ def smokeAdapter = hasNativeWindowSmoke ? 'adapters/neoforge/native-window/src' 
 def librarySourceRoot = NeoForgeSources.librarySourceRoot()
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
 
+def consumerRoot = 'adapters/neoforge/26.3/src/libraryConsumer'
+def consumerPlatform = gl3 ? '1.21.1' : (textureFormat ? '1.21.11' : '26.3')
 sourceSets {
     library {
         java.srcDir new File(repositoryRoot, librarySourceRoot + '/java')
@@ -71,8 +73,9 @@ sourceSets {
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
     libraryConsumer {
-        java.srcDir new File(repositoryRoot, adapter + '/libraryConsumer/java')
-        resources.srcDir new File(repositoryRoot, adapter + '/libraryConsumer/resources')
+        java.srcDir new File(repositoryRoot, consumerRoot + '/java')
+        java.srcDir new File(repositoryRoot, "adapters/neoforge/${consumerPlatform}/src/libraryConsumer/platform")
+        resources.srcDir new File(repositoryRoot, (gl3 ? adapter + '/libraryConsumer' : consumerRoot) + '/resources')
     }
     packagedSmoke {
         if (cbbg.gradle.TargetCatalog.usesRenderSubpasses(target)) {
@@ -382,9 +385,7 @@ tasks.register('ciCheck') {
     if (hasInstalledSmoke || hasNativeWindowSmoke) {
         dependsOn tasks.named('parityDriverJar')
     }
-    if (hasInstalledSmoke) {
-        dependsOn tasks.named('libraryConsumerJar')
-    }
+    dependsOn tasks.named('libraryConsumerJar')
 }
 ext.candidateTargetId = targetId
 apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
@@ -406,19 +407,17 @@ def checkLibraryPackages = tasks.register('checkLibraryPackages') {
 if (hasNativeWindowSmoke || hasInstalledSmoke) {
     apply from: new File(repositoryRoot, 'build-config/candidate-build-outputs.gradle')
 }
-if (hasInstalledSmoke) {
-    tasks.register('libraryCandidateBuildOutputs') {
-        group = 'distribution'
-        dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')
-        outputs.file(candidateBuildOutputFile('lib'))
-        outputs.upToDateWhen { false }
-        doLast {
-            writeCandidateBuildOutputs('lib', libraryModVersion,
-                    [artifact: libraryArchive, sources: librarySourcesArchive, mapping: libraryMapping.get().asFile,
-                     sbom: librarySbom.get().asFile, source_inventory: libraryInventory.get().asFile,
-                     utilities: utilitiesArchive, utilities_sources: utilitiesSourcesArchive],
-                    [ordinary: libraryConsumerJar.get().archiveFile.get().asFile], [:])
-        }
+tasks.register('libraryCandidateBuildOutputs') {
+    group = 'distribution'
+    dependsOn checkLibraryPackages, libraryConsumerJar, utilitiesBuild.task(':check')
+    outputs.file(candidateBuildOutputFile('lib'))
+    outputs.upToDateWhen { false }
+    doLast {
+        writeCandidateBuildOutputs('lib', libraryModVersion,
+                [artifact: libraryArchive, sources: librarySourcesArchive, mapping: libraryMapping.get().asFile,
+                 sbom: librarySbom.get().asFile, source_inventory: libraryInventory.get().asFile,
+                 utilities: utilitiesArchive, utilities_sources: utilitiesSourcesArchive],
+                [ordinary: libraryConsumerJar.get().archiveFile.get().asFile], [:])
     }
 }
 

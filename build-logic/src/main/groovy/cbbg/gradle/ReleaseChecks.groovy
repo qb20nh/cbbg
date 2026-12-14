@@ -195,7 +195,8 @@ class ReleaseChecks {
                            runtime_lock_sha256: tests.runtime_lock.sha256,
                            dependency_lock_sha256: tests.dependency_lock.sha256])
         if (product == 'lib') {
-            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg')))])
+            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg'))),
+                               window_launcher_sha256: CandidateFiles.sha256(new File(root, 'scripts/native_window_smoke.py'))])
         }
         Map scenarios = contract.withReader(UTF8) { CandidateFiles.parse(it) } as Map
         List expected = scenarios.profiles.collectMany { profile, settings ->

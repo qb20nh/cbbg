@@ -1,6 +1,5 @@
 package com.qb20nh.cbbg.parity.neoforge.library;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import com.qb20nh.cbbg.api.DitherOptions;
 import com.qb20nh.cbbg.api.Dithering;
@@ -13,8 +12,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
@@ -28,8 +25,6 @@ import org.slf4j.Logger;
 @Mod(value = "cbbg_neoforge_library_consumer", dist = Dist.CLIENT)
 public final class LibraryConsumer {
   private static final Logger LOGGER = LogUtils.getLogger();
-  private static final Identifier SHADER =
-      Identifier.fromNamespaceAndPath("cbbg", "shaders/include/dither.glsl");
   private boolean checked;
 
   public LibraryConsumer() {
@@ -38,7 +33,7 @@ public final class LibraryConsumer {
 
   private void check(ClientTickEvent.Post event) {
     Minecraft client = Minecraft.getInstance();
-    if (checked || !(client.gui.screen() instanceof TitleScreen) || client.gui.overlay() != null) {
+    if (checked || !LibraryPlatform.ready(client)) {
       return;
     }
     checked = true;
@@ -51,7 +46,7 @@ public final class LibraryConsumer {
     verifyCpuApi();
     LOGGER.info(
         "CBBG_NEOFORGE_LIBRARY_OK backend={} algorithm={} shaderSha256={}",
-        RenderSystem.getDevice().getDeviceInfo().backendName(),
+        LibraryPlatform.backend(),
         NoiseVolume.algorithmVersion(),
         shaderHash(client));
     client.stop();
@@ -74,7 +69,7 @@ public final class LibraryConsumer {
   }
 
   private static String shaderHash(Minecraft client) {
-    try (var stream = client.getResourceManager().getResourceOrThrow(SHADER).open()) {
+    try (var stream = LibraryPlatform.shader(client)) {
       return HexFormat.of()
           .formatHex(MessageDigest.getInstance("SHA-256").digest(stream.readAllBytes()));
     } catch (IOException failure) {
