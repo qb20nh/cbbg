@@ -123,10 +123,14 @@ public final class CbbgConfig {
     save(next);
   }
 
+  private static void logDeprecatedFormat() {
+    java.util.logging.Logger.getLogger("cbbg")
+        .warning("Ignoring deprecated RGBA32F request. CBBG uses RGBA16F.");
+  }
+
   public static synchronized void setPixelFormat(@Nullable PixelFormat format) {
     if (format == PixelFormat.RGBA32F) {
-      java.util.logging.Logger.getLogger("cbbg")
-          .warning("Ignoring deprecated RGBA32F request. CBBG uses RGBA16F.");
+      logDeprecatedFormat();
       return;
     }
     if (format == null) {
@@ -254,6 +258,7 @@ public final class CbbgConfig {
       boolean notifyToast) {
     this.mode = mode == null ? Mode.ENABLED : mode;
     // Keep the constructor signature for integrations and normalize legacy saved formats.
+    if (pixelFormat == PixelFormat.RGBA32F) logDeprecatedFormat();
     this.pixelFormat = PixelFormat.RGBA16F;
     this.stbnSize = Math.max(16, Math.min(stbnSize, 256));
     this.stbnDepth = Math.max(8, Math.min(stbnDepth, 128));
