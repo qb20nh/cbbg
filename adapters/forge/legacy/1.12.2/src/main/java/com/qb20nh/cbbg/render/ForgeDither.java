@@ -6,20 +6,36 @@ import net.minecraft.client.gui.toasts.GuiToast;
 import net.minecraft.client.gui.toasts.IToast;
 import net.minecraft.client.gui.toasts.SystemToast;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityMinecartTNT;
+import net.minecraft.entity.item.EntityTNTPrimed;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 
 /** Minecraft services for the shared renderer; vanilla owns toast drawing and timing. */
 public final class ForgeDither {
-  private static final Gl2Dither RENDERER =
-      new Gl2Dither(
+  static final ForgeGl2Dither RENDERER =
+      new ForgeGl2Dither(
           Minecraft.getMinecraft().gameDir.toPath().resolve(".cbbg"),
           GlStateManager::setActiveTexture,
           GlStateManager::bindTexture,
           ForgeDither::generation);
 
   private ForgeDither() {}
+
+  static boolean allowsPackedMain() {
+    Minecraft client = Minecraft.getMinecraft();
+    if (client.entityRenderer == null || client.entityRenderer.getShaderGroup() != null)
+      return false;
+    // Both TNT flash renderers blend with DST_ALPHA. Decide before the world draw.
+    if (client.world != null) {
+      for (Entity entity : client.world.loadedEntityList) {
+        if (entity instanceof EntityTNTPrimed || entity instanceof EntityMinecartTNT) return false;
+      }
+    }
+    return true;
+  }
 
   public static Gl2Dither renderer() {
     return RENDERER;

@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 
-/** GLSL 1.20 wrapper around the canonical shader; the caller owns textures and draw state. */
+/** GL2 program wrapper. The caller owns textures and draw state. */
 public final class Gl2DitherProgram implements AutoCloseable {
   private int program;
   private final int strength;
@@ -17,17 +17,20 @@ public final class Gl2DitherProgram implements AutoCloseable {
   private final int demo;
 
   public Gl2DitherProgram() {
-    int vertex = compile(GL20.GL_VERTEX_SHADER, resource("core/gl2_dither.vsh"));
+    this(
+        resource("core/gl2_dither.vsh"),
+        "#version 120\n#define texture texture2D\n"
+            + resource("include/dither.glsl")
+            + "\n"
+            + resource("core/gl2_dither.fsh"));
+  }
+
+  Gl2DitherProgram(String vertexSource, String fragmentSource) {
+    int vertex = compile(GL20.GL_VERTEX_SHADER, vertexSource);
     int fragment = 0;
     int linked = 0;
     try {
-      fragment =
-          compile(
-              GL20.GL_FRAGMENT_SHADER,
-              "#version 120\n#define texture texture2D\n"
-                  + resource("include/dither.glsl")
-                  + "\n"
-                  + resource("core/gl2_dither.fsh"));
+      fragment = compile(GL20.GL_FRAGMENT_SHADER, fragmentSource);
       linked = GL20.glCreateProgram();
       GL20.glAttachShader(linked, vertex);
       GL20.glAttachShader(linked, fragment);
@@ -90,7 +93,7 @@ public final class Gl2DitherProgram implements AutoCloseable {
     return shader;
   }
 
-  private static String resource(String name) {
+  static String resource(String name) {
     try (InputStream input =
         Gl2DitherProgram.class.getResourceAsStream("/assets/cbbg/shaders/" + name)) {
       if (input == null) throw new IllegalStateException("Missing legacy shader resource: " + name);

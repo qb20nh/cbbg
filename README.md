@@ -68,7 +68,8 @@ Valid values: `ENABLED`, `DISABLED`, `DEMO`.
 
 - **Minecraft 26.2 with NeoForge and Vulkan** can fail at startup with GLFW error 65540 (`GLFW_NO_API`), even without CBBG. Close the game, set `earlyWindowControl = false` in the instance’s `config/fml.toml`, then relaunch. OpenGL works with the default setting. See [NeoForge #3230](https://github.com/neoforged/NeoForge/issues/3230).
 - **Iris shaderpacks**: when an Iris shaderpack is active, cbbg is **forced OFF** to avoid pipeline conflicts.
-- **GPU support**: if RGBA16F allocation fails on your device/driver, cbbg will automatically fall back to RGBA8 for the remainder of the session.
+- **Legacy Forge (1.7.10, 1.12.2 and 1.16.5)** checks each framebuffer with its actual attachments and logs the selected format. If RGBA16F fails, cbbg tries RGB10_A2 on the main target only when later draws can safely ignore its two-bit alpha. Otherwise it goes straight to RGBA8. Auxiliary targets always skip RGB10_A2. Resizing or changing render modes can trigger a new check.
+- **Dithering on legacy Forge** uses interleaved gradient noise without a noise texture on fixed-point targets and OpenGL 2.0. It works with GLSL 1.10. An RGBA8 source has already lost sub-byte color detail, so dithering cannot recover it. Other renderers, including Fabric, keep their existing format requirements.
 
 ## CBBG Lib
 

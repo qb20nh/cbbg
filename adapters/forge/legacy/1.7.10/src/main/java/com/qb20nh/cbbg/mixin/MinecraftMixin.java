@@ -20,12 +20,7 @@ public abstract class MinecraftMixin {
   // skipcq: JAVA-W0324
   private Framebuffer cbbg$main(
       int width, int height, boolean depth, Operation<Framebuffer> original) {
-    return ForgeFramebuffers.track(original.call(width, height, depth));
-  }
-
-  @Inject(method = "runGameLoop", at = @At("HEAD"))
-  private void cbbg$prepareNoise(CallbackInfo ci) {
-    ForgeDither.renderer().tick();
+    return ForgeFramebuffers.trackMain(original.call(width, height, depth));
   }
 
   // Input ticks and render-start callbacks can toggle shaders during this frame.
@@ -40,6 +35,7 @@ public abstract class MinecraftMixin {
     ForgeFramebuffers.setSuppressed(shaders);
     ForgeDither.renderer().setSuppressed(shaders);
     ForgeFramebuffers.tick();
+    ForgeDither.renderer().tick();
   }
 
   @WrapOperation(
