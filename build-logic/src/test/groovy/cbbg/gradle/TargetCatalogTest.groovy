@@ -19,6 +19,7 @@ class TargetCatalogTest {
 
     private static TargetCatalog withPendingTarget() {
         Map data = copyData()
+        target(data, '26.4.1-fabric').implemented = false
         target(data, '26.4-fabric').implemented = false
         new TargetCatalog(data)
     }
@@ -214,6 +215,22 @@ class TargetCatalogTest {
     }
 
     @Test
+    void renderPearlPatchesUseTheSubpassPipelineAndOneReleaseArtifact() {
+        TargetCatalog catalog = TargetCatalog.read(CATALOG)
+        List<String> runtimes = ['26.4-fabric', '26.4.1-fabric']
+        assertTrue(TargetCatalog.usesRenderSubpasses([renderer: 'renderpearl', minecraft: '26.4.1']))
+        assertFalse(TargetCatalog.usesRenderSubpasses([renderer: 'renderpearl', minecraft: '26.40']))
+        assertEquals(['26.4-fabric'], catalog.artifacts(runtimes.join(','))*.id)
+        assertEquals(runtimes, catalog.matrix(runtimes.join(','))[0].runtimeTargets)
+        assertEquals(runtimes as Set, catalog.releaseTargets(runtimes).keySet())
+        runtimes.each { omitted ->
+            assertThrows(IllegalArgumentException) {
+                catalog.releaseTargets(runtimes - omitted)
+            }
+        }
+    }
+
+    @Test
     void minecraftPatchRangeDoesNotDeclareSharedArtifacts() {
         Map data = copyData()
         Map fabric = target(data, '26.2-fabric')
@@ -235,7 +252,9 @@ class TargetCatalogTest {
                 '26.4-pre-2': '26.4-pre.2'
         ].each { minecraft, dependency ->
             Map data = copyData()
+            data.targets.removeAll { it.artifactOf == '26.4-fabric' }
             Map preview = target(data, '26.4-fabric')
+            preview.remove('compatibleMinecraft')
             preview.implemented = false
             preview.minecraft = minecraft
             preview.id = minecraft + '-fabric'

@@ -81,6 +81,14 @@ class FabricSourcesTest {
         assertFalse(layout.main.resources.any { FabricSources.contains(it, shader) }, id)
     }
 
+    @Test void patchRuntimeUsesTheOwnersSubpassSources() {
+        File root = new File(System.getProperty('cbbg.repository'))
+        TargetCatalog catalog = TargetCatalog.read(new File(root, 'targets.json'))
+        Map runtime = catalog.select('26.4.1-fabric').first()
+        Map owner = catalog.artifacts(runtime.id).first()
+        assertEquals(FabricSources.layout(owner, owner), FabricSources.layout(runtime, owner))
+    }
+
     @Test void selectsSharedSettingsWidgetsAndVersionSpecificCanvas() {
         File root = new File(System.getProperty('cbbg.repository'))
         Map catalog = new JsonSlurper().parse(new File(root, 'targets.json'))
