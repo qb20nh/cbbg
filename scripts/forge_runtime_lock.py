@@ -2,10 +2,12 @@
 
 import argparse
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import platform
+import struct
 import sys
 from zipfile import BadZipFile, ZipFile
 
@@ -17,6 +19,7 @@ NEOFORGE_CLIENT = 'net.neoforged.fml.startup.Client'
 FORGE_BOOTSTRAP = 'net.minecraftforge.bootstrap.ForgeBootstrap'
 FORGE_CLIENT_TARGET = 'forge_client'
 FORGE_MODLAUNCHER = 'cpw.mods.modlauncher.Launcher'
+FORGE_1165_SRG = 'libraries/net/minecraft/client/1.16.5-20210115.111550/client-1.16.5-20210115.111550-srg.jar'
 LAUNCHWRAPPER = 'net.minecraft.launchwrapper.Launch'
 
 
@@ -39,6 +42,33 @@ def installed_library_paths(libraries, relative):
         if path.suffix == '.jar':
             files.add(relative(path))
 
+    return files
+
+
+def special_source_digest(path):
+    """Ignore only the DOS timestamps SpecialSource writes at install time."""
+    data = bytearray(path.read_bytes())
+    with ZipFile(BytesIO(data)) as archive:
+        central = archive.start_dir
+        for entry in archive.infolist():
+            local = entry.header_offset
+            # Hash both ZIP headers, compressed bytes and metadata in their original order.
+            if (data[local:local + 4] != b'PK\x03\x04' or data[central:central + 4] != b'PK\x01\x02'
+                    or data[local + 10:local + 14] != data[central + 12:central + 16]):
+                raise ValueError('Inconsistent SpecialSource ZIP headers')
+            data[local + 10:local + 14] = data[central + 12:central + 16] = bytes(4)
+            # Each central directory record ends with a variable filename, extra field and comment.
+            central += 46 + sum(struct.unpack_from('<HHH', data, central + 28))
+    return hashlib.sha256(data).hexdigest()
+
+
+def installed_digests(runtime, launched, libraries, launcher):
+    # The 1.16.5 binary patcher consumes the SRG file during installation.
+    # Anything on the launch paths, including the patched client, keeps its raw digest.
+    files = {name: digest(runtime / name) for name in launched}
+    for name in libraries - launched:
+        intermediate = launcher == FORGE_MODLAUNCHER and name == FORGE_1165_SRG
+        files[name] = (special_source_digest if intermediate else digest)(runtime / name)
     return files
 
 
@@ -190,8 +220,7 @@ def capture_runtime(runtime, profile, command, installer):
 
     if launcher == LAUNCHWRAPPER:
         files.update(launchwrapper_files(runtime, command, installer_profile, relative))
-    files.update(installed_library_paths(libraries, relative))
-    digests = {name: digest(runtime / name) for name in sorted(files)}
+    digests = installed_digests(runtime, files, installed_library_paths(libraries, relative), launcher)
     digests.update(profile_digests(runtime, metadata, profile_json))
     neoforge = modern_neoforge or neoforge_bootstrap(installer_profile, launcher, command)
     scope = 'neoforge-installed-libraries' if neoforge else 'forge-installed-libraries'
