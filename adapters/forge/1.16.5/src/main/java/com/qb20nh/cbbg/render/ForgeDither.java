@@ -22,11 +22,12 @@ public final class ForgeDither {
           FMLPaths.GAMEDIR.get().resolve(".cbbg"),
           GlStateManager::_activeTexture,
           GlStateManager::_bindTexture,
-          ForgeDither::generation);
+          ForgeDither::generation,
+          ForgeDither::allowsPackedMain);
 
   private ForgeDither() {}
 
-  static boolean allowsPackedMain() {
+  private static boolean allowsPackedMain() {
     // Fabulous forces main alpha to 1.0, but camera post effects may sample it.
     return Minecraft.getInstance().gameRenderer.currentEffect() == null;
   }

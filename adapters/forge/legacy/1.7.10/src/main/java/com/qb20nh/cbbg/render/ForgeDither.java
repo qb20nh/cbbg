@@ -15,11 +15,12 @@ public final class ForgeDither {
           Minecraft.getMinecraft().mcDataDir.toPath().resolve(".cbbg"),
           OpenGlHelper::setActiveTexture,
           texture -> GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture),
-          ForgeDither::generation);
+          ForgeDither::generation,
+          ForgeDither::allowsPackedMain);
 
   private ForgeDither() {}
 
-  static boolean allowsPackedMain() {
+  private static boolean allowsPackedMain() {
     Minecraft client = Minecraft.getMinecraft();
     // GUI enchantment glint and both TNT renderers use DST_ALPHA in this version.
     return client.theWorld == null

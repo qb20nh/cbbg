@@ -5,6 +5,7 @@ import com.qb20nh.cbbg.config.CbbgConfig.PixelFormat;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.shader.Framebuffer;
 import org.jspecify.annotations.Nullable;
 
@@ -13,23 +14,21 @@ public final class ForgeFramebuffers {
   private static final Set<Framebuffer> TARGETS =
       Collections.newSetFromMap(new WeakHashMap<Framebuffer, Boolean>());
   private static @Nullable PixelFormat previous;
-  private static @Nullable Framebuffer main;
   private static boolean suppressed;
-
-  private static boolean mainFallback;
-  private static boolean opaqueMain;
 
   private ForgeFramebuffers() {}
 
   public static Framebuffer trackMain(Framebuffer target) {
-    main = target;
+    // Minecraft assigns its main field only after this constructor hook returns.
     previous = requestedFormat();
-    return track(target);
+    TARGETS.add(target);
+    refreshColor(target, true);
+    return target;
   }
 
   public static Framebuffer track(Framebuffer target) {
     TARGETS.add(target);
-    refreshColor(target);
+    refreshColor(target, false);
     return target;
   }
 
@@ -53,8 +52,8 @@ public final class ForgeFramebuffers {
     // The client render loop owns both the format cache and the OpenGL targets.
     // skipcq: JAVA-E1053
     if (previous == requested) {
-      if (main != null && mainFallback && opaqueMain != ForgeDither.allowsPackedMain()) {
-        refreshColor(main);
+      if (ForgeDither.RENDERER.needsMainRefresh()) {
+        refreshColor(Minecraft.getMinecraft().getFramebuffer(), true);
       }
       return;
     }
@@ -65,21 +64,17 @@ public final class ForgeFramebuffers {
   }
 
   public static void refreshColor(Framebuffer target) {
+    refreshColor(target, target == Minecraft.getMinecraft().getFramebuffer());
+  }
+
+  private static void refreshColor(Framebuffer target, boolean main) {
     if (target.framebufferObject <= 0 || target.framebufferTexture <= 0) return;
-    boolean isMain = target == main;
-    boolean enabled = requestedFormat() != PixelFormat.RGBA8;
-    if (isMain) opaqueMain = enabled && ForgeDither.allowsPackedMain();
-    ForgeGl2Color selected =
-        ForgeGl2Color.allocate(
-            target.framebufferObject,
-            target.framebufferTexture,
-            target.framebufferTextureWidth,
-            target.framebufferTextureHeight,
-            enabled,
-            isMain && opaqueMain);
-    if (isMain) {
-      mainFallback = enabled && selected != ForgeGl2Color.RGBA16F;
-      ForgeDither.RENDERER.mainFormat(selected, enabled);
-    }
+    ForgeDither.RENDERER.allocateColor(
+        target.framebufferObject,
+        target.framebufferTexture,
+        target.framebufferTextureWidth,
+        target.framebufferTextureHeight,
+        requestedFormat() != PixelFormat.RGBA8,
+        main);
   }
 }

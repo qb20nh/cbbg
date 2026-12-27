@@ -20,11 +20,12 @@ public final class ForgeDither {
           Minecraft.getMinecraft().gameDir.toPath().resolve(".cbbg"),
           GlStateManager::setActiveTexture,
           GlStateManager::bindTexture,
-          ForgeDither::generation);
+          ForgeDither::generation,
+          ForgeDither::allowsPackedMain);
 
   private ForgeDither() {}
 
-  static boolean allowsPackedMain() {
+  private static boolean allowsPackedMain() {
     Minecraft client = Minecraft.getMinecraft();
     if (client.entityRenderer == null || client.entityRenderer.getShaderGroup() != null)
       return false;

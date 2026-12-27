@@ -15,9 +15,6 @@ public final class ForgeFramebuffers {
       Collections.newSetFromMap(new WeakHashMap<Framebuffer, Boolean>());
   private static @Nullable PixelFormat previous;
 
-  private static boolean mainFallback;
-  private static boolean opaqueMain;
-
   private ForgeFramebuffers() {}
 
   /** Registers a game-owned framebuffer and updates its color storage on the render thread. */
@@ -45,9 +42,7 @@ public final class ForgeFramebuffers {
     // The client render loop owns the cache and all framebuffer updates.
     // skipcq: JAVA-E1053
     if (previous == requested) {
-      if (added || (mainFallback && opaqueMain != ForgeDither.allowsPackedMain())) {
-        refreshColor(main);
-      }
+      if (added || ForgeDither.RENDERER.needsMainRefresh()) refreshColor(main);
       return;
     }
     previous = requested;
@@ -58,20 +53,12 @@ public final class ForgeFramebuffers {
 
   public static void refreshColor(Framebuffer target) {
     if (target.frameBufferId <= 0 || target.getColorTextureId() <= 0) return;
-    boolean isMain = target == Minecraft.getInstance().getMainRenderTarget();
-    boolean enabled = requestedFormat() != PixelFormat.RGBA8;
-    if (isMain) opaqueMain = enabled && ForgeDither.allowsPackedMain();
-    ForgeGl2Color selected =
-        ForgeGl2Color.allocate(
-            target.frameBufferId,
-            target.getColorTextureId(),
-            target.width,
-            target.height,
-            enabled,
-            isMain && opaqueMain);
-    if (isMain) {
-      mainFallback = enabled && selected != ForgeGl2Color.RGBA16F;
-      ForgeDither.RENDERER.mainFormat(selected, enabled);
-    }
+    ForgeDither.RENDERER.allocateColor(
+        target.frameBufferId,
+        target.getColorTextureId(),
+        target.width,
+        target.height,
+        requestedFormat() != PixelFormat.RGBA8,
+        target == Minecraft.getInstance().getMainRenderTarget());
   }
 }
