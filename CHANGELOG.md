@@ -14,6 +14,10 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 - Skip dithering when another mod has already converted the frame to RGBA8, avoiding extra noise and a redundant fullscreen pass ([#132](https://github.com/qb20nh/cbbg/issues/132)).
 
+#### Minecraft 26.4 — Fabric
+
+- Allow the 26.4 build of CBBG and CBBG Lib to load on Minecraft 26.4.1.
+
 ## [1.5.0] - 2026-10-07 <!-- [1.5.0-mc1.21.1-fabric] [1.5.0-mc1.21.11-fabric] [1.5.0-mc26.1-fabric] [1.5.0-mc26.1.1-fabric] [1.5.0-mc26.1.2-fabric] [1.5.0-mc26.2-fabric] [1.5.0-mc26.3-fabric] -->
 
 ### Added

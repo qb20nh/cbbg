@@ -1,12 +1,15 @@
 package com.qb20nh.cbbg.gametest;
 
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.Cbbg;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.config.gui.CbbgConfigScreen;
 import com.qb20nh.cbbg.render.DitherController;
+import com.qb20nh.cbbg.render.DitherPresentation;
 import java.lang.reflect.Modifier;
+import java.util.Objects;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
@@ -19,6 +22,24 @@ import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public final class SubpassRenderingGameTest implements FabricClientGameTest {
+  @SuppressWarnings("ReferenceEquality") // The original view must reach the vanilla blit.
+  private static void checkRgba8Presentation() {
+    int frame = DitherController.getCurrentStbnFrameIndex();
+    long presentations = DitherController.getPresentationCount();
+    var external = new TextureTarget("External framebuffer", 16, 16, GpuFormat.RGBA8_UNORM, null);
+    try {
+      var input = Objects.requireNonNull(external.getColorTextureView());
+      if (input.texture().getFormat() != GpuFormat.RGBA8_UNORM
+          || DitherPresentation.present(input) != input
+          || presentations != DitherController.getPresentationCount()
+          || frame != DitherController.getCurrentStbnFrameIndex()) {
+        throw new AssertionError("RGBA8 presentation must bypass dithering");
+      }
+    } finally {
+      external.destroyBuffers();
+    }
+  }
+
   @Override
   public void runTest(ClientGameTestContext context) {
     context.runOnClient(client -> checkDebugProfiles());
@@ -46,6 +67,7 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
                 && DitherController.getPresentationCount() > initialFrames;
           },
           600);
+      context.runOnClient(client -> checkRgba8Presentation());
       context.takeScreenshot("cbbg-subpass-demo");
       context.runOnClient(
           client -> client.gui.setScreen(new CbbgConfigScreen(client.gui.screen())));
