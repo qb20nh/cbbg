@@ -37,6 +37,22 @@ class RuntimeLockTests(unittest.TestCase):
         self.assertNotIn('must-not-be-recorded', json.dumps(lock))
         self.assertEqual(lock['classpath'], ['libraries/loader.jar', 'versions/base/base.jar'])
 
+    def test_pinned_parent_detects_replaced_or_missing_asset_index(self):
+        index = self.root / 'assets/indexes/34.json'
+        index.parent.mkdir(parents=True)
+        index.write_bytes(b'{"objects":{}}')
+        digest = hashlib.sha1(index.read_bytes(), usedforsecurity=False).hexdigest()
+        (self.root / 'versions/base/base.json').write_text(json.dumps({
+            'id': 'base', 'assets': '34', 'assetIndex': {'id': '34', 'sha1': digest}}))
+        lock = capture_runtime(self.root, 'fabric', self.command)
+        verify_runtime(self.root, 'fabric', self.command, lock)
+        index.write_bytes(b'{"objects":{"other":{}}}')
+        with self.assertRaisesRegex(ValueError, 'asset index'):
+            verify_runtime(self.root, 'fabric', self.command, lock)
+        index.unlink()
+        with self.assertRaisesRegex(ValueError, 'asset index'):
+            verify_runtime(self.root, 'fabric', self.command, lock)
+
     def test_1165_installer_hashes_match_the_locked_classpath(self):
         lock_path = Path(__file__).resolve().parents[2] / 'runtime-locks/1.16.5-fabric-linux-x86_64.json'
         lock = json.loads(lock_path.read_text())

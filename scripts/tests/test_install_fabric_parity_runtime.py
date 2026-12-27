@@ -227,6 +227,12 @@ class FabricProfileTests(unittest.TestCase):
                 receipt = runtime / 'cbbg-install-receipt.json'
                 self.assertFalse(json.loads(receipt.read_bytes())['installed'])
                 running.append('--resume')
+                shared = Path(temp) / 'shared'
+                shared.mkdir()
+                (runtime / 'assets').symlink_to(shared, target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, 'shared asset indexes'):
+                    installer.main()
+                (runtime / 'assets').unlink()
                 profile['time'] = 'updated by the server'
                 response.content = json.dumps(profile).encode()
                 with self.assertRaisesRegex(OSError, 'interrupted'):
@@ -248,6 +254,23 @@ class FabricProfileTests(unittest.TestCase):
                 saved = json.loads(receipt.read_bytes())
                 self.assertEqual(saved['expectedRuntimeLockSha256'], saved['runtimeLockSha256'])
             install.install_minecraft_version.assert_not_called()
+
+    def test_shared_runtime_keeps_same_named_indexes_local(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shared = Path(temp) / 'shared'
+            (shared / 'assets').mkdir(parents=True)
+            (shared / 'libraries').mkdir()
+            fabric, quilt = Path(temp) / 'fabric', Path(temp) / 'quilt'
+            for runtime in (fabric, quilt):
+                runtime.mkdir()
+                installer.link_shared_runtime(runtime, shared)
+                (runtime / 'assets/indexes').mkdir()
+                (runtime / 'assets/indexes/34.json').write_text(runtime.name)
+            self.assertTrue((fabric / 'libraries').samefile(quilt / 'libraries'))
+            self.assertTrue((fabric / 'assets/objects').samefile(quilt / 'assets/objects'))
+            self.assertEqual((fabric / 'assets/indexes/34.json').read_text(), 'fabric')
+            self.assertEqual((quilt / 'assets/indexes/34.json').read_text(), 'quilt')
+            self.assertFalse((shared / 'assets/indexes').exists())
 
     def test_wrong_runtime_identity(self):
         for key in ("id", "inheritsFrom", "mainClass"):
