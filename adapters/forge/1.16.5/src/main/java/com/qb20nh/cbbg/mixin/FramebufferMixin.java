@@ -25,6 +25,8 @@ abstract class FramebufferMixin {
   @Redirect(
       method = "_blitToScreen",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/Tessellator;end()V"))
+  // Mixin replaces the Tessellator.end() call with this handler at runtime.
+  // skipcq: JAVA-W0324
   private void cbbg$present(Tessellator tessellator) {
     Framebuffer source = (Framebuffer) (Object) this;
     if (source == Minecraft.getInstance().getMainRenderTarget()) {

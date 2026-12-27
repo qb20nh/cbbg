@@ -15,7 +15,7 @@ public abstract class FramebufferMixin {
           @At(
               value = "INVOKE",
               target = "Lnet/minecraft/client/shader/Framebuffer;framebufferClear()V"))
-  private void cbbg$refresh(int width, int height, CallbackInfo ci) {
+  private void cbbgRefreshColor(int width, int height, CallbackInfo ci) {
     Framebuffer target = (Framebuffer) (Object) this;
     if (ForgeFramebuffers.owns(target)) ForgeFramebuffers.refreshColor(target);
   }
