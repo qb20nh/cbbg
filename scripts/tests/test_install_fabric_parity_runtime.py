@@ -154,6 +154,19 @@ class FabricProfileTests(unittest.TestCase):
         self.assertEqual([[base, other], [native], [classified]], installer.library_batches(libraries))
         self.assertEqual([base, native, other, classified], libraries)
 
+    def test_native_extraction_preserves_explicit_rules_and_other_libraries(self):
+        for loader, parent, exclude in [('quilt-loader-1', '26.3', True), ('fabric-loader-1', '1.16.5', True),
+                                        ('fabric-loader-1', '1.18.2', True), ('fabric-loader-1', '26.3', False)]:
+            with self.subTest(loader=loader, parent=parent):
+                native = {'natives': {'linux': 'natives-linux'}, 'downloads': {}}
+                explicit = dict(native, extract={'exclude': ['custom/']})
+                libraries = [native, explicit, {'downloads': {}}, {'natives': native['natives']}]
+                original = copy.deepcopy(libraries)
+                installer.configure_native_extraction(libraries, loader, parent)
+                if exclude:
+                    original[0]['extract'] = {'exclude': ['META-INF/']}
+                self.assertEqual(original, libraries)
+
     def test_parent_checked_before_use(self):
         digest = hashlib.sha256(b'{}').hexdigest()
         download = unittest.mock.Mock()

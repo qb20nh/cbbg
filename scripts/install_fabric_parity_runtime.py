@@ -108,6 +108,16 @@ def library_batches(libraries):
     return batches
 
 
+def configure_native_extraction(libraries, identity, parent):
+    # LWJGL 3.2.2 native JARs overwrite each other's manifests and module
+    # descriptors in parallel. Keep only native payloads in the extraction.
+    if not identity.startswith('quilt-loader-') and parent not in ('1.16.5', '1.18.2'):
+        return
+    for library in libraries:
+        if library.get('natives') and 'downloads' in library:
+            library.setdefault('extract', {'exclude': ['META-INF/']})
+
+
 def install_locked(runtime, profile, lock, callback):
     identity = profile['id']
     parent = profile['inheritsFrom']
@@ -146,12 +156,7 @@ def install_locked(runtime, profile, lock, callback):
     if parent == '1.16.5':
         install_1165_libraries(runtime, callback)
     libraries = inherit_json(profile, runtime)['libraries']
-    if identity.startswith('quilt-loader-') or parent in ('1.16.5', '1.18.2'):
-        # LWJGL 3.2.2 native JARs overwrite each other's manifests and module
-        # descriptors in parallel. Keep only native payloads in the extraction.
-        for library in libraries:
-            if library.get('natives') and 'downloads' in library:
-                library.setdefault('extract', {'exclude': ['META-INF/']})
+    configure_native_extraction(libraries, identity, parent)
     for batch in library_batches(libraries):
         install_libraries(identity, batch, str(runtime), callback, max_workers=4)
     verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
