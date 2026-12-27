@@ -320,11 +320,18 @@ class PackageChecks {
         target.renderer == 'renderpearl' ? 'cbbg.renderpearl.mixins.json' : 'cbbg.mixins.json'
     }
 
+    static String forgeAdapter(Map target) {
+        if (target.buildProfile == 'forge-legacy') return 'legacy/common'
+        if (target.buildProfile == 'forge-classic') return 'classic'
+        TargetCatalog.usesRenderSubpasses(target) ? '26.4' : target.minecraft
+    }
+
     static Map forgeMetadataValues(Map target, String version) {
         if (target.buildProfile == 'forge-legacy') return [modVersion: version, minecraftVersion: target.minecraft]
         String forge = target.dependencies.forge
         if (target.buildProfile == 'forge-modern') {
-            return [version: version, forge_version: forge, minecraft_version: target.minecraft]
+            return [version: version, loader_major: forge.tokenize('.').first(),
+                    forge_version: forge, minecraft_version: target.minecraft]
         }
         if (target.minecraft in ['1.16.5', '1.18.2', '1.19.2']) {
             return [version: version, loader_major: forge.tokenize('.').first(),
@@ -414,12 +421,8 @@ class PackageChecks {
     }
 
     private static Map verifyForgeCandidate(File artifact, Map target, String version, File sourceRoot) {
-        String entry = 'META-INF/mods.toml'
-        String adapter = target.buildProfile == 'forge-classic' ? 'classic' : target.minecraft
-        if (target.buildProfile == 'forge-legacy') {
-            adapter = 'legacy/common'
-            entry = 'mcmod.info'
-        }
+        String entry = target.buildProfile == 'forge-legacy' ? 'mcmod.info' : 'META-INF/mods.toml'
+        String adapter = forgeAdapter(target)
         File template = new File(sourceRoot, "adapters/forge/${adapter}/src/main/resources/${entry}")
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))

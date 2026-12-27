@@ -51,7 +51,8 @@ class TargetCatalogTest {
         assertEquals(owners, catalog.matrix(implemented.join(','), true)*.id)
         assertEquals(['26.3-fabric'], catalog.matrix('26.3-fabric', true)*.id)
         assertEquals(['26.3-neoforge'], catalog.artifacts('26.3-neoforge')*.id)
-        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge', '26.4-neoforge'],
+        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge',
+                      '26.4-neoforge', '26.4.1-neoforge'],
                 catalog.selectProfile('neoforge-modern')*.id)
         assertEquals(['26.3-fabric', '26.3-quilt'], catalog.select('26.3-quilt,26.3-fabric')*.id)
         assertEquals(['26.3-fabric'], catalog.artifacts('26.3-quilt,26.3-fabric')*.id)
@@ -228,6 +229,23 @@ class TargetCatalogTest {
                 catalog.releaseTargets(runtimes - omitted)
             }
         }
+    }
+
+    @Test
+    void forgePatchUsesTheExistingAdaptersButPinsItsOwnLoaderAndGame() {
+        Map data = copyData()
+        Map forge = target(data, '26.4.1-forge')
+        assertEquals('26.4', PackageChecks.forgeAdapter(forge))
+        assertEquals('26.3', PackageChecks.forgeAdapter(target(data, '26.3-forge')))
+        assertEquals('67', PackageChecks.forgeMetadataValues(target(data, '26.4-forge'), '1.5.1').loader_major)
+        assertEquals([version: '1.5.1', loader_major: '68', forge_version: '68.0.0', minecraft_version: '26.4.1'],
+                PackageChecks.forgeMetadataValues(forge, '1.5.1'))
+
+        Map fabric = target(data, '26.4.1-fabric')
+        Map neo = target(data, '26.4.1-neoforge')
+        Map layout = NeoForgeSources.layout(neo, fabric, target(data, fabric.artifactOf))
+        assertTrue(layout.main.java*.path.contains('adapters/neoforge/26.4/src/main/java'))
+        assertFalse(layout.main.java*.path.contains('adapters/neoforge/26.4.1/src/main/java'))
     }
 
     @Test

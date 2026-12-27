@@ -61,7 +61,7 @@ final class NeoForgeSources {
         if (TargetCatalog.usesRenderSubpasses(target)) {
             result.main.java << [path: adapter + '/java', excludes: [PACKAGE + 'command/CommandPlatform.java', PACKAGE + 'ClientEvents.java', PACKAGE + 'render/WindowRenderPass.java',
                     PACKAGE + 'mixin/DebugProfileCompatibilityMixin.java']]
-            result.main.java << [path: "adapters/neoforge/${target.minecraft}/src/main/java".toString()]
+            result.main.java << [path: "adapters/neoforge/${owner.minecraft}/src/main/java".toString()]
         } else {
             result.main.java << [path: adapter + '/java']
         }

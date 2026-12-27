@@ -358,14 +358,15 @@ class PackageChecksTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])
+    @ValueSource(strings = ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4', '26.4.1'])
     void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages(String minecraft) {
         Map s = specimen()
         boolean gl3 = minecraft == '1.21.1'
         boolean worldClear = minecraft == '26.1.2'
         boolean textureFormat = worldClear || minecraft == '1.21.11'
         int java = gl3 || minecraft == '1.21.11' ? 21 : 25
-        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118', '26.4': '26.4.0.31-beta']
+        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118',
+                       '26.4': '26.4.0.31-beta', '26.4.1': '26.4.1.4-beta']
         String loader = loaders[minecraft]
         Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],
                       renderer: gl3 ? 'gl3' : textureFormat ? 'blaze-texture-format' : minecraft == '26.2' ? 'blaze-gpu-format' : 'renderpearl']
@@ -373,7 +374,7 @@ class PackageChecksTest {
         String secondConfig = gl3 ? 'cbbg_lib.gl3.mixins.json' : 'cbbg.world-clear.mixins.json'
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
-        String main = "adapters/neoforge/${minecraft == '26.4' ? '26.3' : minecraft}/src/main"
+        String main = "adapters/neoforge/${minecraft in ['26.4', '26.4.1'] ? '26.3' : minecraft}/src/main"
         String english = 'assets/cbbg/lang/en_us.json'
         String korean = 'assets/cbbg/lang/ko_kr.json'
         String icon = 'assets/cbbg/icon.png'
