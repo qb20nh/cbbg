@@ -1,10 +1,12 @@
 package com.qb20nh.cbbg.gametest;
 
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.render.DitherController;
 import com.qb20nh.cbbg.render.DitherPresentation;
+import com.qb20nh.cbbg.render.WindowDitherPresentation;
 import com.qb20nh.cbbg.render.stbn.STBNCache;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +23,25 @@ import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public final class PresentationGameTest implements FabricClientGameTest {
+  @SuppressWarnings("ReferenceEquality") // The original view must reach the vanilla blit.
+  private static void checkRgba8Presentation() {
+    int frame = DitherController.getCurrentStbnFrameIndex();
+    long presentations = DitherController.getPresentationCount();
+    var external = new TextureTarget("External framebuffer", 16, 16, GpuFormat.RGBA8_UNORM, null);
+    try {
+      var input = Objects.requireNonNull(external.getColorTextureView());
+      if (("opengl".equals(System.getProperty("cbbg.test.backend"))
+              && WindowDitherPresentation.presentToWindow(input, 16, 16))
+          || DitherPresentation.present(input) != input
+          || presentations != DitherController.getPresentationCount()
+          || frame != DitherController.getCurrentStbnFrameIndex()) {
+        throw new AssertionError("RGBA8 presentation must bypass dithering");
+      }
+    } finally {
+      external.destroyBuffers();
+    }
+  }
+
   @Override
   public void runTest(ClientGameTestContext context) {
     CbbgConfig.Mode original = CbbgConfig.get().mode();
@@ -36,6 +57,7 @@ public final class PresentationGameTest implements FabricClientGameTest {
           client -> {
             int frame = DitherController.getCurrentStbnFrameIndex();
             long presentations = DitherController.getPresentationCount();
+            checkRgba8Presentation();
             var main = client.gameRenderer.mainRenderTarget();
             RenderSystem.getDevice()
                 .createCommandEncoder()

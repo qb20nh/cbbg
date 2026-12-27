@@ -39,6 +39,7 @@ public final class WindowDitherPresentation {
     RenderSystem.assertOnRenderThread();
     if (!CbbgClient.isEnabled()
         || !DitherPresentation.isReady()
+        || DitherPresentation.isQuantized(input)
         || input.getWidth(0) != width
         || input.getHeight(0) != height
         || !WindowFramebuffer.supportsDirectDrawing()) return false;
@@ -61,7 +62,8 @@ public final class WindowDitherPresentation {
   }
 
   public static boolean canPresentToVulkanWindow(GpuSurface surface, GpuTextureView input) {
-    return surface.isAcquired()
+    return !DitherPresentation.isQuantized(input)
+        && surface.isAcquired()
         && surface instanceof FrontendGpuSurfaceAccessor access
         && access.cbbg$backend() instanceof VulkanWindowPresentation.Surface window
         && window.cbbg$canDraw(input);
