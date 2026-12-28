@@ -110,6 +110,48 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertNotIn("if", upload)
         self.assertEqual(jobs["analyze"]["strategy"]["matrix"]["language"], ["actions", "python"])
 
+    def test_codeql_splits_single_run_reports_without_losing_categories(self):
+        workflow = yaml.safe_load((WORKFLOWS / "codeql.yml").read_text())
+        steps = workflow["jobs"]["analyze-targets"]["steps"]
+        uploads = [step for step in steps if step.get("uses") == "github/codeql-action/upload-sarif@v4"]
+        self.assertEqual(len(uploads), 2)
+        self.assertEqual(uploads[1]["if"], "steps.java_reports.outputs.extra == 'true'")
+        for upload in uploads:
+            self.assertTrue(upload["with"]["wait-for-processing"])
+            self.assertNotIn("category", upload["with"])
+
+        batch = next(step for step in steps if step.get("id") == "java_reports")
+        for count in (0, 1, 20, 21, 31, 33, 40, 41):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first, second = [root / upload["with"]["sarif_file"] for upload in uploads]
+                first.mkdir(parents=True)
+                output = root / "outputs"
+                output.touch()
+                reports = {f"{i}.sarif": f"target-{i}" for i in range(count)}
+                for name, content in reports.items():
+                    (first / name).write_text(content)
+
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", batch["run"]], cwd=root,
+                    env={**os.environ, "GITHUB_OUTPUT": str(output)},
+                    capture_output=True, text=True, check=False,
+                )
+                if count == 0 or count > 40:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(second.exists())
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text().strip(), "extra=true" if count > 20 else "")
+                self.assertEqual(second.exists(), count > 20)
+                files = []
+                for folder in (first, second):
+                    chunk = list(folder.glob("*.sarif"))
+                    self.assertLessEqual(len(chunk), 20)
+                    files.extend(chunk)
+                self.assertEqual(len(files), count)
+                self.assertEqual({file.name: file.read_text() for file in files}, reports)
+
     def test_codeql_restores_gradle_dependencies_before_analysis(self):
         workflow = yaml.safe_load((WORKFLOWS / "codeql.yml").read_text())
         steps = workflow["jobs"]["analyze-targets"]["steps"]

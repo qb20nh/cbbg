@@ -89,10 +89,32 @@ jobs:
         run: |
           ./gradlew --no-daemon codeqlScan \
             "-PcodeqlExecutable=$CODEQL_EXECUTABLE" -PcodeqlLegacyTarget=26.2-fabric
+      - name: Split Java analyses for upload
+        id: java_reports
+        shell: bash
+        run: |
+          # CodeqlScan verifies one run per file. GitHub accepts 20 runs per upload.
+          shopt -s nullglob
+          reports=(.gradle/codeql-results/sarif/*.sarif)
+          if (( ${#reports[@]} == 0 || ${#reports[@]} > 40 )); then
+            echo "::error::Expected 1 to 40 single-run Java SARIF files, found ${#reports[@]}"
+            exit 1
+          fi
+          if (( ${#reports[@]} > 20 )); then
+            mkdir .gradle/codeql-results/sarif-extra
+            mv -- "${reports[@]:20}" .gradle/codeql-results/sarif-extra/
+            echo 'extra=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload Java analyses
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: .gradle/codeql-results/sarif
+          wait-for-processing: true
+      - name: Upload remaining Java analyses
+        if: steps.java_reports.outputs.extra == 'true'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: .gradle/codeql-results/sarif-extra
           wait-for-processing: true
 
   analyze:
