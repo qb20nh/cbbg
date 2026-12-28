@@ -85,11 +85,13 @@ sourceSets.main {
     java.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
     if (gl2) {
         java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/lwjgl3/java'))
+        java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/forge/java'))
     } else {
         java.srcDir(new File(repositoryRoot, "adapters/forge/classic/src/${legacyForge ? 'legacy' : 'modern'}/java"))
         java.srcDir(new File(repositoryRoot, "renderers/classic-gl/src/${target.projectionApi}/java"))
     }
     resources.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
+    if (gl2) resources.srcDir(new File(repositoryRoot, 'renderers/gl2/src/forge/resources'))
 }
 if (!gl2) {
     def sharedClient = objects.sourceDirectorySet('sharedClient', 'Loader-independent client code')

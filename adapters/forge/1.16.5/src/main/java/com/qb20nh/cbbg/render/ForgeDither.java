@@ -17,14 +17,20 @@ import net.minecraftforge.fml.loading.FMLPaths;
 
 @Mod.EventBusSubscriber(modid = "cbbg", value = Dist.CLIENT)
 public final class ForgeDither {
-  private static final Gl2Dither RENDERER =
-      new Gl2Dither(
+  static final ForgeGl2Dither RENDERER =
+      new ForgeGl2Dither(
           FMLPaths.GAMEDIR.get().resolve(".cbbg"),
           GlStateManager::_activeTexture,
           GlStateManager::_bindTexture,
-          ForgeDither::generation);
+          ForgeDither::generation,
+          ForgeDither::allowsPackedMain);
 
   private ForgeDither() {}
+
+  private static boolean allowsPackedMain() {
+    // Fabulous forces main alpha to 1.0, but camera post effects may sample it.
+    return Minecraft.getInstance().gameRenderer.currentEffect() == null;
+  }
 
   private static void generation(boolean complete) {
     Minecraft client = Minecraft.getInstance();

@@ -62,7 +62,9 @@ def sourceGroups = ['renderers/gl2', 'adapters/forge/legacy/common', "adapters/f
 sourceSets.main {
     java.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })
     java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/lwjgl2/java'))
+    java.srcDir(new File(repositoryRoot, 'renderers/gl2/src/forge/java'))
     resources.setSrcDirs(sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/resources") })
+    resources.srcDir(new File(repositoryRoot, 'renderers/gl2/src/forge/resources'))
 }
 tasks.named('processResources') {
     inputs.property('modVersion', project.version)
@@ -143,7 +145,7 @@ def verifyRefmap = tasks.register('verifyRefmap') {
         def expected = [
                 MinecraftMixin: [earlyLoader ? 'startGame' : 'init', 'runGameLoop', 'refreshResources',
                         'shutdownMinecraftApplet', 'Lnet/minecraft/client/shader/Framebuffer;framebufferRender(II)V'],
-                FramebufferMixin: ['createFramebuffer'],
+                FramebufferMixin: ['createFramebuffer', 'Lnet/minecraft/client/shader/Framebuffer;framebufferClear()V'],
                 ShaderGroupMixin: ['addFramebuffer']
         ]
         if (earlyLoader) {
@@ -151,7 +153,7 @@ def verifyRefmap = tasks.register('verifyRefmap') {
             expected.LocaleMixin = ['loadLocaleDataFiles']
             expected.ScreenshotMixin = ['saveScreenshot(Ljava/io/File;Ljava/lang/String;IILnet/minecraft/client/shader/Framebuffer;)Lnet/minecraft/util/IChatComponent;']
         } else {
-            expected.FramebufferMixin.add('Lnet/minecraft/client/renderer/GlStateManager;glTexImage2D(IIIIIIIILjava/nio/IntBuffer;)V')
+            expected.MinecraftMixin.add('Lnet/minecraft/client/renderer/EntityRenderer;updateCameraAndRender(FJ)V')
             expected.ScreenshotMixin = ['createScreenshot',
                     'Lnet/minecraft/client/renderer/GlStateManager;glGetTexImage(IIIILjava/nio/IntBuffer;)V']
         }
@@ -235,6 +237,10 @@ tasks.named('checkPackages', cbbg.gradle.CheckPackages) {
 tasks.named('check') { dependsOn tasks.named('checkPackages') }
 
 sourceSets {
+    gl2Parity {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += compileClasspath
+    }
     packagedSmoke {
         java.setSrcDirs(sourceGroups.collect {
             new File(repositoryRoot, "${it}/src/packagedSmoke/java")
@@ -242,6 +248,11 @@ sourceSets {
         compileClasspath += sourceSets.main.compileClasspath
     }
 }
+def checkGl2Formats = tasks.register('checkGl2Formats', JavaExec) {
+    classpath = sourceSets.gl2Parity.runtimeClasspath
+    mainClass = 'com.qb20nh.cbbg.render.ForgeGl2Parity'
+}
+tasks.named('check') { dependsOn checkGl2Formats }
 tasks.register('packagedSmokeJar', Jar) {
     from(sourceSets.packagedSmoke.output)
     archiveClassifier = 'smoke-named'

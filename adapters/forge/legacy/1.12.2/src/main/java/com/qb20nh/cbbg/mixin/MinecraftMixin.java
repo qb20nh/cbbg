@@ -18,10 +18,15 @@ public abstract class MinecraftMixin {
       at = @At(value = "NEW", target = "(IIZ)Lnet/minecraft/client/shader/Framebuffer;"))
   private Framebuffer cbbg$main(
       int width, int height, boolean depth, Operation<Framebuffer> original) {
-    return ForgeFramebuffers.track(original.call(width, height, depth));
+    return ForgeFramebuffers.trackMain(original.call(width, height, depth));
   }
 
-  @Inject(method = "runGameLoop", at = @At("HEAD"))
+  @Inject(
+      method = "runGameLoop",
+      at =
+          @At(
+              value = "INVOKE",
+              target = "Lnet/minecraft/client/renderer/EntityRenderer;updateCameraAndRender(FJ)V"))
   private void cbbg$formats(CallbackInfo ci) {
     ForgeFramebuffers.tick();
     ForgeDither.renderer().tick();
