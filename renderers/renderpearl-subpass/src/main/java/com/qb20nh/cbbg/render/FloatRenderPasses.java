@@ -54,12 +54,14 @@ public final class FloatRenderPasses {
       }
     }
     if (changed == null) return descriptor;
-    var layout =
-        LAYOUTS
-            .computeIfAbsent(original, ignored -> new HashMap<>())
-            .computeIfAbsent(List.copyOf(changed), formats -> withFormats(original, formats));
     return new RenderPassDescriptor(
-        descriptor.label(), layout, attachments, descriptor.renderArea());
+        descriptor.label(), variant(original, changed), attachments, descriptor.renderArea());
+  }
+
+  static RenderPassLayout variant(RenderPassLayout original, List<GpuFormat> changed) {
+    return LAYOUTS
+        .computeIfAbsent(original, ignored -> new HashMap<>())
+        .computeIfAbsent(List.copyOf(changed), formats -> withFormats(original, formats));
   }
 
   public static boolean isFloatReplacement(GpuFormat expected, GpuFormat actual) {

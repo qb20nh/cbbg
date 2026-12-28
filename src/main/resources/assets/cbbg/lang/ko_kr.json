@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "STBN 디더링으로 컬러 밴딩을 줄입니다.",
   "cbbg.config.notify.chat": "채팅 알림",
   "cbbg.config.notify.toast": "토스트 알림",
+  "cbbg.config.preload_pipelines": "파이프라인 로드",
+  "cbbg.config.tooltip.preload_pipelines": "로딩 중에 렌더링 파이프라인을 준비해 게임 중 끊김을 줄입니다. 로딩 시간이 길어지고 GPU 메모리 사용량이 늘어날 수 있습니다. 리소스를 다시 불러오거나 게임을 다시 시작하면 적용됩니다.",
   "cbbg.config.seed.label": "시드",
   "cbbg.config.size.label": "크기",
   "cbbg.config.status.disabled_render_error": "⚠ 렌더링 오류로 인해 cbbg가 비활성화됨 (로그 확인)",

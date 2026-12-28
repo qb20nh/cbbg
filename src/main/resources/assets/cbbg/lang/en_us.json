@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "Full color bit-depth reduction with STBN dithering.",
   "cbbg.config.notify.chat": "Chat Notify",
   "cbbg.config.notify.toast": "Toast Notify",
+  "cbbg.config.preload_pipelines": "Preload pipelines",
+  "cbbg.config.tooltip.preload_pipelines": "Prepare render pipelines during loading to reduce stutter in play. May increase load time and GPU memory use. Applies on the next resource reload or restart.",
   "cbbg.config.seed.label": "Seed",
   "cbbg.config.size.label": "Size",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg disabled due to render error (see log)",

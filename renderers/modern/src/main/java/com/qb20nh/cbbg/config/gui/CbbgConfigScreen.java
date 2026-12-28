@@ -48,7 +48,7 @@ public final class CbbgConfigScreen extends ConfigScreenPlatform {
             DitherController.isDisabled(),
             this::confirmGeneration,
             this::onClose)
-        .init();
+        .init(SUPPORTS_PIPELINE_PRELOAD);
   }
 
   private void confirmGeneration() {

@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "STBN ディザで色のバンディングを低減します。",
   "cbbg.config.notify.chat": "チャット通知",
   "cbbg.config.notify.toast": "トースト通知",
+  "cbbg.config.preload_pipelines": "描画の事前読込",
+  "cbbg.config.tooltip.preload_pipelines": "読み込み時に描画パイプラインを準備し、プレイ中のカクつきを軽減します。読み込み時間と GPU メモリの使用量が増える場合があります。次回のリソース再読み込み時または再起動時に反映されます。",
   "cbbg.config.seed.label": "シード",
   "cbbg.config.size.label": "サイズ",
   "cbbg.config.status.disabled_render_error": "⚠ 描画エラーのため cbbg が無効化されました (ログ参照)",
