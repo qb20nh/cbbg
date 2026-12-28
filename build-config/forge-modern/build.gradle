@@ -10,7 +10,7 @@ plugins {
 def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def target = catalog.select(providers.gradleProperty('target').getOrElse('26.3-forge')).first()
-if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])) {
+if (target.buildProfile != 'forge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4', '26.4.1'])) {
     throw new GradleException("Target ${target.id} is not configured for this Forge profile")
 }
 
@@ -36,7 +36,7 @@ ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
 
-def adapter = "adapters/forge/${target.minecraft}/src"
+def adapter = "adapters/forge/${cbbg.gradle.PackageChecks.forgeAdapter(target)}/src"
 def adapterCode = renderPearl ? 'adapters/forge/26.3/src' : adapter
 def fabric = catalog.select("${target.minecraft}-fabric").first()
 def fabricOwner = fabric.artifactOf ? catalog.select(fabric.artifactOf).first() : fabric

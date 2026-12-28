@@ -13,7 +13,7 @@ def repositoryRoot = file('../..')
 def catalog = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('26.3-neoforge')
 def target = catalog.select(targetId).first()
-if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4'])) {
+if (target.buildProfile != 'neoforge-modern' || !(target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2', '26.3', '26.4', '26.4.1'])) {
     throw new GradleException("Target ${targetId} is not configured for this NeoForge profile")
 }
 boolean hasInstalledSmoke = target.renderer == 'renderpearl'
@@ -84,7 +84,7 @@ sourceSets {
             sharedSmoke.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
             sharedSmoke.exclude '**/DebugProfiles.java', '**/ScreenshotCopy.java'
             java.source sharedSmoke
-            java.srcDir new File(repositoryRoot, "adapters/neoforge/${target.minecraft}/src/packagedSmoke/java")
+            java.srcDir new File(repositoryRoot, "adapters/neoforge/${fabricOwner.minecraft}/src/packagedSmoke/java")
         } else {
             java.srcDir new File(repositoryRoot, smokeAdapter + '/packagedSmoke/java')
         }
