@@ -15,11 +15,15 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CODEQL_BATCH_LIMIT: ${{ github.event.pull_request.stack.size > 3 && 2 || 6 }}
+
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       java: ${{ steps.scope.outputs.java }}
+      batches: ${{ steps.plan.outputs.batches }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,19 +39,43 @@ jobs:
           else
             echo 'java=true' >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/setup-java@v6.3.0
+        if: steps.scope.outputs.java == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Configure Maven Central mirror
+        if: steps.scope.outputs.java == 'true'
+        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
+        if: steps.scope.outputs.java == 'true'
+      - name: Plan all Java batches
+        if: steps.scope.outputs.java == 'true'
+        id: plan
+        shell: bash
+        run: |
+          ./gradlew --no-daemon planCodeql "-PcodeqlBatchLimit=$CODEQL_BATCH_LIMIT" -PcodeqlLegacyTarget=26.2-fabric -Poutput=build/codeql-plan.json
+          batches=$(jq -ec 'select(length > 0) | to_entries | map({batch: (.key + 1), targets: (.value | join(","))})' build/codeql-plan.json)
+          echo "batches=$batches" >> "$GITHUB_OUTPUT"
 
-  analyze-targets:
+  java-batches:
     needs: changes
     if: needs.changes.outputs.java == 'true'
-    name: Analyze (java-kotlin)
+    name: Scan Java batch ${{ matrix.batch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.batches) }}
     runs-on: ubuntu-latest
     permissions:
-      security-events: write
       packages: read
-      actions: read
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Set up build toolchains
         uses: actions/setup-java@v6.3.0
         with:
@@ -66,6 +94,8 @@ jobs:
         run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
       - name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
       - name: Install CodeQL CLI
         id: codeql
         env:
@@ -86,13 +116,93 @@ jobs:
       - name: Analyze Java artifact builds
         env:
           CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
+          BATCH: ${{ matrix.batch }}
         run: |
           ./gradlew --no-daemon codeqlScan \
-            "-PcodeqlExecutable=$CODEQL_EXECUTABLE" -PcodeqlLegacyTarget=26.2-fabric
+            "-PcodeqlExecutable=$CODEQL_EXECUTABLE" -PcodeqlLegacyTarget=26.2-fabric "-PcodeqlBatch=$BATCH" "-PcodeqlBatchLimit=$CODEQL_BATCH_LIMIT"
+      - name: Save Java reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: codeql-java-${{ matrix.batch }}
+          path: .gradle/codeql-results/sarif/*.sarif
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  analyze-targets:
+    name: Analyze (java-kotlin)
+    needs: [changes, java-batches]
+    if: ${{ !cancelled() && needs.changes.outputs.java != 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Collect Java reports
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCHES: ${{ needs.changes.outputs.batches }}
+          SCAN_RESULT: ${{ needs.java-batches.result }}
+        run: |
+          if [[ "$SCAN_RESULT" != success ]]; then
+            echo "::error::Java scans did not all succeed ($SCAN_RESULT). Check the individual scan jobs."
+            exit 1
+          fi
+          reports=.gradle/codeql-results/sarif
+          mkdir -p "$reports"
+          count=$(jq -er 'length | select(. > 0)' <<< "$BATCHES")
+          for ((n=1; n<=count; n++)); do
+            part="$RUNNER_TEMP/codeql-java-$n"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "codeql-java-$n" --dir "$part"
+            jq -er --argjson n "$n" '.[$n-1] | select(.batch == $n) | .targets | split(",")[] |
+              if test("^[A-Za-z0-9][A-Za-z0-9._+-]*$") then . else error("Invalid CodeQL target") end |
+              . + ".sarif", (select(. == "26.2-fabric") | . + "-target.sarif")' \
+              <<< "$BATCHES" | sort > "$RUNNER_TEMP/expected"
+            find "$part" -mindepth 1 -printf '%P\n' | sort > "$RUNNER_TEMP/received"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/received"
+            while read -r name; do
+              [[ -f "$part/$name" && ! -L "$part/$name" && ! -e "$reports/$name" ]]
+              id=${name%.sarif}
+              category="/language:java-kotlin/target:${id%-target}"
+              if [[ "$id" == 26.2-fabric ]]; then category=/language:java-kotlin; fi
+              jq -es --arg category "$category" 'length == 1 and (.[0] |
+                .version == "2.1.0" and (.runs | type == "array" and length == 1) and
+                (.runs[0].automationDetails.id | sub("/+$"; "")) == $category)' "$part/$name" >/dev/null
+              mv -- "$part/$name" "$reports/$name"
+            done < "$RUNNER_TEMP/expected"
+          done
+      - name: Split Java analyses for upload
+        id: java_reports
+        shell: bash
+        run: |
+          # CodeqlScan verifies one run per file. GitHub accepts 20 runs per upload.
+          shopt -s nullglob
+          reports=(.gradle/codeql-results/sarif/*.sarif)
+          if (( ${#reports[@]} == 0 || ${#reports[@]} > 40 )); then
+            echo "::error::Expected 1 to 40 single-run Java SARIF files, found ${#reports[@]}"
+            exit 1
+          fi
+          if (( ${#reports[@]} > 20 )); then
+            mkdir .gradle/codeql-results/sarif-extra
+            mv -- "${reports[@]:20}" .gradle/codeql-results/sarif-extra/
+            echo 'extra=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload Java analyses
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: .gradle/codeql-results/sarif
+          wait-for-processing: true
+      - name: Upload remaining Java analyses
+        if: steps.java_reports.outputs.extra == 'true'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: .gradle/codeql-results/sarif-extra
           wait-for-processing: true
 
   analyze:

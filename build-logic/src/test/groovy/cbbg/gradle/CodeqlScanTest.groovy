@@ -2,6 +2,7 @@ package cbbg.gradle
 
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import org.gradle.api.GradleException
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -56,6 +57,33 @@ class CodeqlScanTest {
         assertThrows(IllegalArgumentException) {
             CodeqlScan.targets(new TargetCatalog(catalog()), 'unknown')
         }
+    }
+
+    @Test
+    void batchesEveryOwnerOnceAndKeepsForgePreparationDistributed() {
+        Map data = catalog()
+        def catalog = new TargetCatalog(data)
+        List<List<String>> batches = CodeqlScan.batches(CodeqlScan.targets(catalog, '26.2-fabric'))
+        assertEquals(expectedOwners(data).keySet().sort(), batches.flatten().sort())
+        assertTrue(batches.size() <= 6)
+        List<Map> rows = CodeqlScan.targets(catalog, '26.2-fabric')
+        List<List<String>> stacked = CodeqlScan.batches(rows, 2)
+        assertEquals(2, stacked.size())
+        assertEquals(batches.flatten().sort(), stacked.flatten().sort())
+        assertThrows(GradleException) { CodeqlScan.batches(rows, 0) }
+        assertThrows(GradleException) { CodeqlScan.batches(rows, 7) }
+        assertTrue(batches*.size().max() - batches*.size().min() <= 1)
+        def forgeCounts = batches.collect { batch ->
+            catalog.select(batch.join(',')).count { it.buildProfile == 'forge-modern' }
+        }
+        assertTrue(forgeCounts.max() - forgeCounts.min() <= 1)
+    }
+
+    @Test
+    void rejectsMissingBatch() {
+        def gradle = runner(fixture())
+        assertTrue(gradle.withArguments(gradle.arguments + ['-PcodeqlBatch=77']).buildAndFail()
+                .output.contains('Invalid CodeQL batch number'))
     }
 
     private File fixture(String failure = '') {
@@ -113,6 +141,22 @@ elif args[1] == 'analyze':
         GradleRunner.create().withProjectDir(root).withPluginClasspath().withArguments(
                 'codeqlScan', '-PcodeqlExecutable=' + new File(root, 'fake-codeql').absolutePath,
                 '-PcodeqlLegacyTarget=26.2-fabric', '--offline', '--stacktrace')
+    }
+
+    @Test
+    void tracesOnlyTheRequestedBatchAndPreservesHistoricalReports() {
+        File root = fixture()
+        runner(root).withArguments('planCodeql', '-PcodeqlLegacyTarget=26.2-fabric',
+                '-Poutput=batches.json', '-PcodeqlBatchLimit=2', '--offline').build()
+        List batches = new JsonSlurper().parse(new File(root, 'batches.json')) as List
+        assertEquals(2, batches.size())
+        int batch = batches.findIndexOf { '26.2-fabric' in it }
+        assertTrue(batch >= 0)
+        def gradle = runner(root)
+        gradle.withArguments(gradle.arguments + ['-PcodeqlBatch=' + (batch + 1), '-PcodeqlBatchLimit=2']).build()
+        Set expected = batches[batch].collect { it + '.sarif' } as Set
+        expected.add('26.2-fabric-target.sarif')
+        assertEquals(expected, new File(root, '.gradle/codeql-results/sarif').list() as Set)
     }
 
     @Test
