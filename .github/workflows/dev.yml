@@ -41,7 +41,7 @@ jobs:
           distribution: temurin
       - name: Configure Maven Central mirror
         run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
       - name: Select catalog targets
@@ -111,7 +111,7 @@ jobs:
           distribution: temurin
       - name: Configure Maven Central mirror
         run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
           cache-cleanup: on-success
