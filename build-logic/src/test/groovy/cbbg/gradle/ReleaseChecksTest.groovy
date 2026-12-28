@@ -140,9 +140,24 @@ class ReleaseChecksTest {
         ['26.1-fabric', '26.1.1-fabric'].each { id ->
             candidate.records[id] = candidate.records[fixture.target.id] + [id: id]
         }
+        File extra = new File(fixture.bundle, 'other-library.jar')
+        extra.text = 'different binary'
+        names << extra.name
+        candidate.records['other'] = candidate.records[fixture.target.id] + [
+                id: 'other', library: CandidateFiles.reference(fixture.bundle, extra.name)]
+        commands.clear()
         Map aliases = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run)
         assertEquals(aliases['26.1-fabric'].artifact, aliases['26.1.1-fabric'].artifact)
         assertEquals(dependency.commit, aliases['26.1.1-fabric'].source_commit)
+        assertEquals(extra.name, aliases.other.artifact.path)
+        List downloads = commands.findAll { it.take(3) == ['gh', 'release', 'download'] }
+        assertEquals(1, downloads.size())
+        assertEquals(1, downloads.first().count(extra.name))
+        assertEquals(1, downloads.first().count(fixture.record.library.path))
+        assertEquals(5, commands.count { it.take(3) == ['gh', 'attestation', 'verify'] })
+        assertEquals(4, commands.count { it.take(2) == ['gh', 'api'] })
+        names.remove(extra.name)
+        candidate.records.remove('other')
         candidate.records.remove('26.1-fabric')
         candidate.records.remove('26.1.1-fabric')
         draftLibrary = true
@@ -696,6 +711,24 @@ class ReleaseChecksTest {
         assertEquals([fixture.target.id], metadata.records[0].targets)
         assertTrue(commands.any { it.take(3) == ['gh', 'run', 'download'] })
         assertFalse(assets.listFiles().toList().size() == publicFiles.size())
+        assertEquals(1, commands.count { it.take(3) == ['gh', 'release', 'download'] })
+        Closure recheck = { String label ->
+            commands.clear()
+            ReleaseChecks.preparePublication(fixture.manifest.release, 'owner/repo', fixture.root,
+                    new File(directory, label), new File(directory, label + '.json'),
+                    new File(directory, label + '.txt'), 'modrinth', run, modrinthLabels(), false,
+                    [target: fixture.target.id, digest: CandidateFiles.sha256(new File(directory, 'publication.json'))])
+            assertEquals(1, commands.count { it.take(3) == ['gh', 'run', 'download'] })
+            assertTrue(commands.any { it.take(3) == ['gh', 'attestation', 'verify'] })
+            commands.count { it.take(3) == ['gh', 'release', 'download'] }
+        }
+        assertEquals(0, recheck('all-digests'))
+        def digest = release.assets[0].digest
+        release.assets[0].digest = null
+        assertEquals(1, recheck('missing-digest'))
+        release.assets[0].digest = 'sha256:' + '0' * 64
+        assertThrows(IllegalArgumentException) { recheck('mismatched-digest') }
+        release.assets[0].digest = digest
         Map selected = ReleaseChecks.selectPublication(fixture.manifest.release, 'owner/repo',
                 fixture.root, assets, new File(directory, 'publication.json'), fixture.target.id,
                 new File(directory, 'selected.txt'), run, modrinthLabels(), 'modrinth')
@@ -767,6 +800,22 @@ class ReleaseChecksTest {
         assertEquals(2, metadata.records.size())
         assertTrue(github.text.contains('matrix={"target":["26.3-fabric","26.2-fabric"]}'))
         assertFalse(github.text.readLines().any { it.startsWith('artifact=') })
+        String digest = CandidateFiles.sha256(metadataFile)
+        assertTrue(github.text.readLines().contains('digest=' + digest))
+        Closure recheck = { String label, String target, String expected ->
+            File values = new File(directory, label + '.txt')
+            ReleaseChecks.preparePublication(fixture.manifest.release, 'owner/repo',
+                    fixture.root, new File(directory, label), new File(directory, label + '.json'),
+                    values, 'modrinth', run, fetch, false, [target: target, digest: expected])
+            values.text
+        }
+        String values = recheck('second-owner-recheck', '26.2-fabric', digest)
+        assertTrue(values.readLines().contains('target=26.2-fabric'))
+        assertFalse(values.readLines().contains('target=26.3-fabric'))
+        assertThrows(IllegalArgumentException) { recheck('stale', '26.2-fabric', '0' * 64) }
+        assertThrows(IllegalArgumentException) { recheck('absent', 'unknown', digest) }
+        assertFalse(new File(directory, 'stale.txt').exists())
+        assertFalse(new File(directory, 'absent.txt').exists())
         File selectedOutput = new File(directory, 'selected.txt')
         Map selected = ReleaseChecks.selectPublication(fixture.manifest.release, 'owner/repo',
                 fixture.root, assets, metadataFile, '26.2-fabric', selectedOutput, run, fetch, 'modrinth')
@@ -1065,6 +1114,13 @@ class ReleaseChecksTest {
                 '26.3-fabric', new File(directory, 'legacy-selected.txt'),
                 legacyRun(fixture, []), fetch, 'modrinth')
         assertTrue(new File(directory, 'legacy-selected.txt').text.contains('target=26.3-fabric'))
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.prepareLegacyPublication(fixture.tag, 'owner/repo', fixture.root,
+                    new File(directory, 'retry-assets'), new File(directory, 'retry.json'),
+                    new File(directory, 'retry.txt'), 'modrinth', legacyRun(fixture, []), fetch,
+                    [target: '26.3-fabric', digest: '0' * 64])
+        }
+        assertFalse(new File(directory, 'retry.txt').exists())
     }
 
     @Test

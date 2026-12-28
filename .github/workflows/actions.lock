@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/codeql.yml':
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
+        - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
         - 'github/codeql-action@v4'
         - 'gradle/actions@v6.4.1'
     '.github/workflows/dependabot-major-batch.yml':

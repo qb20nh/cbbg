@@ -105,9 +105,9 @@ sourceSets.processedGametest.java.setSrcDirs([mapped])
         git('add', '.')
         git('-c', 'commit.gpgsign=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                 'commit', '-m', 'Fixture')
-        def run = {
+        def run = { boolean stage = false ->
             GradleRunner.create().withProjectDir(profile).withPluginClasspath()
-                    .withArguments('candidateBuildOutputs', '--offline', '--stacktrace').build()
+                    .withArguments('candidateBuildOutputs', '--offline', '--stacktrace', '-PstageCandidate=' + stage).build()
             new JsonSlurper().parse(new File(directory,
                     'build/' + (library ? 'libraries' : 'targets') + '/26.2-fabric/candidate-build-outputs.json'))
         }
@@ -151,7 +151,30 @@ sourceSets.processedGametest.java.setSrcDirs([mapped])
         }
         new File(directory, 'docs').mkdirs()
         new File(directory, 'docs/local.md').text = 'Local notes'
-        assertFalse(run().source_dirty)
+        assertFalse(run(true).source_dirty)
+        File transfer = new File(directory, 'build/release-owner')
+        File manifest = new File(transfer, 'candidate-build-outputs.json')
+        assertTrue(manifest.isFile())
+        def staged = new JsonSlurper().parse(manifest)
+        assertEquals(output.source_commit, staged.source_commit)
+        assertFalse(staged.source_dirty)
+        assertEquals(output.target, staged.target)
+        assertEquals(output.product, staged.product)
+        assertEquals(output.drivers.keySet(), staged.drivers.keySet())
+        String prefix = 'build/' + (library ? 'libraries' : 'targets') + '/26.2-fabric/'
+        File checkout = new File(directory, 'collector')
+        File owner = new File(checkout, prefix)
+        owner.parentFile.mkdirs()
+        java.nio.file.Files.move(transfer.toPath(), owner.toPath())
+        Map refs = staged.findAll { it.value instanceof Map && it.value.containsKey('sha256') } + staged.drivers
+        refs.each { kind, ref ->
+            assertTrue(ref.path.startsWith(prefix + 'files/'))
+            assertEquals((output.drivers[kind] ?: output[kind]).sha256, ref.sha256)
+            assertEquals(ref.filename, CandidateFiles.checked(checkout, ref).name)
+        }
+        List<File> files = []
+        owner.eachFileRecurse(groovy.io.FileType.FILES) { files << it }
+        assertEquals(1 + refs.values()*.path.toSet().size(), files.size())
         new File(directory, 'source.txt').text = 'Pending source change'
         assertTrue(run().source_dirty)
     }
