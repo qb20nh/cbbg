@@ -8,6 +8,7 @@
     "FrontendRenderPassMixin",
     "FrontendCommandEncoderMixin",
     "RenderPassDescriptorBuilderMixin",
+    "LevelRendererMixin",
     "MainTargetMixin",
     "RenderTargetMixin",
     "ScreenshotMixin",
