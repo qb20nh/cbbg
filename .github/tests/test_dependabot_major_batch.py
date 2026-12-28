@@ -230,9 +230,17 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(result['status'], 'created')
         return self.api.pulls[result['pr_number']]
 
+    def signal(self):
+        pr = self.api.pulls[max(self.api.pulls)]
+        return {'action': 'completed', 'workflow_run': {
+            'event': 'pull_request', 'conclusion': 'success',
+            'path': '.github/workflows/dependabot-major-batch-signal.yml',
+            'head_repository': {'full_name': REPO},
+            'head_branch': pr['head']['ref'], 'head_sha': pr['head']['sha'],
+        }}
+
     def append(self):
-        event = {'action': 'opened', 'pull_request': self.api.pulls[max(self.api.pulls)]}
-        return self.utility('2').run('pull_request_target', 'refs/heads/main', event, '')
+        return self.utility('2').run('workflow_run', 'refs/heads/main', self.signal(), '')
 
     def test_creates_draft_ordered_snapshot_and_never_changes_main(self):
         p = self.create()
@@ -285,13 +293,51 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(self.api.refs['main'], BASE)
         self.assertFalse(any('/staging/' in ref for ref in self.api.refs))
 
-    def test_source_synchronize_and_subset_drafts_are_ignored(self):
+    def test_auto_update_never_creates_a_draft_or_reapplies_a_source(self):
+        self.assertEqual(self.append()['status'], 'unchanged')
+        self.assertEqual(self.api.refs, {'main': BASE})
+        self.create()
+        self.api.pulls[102] = source(102)
+        self.assertEqual(self.append()['status'], 'updated')
+        before = copy.deepcopy(self.api.refs)
+        self.assertEqual(self.append()['status'], 'unchanged')
+        self.assertEqual(self.api.refs, before)
+
+    def test_only_a_successful_matching_signal_can_reconcile_live_sources(self):
+        self.create()
+        self.api.pulls[102] = source(102)
+        self.api.pulls[103] = source(103)
+        for change in [{'event': 'push'}, {'path': '.github/workflows/other.yml'},
+                       {'conclusion': 'skipped'}, {'conclusion': 'failure'},
+                       {'head_repository': {'full_name': 'fork/repo'}}, {'head_repository': None},
+                       {'head_branch': 'dependabot/102'}, {'head_sha': 'e' * 40}]:
+            with self.subTest(change=change):
+                event = self.signal()
+                event['workflow_run'].update(change)
+                self.api.calls.clear()
+                result = self.utility().run('workflow_run', 'refs/heads/main', event, '')
+                self.assertEqual(result['status'], 'unchanged')
+                self.assertFalse(any(method in ('POST', 'PATCH', 'DELETE') for method, *_ in self.api.calls))
+
+    def test_auto_update_rechecks_the_trigger_pr_before_adding_other_sources(self):
+        self.create()
+        self.api.pulls[102] = source(102)
+        self.api.pulls[103] = source(103)
+        event = self.signal()
+        for change in [{'state': 'closed'}, {'draft': True}, {'user': {'login': 'someone'}},
+                       {'base': {'ref': 'other'}}, {'head': dict(source(103)['head'], repo={'full_name': 'fork/repo'})}]:
+            with self.subTest(change=change):
+                self.api.pulls[103] = source(103, **change)
+                self.api.calls.clear()
+                result = self.utility().run('workflow_run', 'refs/heads/main', event, '')
+                self.assertEqual(result['status'], 'unchanged')
+                self.assertFalse(any(method in ('POST', 'PATCH', 'DELETE') for method, *_ in self.api.calls))
+
+    def test_subset_drafts_are_ignored(self):
         self.create('1')
         self.api.pulls[102] = source(102)
         before = copy.deepcopy(self.api.refs)
         self.assertEqual(self.append()['status'], 'unchanged')
-        event = {'action': 'synchronize', 'pull_request': self.api.pulls[1]}
-        self.assertEqual(self.utility('3').run('pull_request_target', 'refs/heads/main', event, '')['status'], 'unchanged')
         self.assertEqual(self.api.refs, before)
 
     def test_ready_closed_and_merged_batches_are_ignored(self):
@@ -412,6 +458,8 @@ class BatchTest(unittest.TestCase):
     def test_non_main_dispatch_is_rejected_without_writes(self):
         with self.assertRaisesRegex(batch.BatchError, 'from main'):
             self.utility().run('workflow_dispatch', 'refs/heads/other', {}, '')
+        with self.assertRaisesRegex(batch.BatchError, 'from main'):
+            self.utility().run('workflow_run', 'refs/heads/other', self.signal(), '')
         self.assertEqual(self.api.calls, [])
 
 
@@ -436,9 +484,27 @@ class BatchWorkflowTest(unittest.TestCase):
     def test_controller_uses_trusted_checkout_and_only_assembles(self):
         workflow = yaml.load((ROOT / '.github/workflows/dependabot-major-batch.yml').read_text(),
                              Loader=yaml.BaseLoader)
-        self.assertEqual(workflow['on']['pull_request_target']['types'],
-                         ['opened', 'reopened', 'ready_for_review'])
+        signal = yaml.load((ROOT / '.github/workflows/dependabot-major-batch-signal.yml').read_text(),
+                           Loader=yaml.BaseLoader)
+        self.assertEqual(signal['on'], {'pull_request': {
+            'branches': ['main'], 'types': ['opened', 'reopened', 'ready_for_review']}})
+        self.assertEqual(signal['permissions'], {})
+        self.assertEqual(list(signal['jobs']), ['signal'])
+        sender = signal['jobs']['signal']
+        self.assertNotIn('permissions', sender)
+        self.assertIn("github.event.pull_request.user.login == 'dependabot[bot]'", sender['if'])
+        self.assertIn('github.event.pull_request.head.repo.full_name == github.repository', sender['if'])
+        self.assertIn('!github.event.pull_request.draft', sender['if'])
+        self.assertEqual(sender['steps'], [{'run': 'echo "Dependabot PR ready for reconciliation"'}])
+        self.assertEqual(set(workflow['on']), {'workflow_dispatch', 'workflow_run'})
+        self.assertEqual(workflow['on']['workflow_run'], {
+            'workflows': [signal['name']], 'types': ['completed'], 'branches': ['dependabot/**']})
         job = workflow['jobs']['assemble']
+        self.assertIn("github.ref == 'refs/heads/main'", job['if'])
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", job['if'])
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", job['if'])
+        self.assertIn('github.event.workflow_run.head_repository.full_name == github.repository', job['if'])
+        self.assertIn("github.event.workflow_run.path == '.github/workflows/dependabot-major-batch-signal.yml'", job['if'])
         self.assertEqual(job['permissions'], {'contents': 'write', 'pull-requests': 'write'})
         self.assertEqual(job['steps'][0]['with'],
                          {'ref': '${{ github.workflow_sha }}', 'persist-credentials': 'false'})
@@ -447,7 +513,7 @@ class BatchWorkflowTest(unittest.TestCase):
         self.assertNotIn('unittest', commands)
         self.assertNotIn('${{', commands)
         self.assertIn('--pr-numbers "$PR_NUMBERS"', commands)
-        self.assertEqual(workflow['concurrency']['cancel-in-progress'], 'false')
+        self.assertEqual(job['concurrency']['cancel-in-progress'], 'false')
 
     def test_full_ci_selection_emits_all_catalog_targets_and_core(self):
         workflow = ROOT / '.github/workflows/gradle.yml'

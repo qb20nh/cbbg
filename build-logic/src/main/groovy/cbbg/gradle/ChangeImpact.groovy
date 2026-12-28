@@ -226,7 +226,7 @@ class ChangeImpact {
                          'scripts/parity_evidence.py', 'scripts/runtime_catalog.py',
                          'build-logic/src/main/groovy/cbbg/gradle/CodeqlScan.groovy',
                          '.github/workflows/actions.lock', '.github/FUNDING.yml', '.github/dependabot.yml', '.github/DEPENDABOT_BATCH.md'] ||
-                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch|verify-actions-lock)\.yml/
+                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch(-signal)?|verify-actions-lock)\.yml/
     }
 
     static Map ci(TargetCatalog catalog, Map report) {
