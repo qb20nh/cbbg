@@ -51,6 +51,7 @@ def embeddedUtilities = configurations.create('embeddedUtilities') {
 }
 repositories { mavenCentral() }
 dependencies {
+    compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly 'org.jspecify:jspecify:1.0.1'
     implementation files(embeddedUtilities)
     add(embeddedUtilities.name, utilities)

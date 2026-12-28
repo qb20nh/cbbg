@@ -32,6 +32,15 @@ def minecraftOrigins = [
 
 gradle.projectsEvaluated {
     gradle.rootProject.allprojects { project ->
+        if (graphRun && project.plugins.hasPlugin('com.gtnewhorizons.retrofuturagradle')) {
+            // RFG resolves the reobfuscation input files even for graph-only requests.
+            def reobfInput = project.configurations.getByName('reobfJarInputConfiguration')
+            reobfInput.attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                    project.objects.named(LibraryElements, LibraryElements.JAR))
+            project.tasks.matching { it.name == 'ForceDependencyResolutionPlugin_resolveProjectDependencies' }.configureEach {
+                dependsOn(reobfInput)
+            }
+        }
         if (project.plugins.hasPlugin('net.fabricmc.fabric-loom') ||
                 project.plugins.hasPlugin('net.fabricmc.fabric-loom-remap')) {
             project.configurations.each { configuration ->

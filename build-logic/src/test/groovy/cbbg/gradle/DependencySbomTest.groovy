@@ -49,10 +49,51 @@ class DependencySbomTest {
         assertTrue(result.output.contains('GRAPH_ORIGINS_FILTERED'))
     }
 
+    @Test void legacyForgeGraphResolvesJarInputsAfterTheirProducers() {
+        write('settings.gradle', "rootProject.name = 'legacy-graph'\n")
+        fixturePlugin('com.gtnewhorizons.retrofuturagradle')
+        module('external', '1', '')
+        write('build.gradle', '''
+plugins {
+    id 'java'
+    id 'com.gtnewhorizons.retrofuturagradle'
+}
+repositories { maven { url = uri('repo') } }
+def reobfInput = configurations.create('reobfJarInputConfiguration')
+dependencies {
+    add(reobfInput.name, files(tasks.named('jar')))
+    add(reobfInput.name, 'fixture:external:1')
+}
+tasks.register('ForceDependencyResolutionPlugin_resolveProjectDependencies') {
+    doLast {
+        assert reobfInput.files*.name.sort() == ['external-1.jar', 'legacy-graph.jar']
+        assert reobfInput.files.every { it.isFile() }
+        assert reobfInput.attributes.getAttribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE).name == 'jar'
+    }
+}
+tasks.register('ForceDependencyResolutionPlugin_resolveAllDependencies') {
+    dependsOn 'ForceDependencyResolutionPlugin_resolveProjectDependencies'
+}
+''')
+        runner('--init-script', initScript(), ':ForceDependencyResolutionPlugin_resolveAllDependencies').build()
+    }
+
     @Test void refusesOtherTasksBeforeChangingTheGraph() {
         prepare(true)
         def result = runner('--init-script', initScript(), 'verifyGameGraph').buildAndFail()
         assertTrue(result.output.contains('requires an inventory task'))
+    }
+
+    private void fixturePlugin(String id) {
+        write('buildSrc/build.gradle', '''
+plugins { id 'java-gradle-plugin' }
+gradlePlugin { plugins { fixture { id = 'PLUGIN_ID'; implementationClass = 'FixturePlugin' } } }
+'''.replace('PLUGIN_ID', id))
+        write('buildSrc/src/main/java/FixturePlugin.java', '''
+import org.gradle.api.Plugin;
+import org.gradle.api.Project;
+public class FixturePlugin implements Plugin<Project> { public void apply(Project project) {} }
+''')
     }
 
     private void prepare(boolean loom) {
@@ -73,17 +114,7 @@ class DependencySbomTest {
         module('constrained', '2', '')
         module('own', '1', '''<dependencies><dependency><groupId>fixture</groupId>
 <artifactId>transitive-shared</artifactId><version>1</version></dependency></dependencies>''')
-        if (loomId != null) {
-            write('buildSrc/build.gradle', '''
-plugins { id 'java-gradle-plugin' }
-gradlePlugin { plugins { fixture { id = 'LOOM_ID'; implementationClass = 'FixtureLoom' } } }
-'''.replace('LOOM_ID', loomId))
-            write('buildSrc/src/main/java/FixtureLoom.java', '''
-import org.gradle.api.Plugin;
-import org.gradle.api.Project;
-public class FixtureLoom implements Plugin<Project> { public void apply(Project project) {} }
-''')
-        }
+        if (loomId != null) fixturePlugin(loomId)
         write('build.gradle', '''
 buildscript {
     repositories { maven { url = uri('repo') } }
