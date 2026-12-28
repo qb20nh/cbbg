@@ -123,6 +123,19 @@ class ReleaseChecksTest {
         Map report = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run)
         assertEquals(dependency.commit, report[fixture.target.id].source_commit)
         assertEquals(4, commands.count { it.take(3) == ['gh', 'attestation', 'verify'] })
+        int verifications = 0
+        ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root) { command, cwd ->
+            if (command.take(3) != ['gh', 'attestation', 'verify']) {
+                return run(command, cwd)
+            }
+            verifications++
+            List response = attestation(dependency.commit)
+            response[0].verificationResult.statement.subject = names.take(4).collect {
+                [digest: [sha256: CandidateFiles.sha256(new File(fixture.bundle, it))]]
+            }
+            JsonOutput.toJson(response)
+        }
+        assertEquals(1, verifications)
         // Patch aliases resolve the same owner files, without per-runtime evidence assets.
         ['26.1-fabric', '26.1.1-fabric'].each { id ->
             candidate.records[id] = candidate.records[fixture.target.id] + [id: id]
@@ -228,6 +241,32 @@ class ReleaseChecksTest {
             ReleaseChecks.provenance(fixture.file,
                     new File(fixture.bundle, 'provenance.jsonl'), 'owner/repo', bad)
         }
+    }
+
+    @Test
+    void sharedStatementCoversOnlyItsVerifiedDigestsWithinOneCheck() {
+        Map fixture = CandidateFixture.create(directory)
+        File bundle = new File(fixture.bundle, 'provenance.jsonl')
+        List hashes = [CandidateFiles.sha256(fixture.file), fixture.record.artifact.sha256,
+                       fixture.record.sources.sha256, fixture.record.mapping.sha256]
+        List calls = []
+        Closure run = { List command, File cwd ->
+            String hash = CandidateFiles.sha256(new File(command[3]))
+            calls << hash
+            List response = attestation(hash)
+            if (hash == hashes.first()) {
+                response[0].verificationResult.statement.subject = hashes.collect { [digest: [sha256: it]] }
+            }
+            JsonOutput.toJson(response)
+        }
+        Map report = ReleaseChecks.provenance(fixture.file, bundle, 'owner/repo', run)
+        assertEquals(hashes, report.subjects*.sha256)
+        assertEquals([hashes.first()], calls)
+
+        calls.clear()
+        String mapping = hashes.removeLast()
+        ReleaseChecks.provenance(fixture.file, bundle, 'owner/repo', run)
+        assertEquals([hashes.first(), mapping], calls)
     }
 
     @Test

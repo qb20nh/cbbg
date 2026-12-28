@@ -264,8 +264,10 @@ class CandidateWorkflowTest(unittest.TestCase):
         self.assertEqual((bundle / 'provenance.jsonl').read_text(), 'attested\n')
         calls = [json.loads(line) for line in
                  (self.root / 'gradle-arguments.jsonl').read_text().splitlines()]
-        self.assertEqual([args[-1] for args in calls],
-                         ['verifyProvenance', 'packageReleaseEvidence'])
+        self.assertEqual([args[-1] for args in calls], ['packageReleaseEvidence'])
+        self.assertIn('-Poutput=build/provenance-result.json', calls[0])
+        self.assertIn('-Pcandidate=build/release-candidate/candidate.json', calls[0])
+        self.assertIn('-Prepo=example/cbbg', calls[0])
 
     def test_creates_draft_with_existing_tag_and_public_files(self):
         command = self.root / 'gh'

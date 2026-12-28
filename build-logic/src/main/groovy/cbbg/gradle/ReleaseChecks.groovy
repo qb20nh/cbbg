@@ -33,6 +33,31 @@ class ReleaseChecks {
 
     private static final String PREDICATE = 'https://slsa.dev/provenance/v1'
 
+    private static Object verifySubject(File file, File bundle, String repo, String commit, String tag,
+                                        File directory, Closure run) {
+        List<String> command = ['gh', 'attestation', 'verify', file.absolutePath,
+                '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
+                '--signer-workflow', repo + '/.github/workflows/release.yml',
+                '--signer-digest', commit, '--source-digest', commit,
+                '--source-ref', TAG_REF_PREFIX + tag, '--deny-self-hosted-runners',
+                '--predicate-type', PREDICATE, '--format', 'json']
+        CandidateFiles.parse(new StringReader(run(command, directory) as String))
+    }
+
+    // A single signed statement can name every file. Only use gh's verified output for this bundle.
+    private static boolean covers(Object verified, String hash) {
+        verified instanceof List && !verified.isEmpty() && verified.every { item ->
+            if (!(item instanceof Map) || !(item.verificationResult instanceof Map)) {
+                return false
+            }
+            def statement = item.verificationResult.statement
+            statement instanceof Map && statement.predicateType == PREDICATE &&
+                    statement.subject instanceof List && statement.subject.any {
+                        it instanceof Map && it.digest instanceof Map && it.digest.sha256 == hash
+                    }
+        }
+    }
+
     static Map provenance(File manifest, File bundle, String repo, Closure run) {
         repository(repo)
         CandidateManifest candidate = new CandidateManifest(manifest)
@@ -57,27 +82,13 @@ class ReleaseChecks {
             }
         }
         List reports = []
+        Object verified = null
         subjects.each { String hash, File path ->
             stable(path, hash, bundle, bundleHash)
-            List<String> command = ['gh', 'attestation', 'verify', path.absolutePath,
-                    '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
-                    '--signer-workflow', repo + '/.github/workflows/release.yml',
-                    '--signer-digest', candidate.data.commit,
-                    '--source-digest', candidate.data.commit,
-                    '--source-ref', TAG_REF_PREFIX + candidate.data.release,
-                    '--deny-self-hosted-runners', '--predicate-type', PREDICATE,
-                    '--format', 'json']
-            Object verified = CandidateFiles.parse(new StringReader(run(command, candidate.file.parentFile) as String))
-            if (!(verified instanceof List) || !verified || verified.any { !(it instanceof Map) ||
-                    !(it.verificationResult instanceof Map) }) {
-                throw new IllegalArgumentException('Missing verified attestations: ' + path.name)
-            }
-            verified.each { item ->
-                Map statement = item.verificationResult.statement as Map
-                if (!(statement instanceof Map) || statement.predicateType != PREDICATE ||
-                        !(statement.subject instanceof List) ||
-                        !statement.subject.any { it instanceof Map && it.digest instanceof Map &&
-                                it.digest.sha256 == hash }) {
+            if (!covers(verified, hash)) {
+                verified = verifySubject(path, bundle, repo, candidate.data.commit, candidate.data.release,
+                        candidate.file.parentFile, run)
+                if (!covers(verified, hash)) {
                     throw new IllegalArgumentException('Verified attestation does not identify candidate file: ' + path.name)
                 }
             }
@@ -277,20 +288,15 @@ class ReleaseChecks {
                 if (!(remoteProvenance.digest in [null, SHA256_PREFIX + provenanceHash])) {
                     throw new GradleException('Published library provenance digest differs: ' + library.tag)
                 }
+                Object verified = null
                 kinds.each { kind ->
                     File asset = CandidateFiles.checked(download, record[kind] as Map)
-                    Object verified = CandidateFiles.parse(new StringReader(run(['gh', 'attestation', 'verify', asset.absolutePath,
-                            '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
-                            '--signer-workflow', repo + '/.github/workflows/release.yml',
-                            '--signer-digest', commit, '--source-digest', commit,
-                            '--source-ref', TAG_REF_PREFIX + library.tag, '--deny-self-hosted-runners',
-                            '--predicate-type', PREDICATE, '--format', 'json'], source) as String))
-                    if (!(verified instanceof List) || verified.isEmpty() || verified.any { item ->
-                        Map statement = item?.verificationResult?.statement as Map
-                        statement?.predicateType != PREDICATE || !(statement.subject instanceof List) ||
-                                !statement.subject.any { it.digest?.sha256 == record[kind].sha256 }
-                    }) {
-                        throw new GradleException('Missing verified immutable library provenance: ' + asset.name)
+                    String hash = record[kind].sha256
+                    if (!covers(verified, hash)) {
+                        verified = verifySubject(asset, bundle, repo, commit, library.tag, source, run)
+                        if (!covers(verified, hash)) {
+                            throw new GradleException('Missing verified immutable library provenance: ' + asset.name)
+                        }
                     }
                     CandidateFiles.checked(download, record[kind] as Map)
                 }
