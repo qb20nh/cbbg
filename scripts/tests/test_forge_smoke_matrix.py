@@ -17,6 +17,33 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
         self.args = SimpleNamespace(bundle=self.bundle, catalog=ROOT / 'targets.json', source_commit='a' * 40,
                                     candidate_sha256='b' * 64, driver_sha256='c' * 64, runner_sha256='d' * 64)
 
+    def test_java8_forge_profiles_are_version_specific(self):
+        self.assertEqual(candidate_runs(load_catalog(), target_id='1.12.2-forge'),
+                         [('forge', 'smoke', 'none'), ('forge', 'smoke', 'nothirium')])
+        self.assertEqual(candidate_runs(load_catalog(), target_id='1.16.5-forge'),
+                         [('forge', 'smoke', 'none'), ('forge', 'smoke', 'embeddium')])
+        with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):
+            candidate_runs(load_catalog(), SCENARIO_CONTRACT, '1.16.5-forge')
+
+    def test_legacy_forge_requires_angelica_alongside_plain_smoke(self):
+        self.assertEqual(candidate_runs(load_catalog(), target_id='1.7.10-forge'),
+                         [('forge', 'smoke', 'none'), ('forge', 'smoke', 'angelica')])
+
+    def test_older_forge_matrix_requires_both_graphics_profiles(self):
+        for target in ('1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target):
+                self.args.target = target
+                self.args.candidate_matrix = True
+                report = audit(self.args)
+                self.assertEqual(report['target'], target)
+                self.assertFalse(report['candidateMatrixComplete'])
+                expected = {'smoke', *CANDIDATE_SUITES} - {'restart', 'reduced-context'}
+                self.assertCountEqual([(r['loader'], r['suite'], r['profile']) for r in report['runs']],
+                                      [('forge', suite, profile) for suite in expected
+                                       for profile in ('none', 'embeddium')])
+                with self.assertRaisesRegex(ValueError, 'Incomplete or invalid'):
+                    candidate_runs(load_catalog(), SCENARIO_CONTRACT, target)
+
     def test_all_catalog_profiles_and_restart_on_each_loader(self):
         required = required_runs(load_catalog())
         profiles = ('none', 'embeddium', 'immediatelyfast', 'oculus', 'renderscale',

@@ -31,11 +31,9 @@ public final class ReleaseShaderFailureGameTest implements FabricClientGameTest 
       try {
         world.getConnection().waitForChunksRender();
         long beforeEnable = ProcessedRenderObservations.draws();
+        ReleaseClient.command(context, "format set rgba16f");
         ReleaseClient.command(context, "mode set enabled");
-        GpuFormat format =
-            original.get("pixelFormat").getAsString().equals("RGBA32F")
-                ? GpuFormat.RGBA32_FLOAT
-                : GpuFormat.RGBA16_FLOAT;
+        GpuFormat format = GpuFormat.RGBA16_FLOAT;
         ReleaseClient.awaitFormat(context, format);
         context.waitFor(client -> client.gui.overlay() == null, WAIT_TICKS);
         ReleaseClient.awaitDrawAfter(context, beforeEnable);
@@ -101,6 +99,9 @@ public final class ReleaseShaderFailureGameTest implements FabricClientGameTest 
       } finally {
         ReleaseClient.command(context, "mode set disabled");
         context.waitTicks(3);
+        ReleaseClient.command(
+            context,
+            "format set " + original.get("pixelFormat").getAsString().toLowerCase(Locale.ROOT));
         ReleaseClient.command(
             context, "mode set " + original.get("mode").getAsString().toLowerCase(Locale.ROOT));
         context.waitFor(

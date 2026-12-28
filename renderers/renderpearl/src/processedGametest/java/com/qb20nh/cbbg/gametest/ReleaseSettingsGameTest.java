@@ -72,10 +72,9 @@ public final class ReleaseSettingsGameTest implements FabricClientGameTest {
           context.runOnClient(
               client -> {
                 var ui = ReleaseSettingsUi.from(client.gui.screen());
-                ReleaseSettingsUi.click(ui.format());
                 ReleaseSettingsUi.slide(ui.strength(), 1);
               });
-          ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+          ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
           ReleaseClient.awaitDrawAfter(context, ProcessedRenderObservations.draws());
           // Set pending dimensions without changing the existing GPU noise.
           command(context, "stbn size 32");
@@ -126,7 +125,7 @@ public final class ReleaseSettingsGameTest implements FabricClientGameTest {
                 ReleaseSettingsUi.click(ui.toast());
                 ReleaseSettingsUi.click(ui.mode());
               });
-          ReleaseClient.assertSettings("DISABLED", "RGBA32F", 16, 8, 123);
+          ReleaseClient.assertSettings("DISABLED", "RGBA16F", 16, 8, 123);
           JsonObject edited = ReleaseClient.settings();
           check(
               edited.get("strength").getAsFloat() == 4f

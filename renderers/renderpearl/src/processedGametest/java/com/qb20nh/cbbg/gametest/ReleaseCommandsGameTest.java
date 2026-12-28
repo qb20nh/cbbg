@@ -33,47 +33,39 @@ public final class ReleaseCommandsGameTest implements FabricClientGameTest {
         ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         ReleaseClient.awaitDrawAfter(context, ProcessedRenderObservations.draws());
 
-        GpuTexture oldColor =
-            context.computeOnClient(
-                client -> {
-                  execute(source, "help", 1);
-                  execute(source, "mode set demo", 1);
-                  execute(source, "mode set unknown", 0);
-                  assertSaved("mode", "DEMO");
+        context.runOnClient(
+            client -> {
+              execute(source, "help", 1);
+              execute(source, "mode set demo", 1);
+              execute(source, "mode set unknown", 0);
+              assertSaved("mode", "DEMO");
 
-                  GpuTexture color = client.gameRenderer.mainRenderTarget().getColorTexture();
-                  execute(source, "format set rgba32f", 1);
-                  execute(source, "format set rgba8", 0);
-                  execute(source, "format set unknown", 0);
-                  assertSaved("pixelFormat", "RGBA32F");
+              execute(source, "format set rgba8", 0);
+              execute(source, "format set unknown", 0);
+              assertSaved("pixelFormat", "RGBA16F");
 
-                  execute(source, "stbn size 16", 1);
-                  execute(source, "stbn size 17", 0);
-                  execute(source, "stbn depth 8", 1);
-                  execute(source, "stbn depth 9", 0);
-                  execute(source, "stbn seed 42", 1);
-                  execute(source, "notification chat false", 1);
-                  execute(source, "notification toast false", 1);
-                  JsonObject settings = ReleaseClient.settings();
-                  if (settings.get("stbnSize").getAsInt() != 16
-                      || settings.get("stbnDepth").getAsInt() != 8
-                      || settings.get("stbnSeed").getAsLong() != 42
-                      || settings.get("notifyChat").getAsBoolean()
-                      || settings.get("notifyToast").getAsBoolean()) {
-                    throw new AssertionError("Command settings were not persisted: " + settings);
-                  }
-                  return color;
-                });
+              execute(source, "stbn size 16", 1);
+              execute(source, "stbn size 17", 0);
+              execute(source, "stbn depth 8", 1);
+              execute(source, "stbn depth 9", 0);
+              execute(source, "stbn seed 42", 1);
+              execute(source, "notification chat false", 1);
+              execute(source, "notification toast false", 1);
+              JsonObject settings = ReleaseClient.settings();
+              if (settings.get("stbnSize").getAsInt() != 16
+                  || settings.get("stbnDepth").getAsInt() != 8
+                  || settings.get("stbnSeed").getAsLong() != 42
+                  || settings.get("notifyChat").getAsBoolean()
+                  || settings.get("notifyToast").getAsBoolean()) {
+                throw new AssertionError("Command settings were not persisted: " + settings);
+              }
+            });
 
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         ReleaseClient.awaitDrawAfter(context, ProcessedRenderObservations.draws());
         long beforeGeneration =
             context.computeOnClient(
                 client -> {
-                  if (!Objects.requireNonNull(oldColor).isClosed()) {
-                    throw new AssertionError(
-                        "Format replacement retained the old color attachment");
-                  }
                   GpuTextureView oldNoiseBeforeGenerate =
                       ProcessedRenderObservations.lastDitherNoise();
                   if (oldNoiseBeforeGenerate == null
@@ -88,11 +80,21 @@ public final class ReleaseCommandsGameTest implements FabricClientGameTest {
                 });
         ReleaseClient.awaitCache(context, 16, 8, 42);
         ReleaseClient.awaitDrawAfter(context, beforeGeneration);
-        context.runOnClient(client -> execute(source, "mode set disabled", 1));
+        GpuTexture oldColor =
+            context.computeOnClient(
+                client -> {
+                  GpuTexture color =
+                      Objects.requireNonNull(
+                          client.gameRenderer.mainRenderTarget().getColorTexture());
+                  execute(source, "mode set disabled", 1);
+                  return color;
+                });
         ReleaseClient.awaitFormat(context, GpuFormat.RGBA8_UNORM);
         ReleaseClient.assertNoDraws(context);
         context.runOnClient(
             client -> {
+              if (!oldColor.isClosed())
+                throw new AssertionError("Disabling retained the old color attachment");
               if (ProcessedRenderObservations.lastDitherNoise() != null
                   && !ProcessedRenderObservations.lastDitherNoise().texture().isClosed()) {
                 throw new AssertionError("Disable command retained the active noise texture");
@@ -103,7 +105,7 @@ public final class ReleaseCommandsGameTest implements FabricClientGameTest {
         ReleaseClient.assertNoDraws(context);
         assertSaved("mode", "DISABLED");
         context.runOnClient(client -> execute(source, "mode set enabled", 1));
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
         long beforeReenabledDraw = ProcessedRenderObservations.draws();
         ReleaseClient.awaitDrawAfter(context, beforeReenabledDraw);
       } finally {

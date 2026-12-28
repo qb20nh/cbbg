@@ -55,7 +55,7 @@ public final class PackagedSmoke {
   private @Nullable LocaleSmoke locales;
 
   public PackagedSmoke(IEventBus modBus) {
-    modBus.addListener(DebugSmoke::registerProbe);
+    DebugProfiles.register(modBus);
     NeoForge.EVENT_BUS.addListener(this::tick);
     NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Post event) -> renderedFrames++);
   }
@@ -122,7 +122,7 @@ public final class PackagedSmoke {
       enterWorld(client);
       return;
     }
-    DebugSmoke.checkProfiles();
+    DebugProfiles.checkProfiles();
     locales = new LocaleSmoke(client, () -> settingsScreen(Objects.requireNonNull(menu)));
     stage = 24;
   }
@@ -154,8 +154,8 @@ public final class PackagedSmoke {
     }
     LOGGER.info("CBBG_SMOKE_WORLD_OK format=RGBA16_FLOAT presentations={}", presentations);
     DebugSmoke.check(client, "ENABLED", false);
-    PackagedTargetAllocation.verify(List.of(GpuFormat.RGBA16_FLOAT, GpuFormat.RGBA8_UNORM));
-    LOGGER.info("CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT fallback=RGBA8_UNORM");
+    PackagedTargetAllocation.verify(List.of(GpuFormat.RGBA16_FLOAT));
+    LOGGER.info("CBBG_SMOKE_ALLOCATION_OK requested=RGBA16_FLOAT failure=propagated");
     startReadback(1);
     stage = 11;
   }

@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[47,)"
+loaderVersion="[${loader_major},)"
 license="MIT"
 
 [[mods]]

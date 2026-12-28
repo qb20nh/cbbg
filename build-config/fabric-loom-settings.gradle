@@ -1,0 +1,8 @@
+// Older targets retain their tested Loom version. 26.4 ships Mojang's patched LWJGL.
+if (providers.gradleProperty('target').orNull == '26.4-fabric') {
+    pluginManagement.resolutionStrategy.eachPlugin {
+        if (requested.id.id in ['net.fabricmc.fabric-loom', 'net.fabricmc.fabric-loom-remap']) {
+            useVersion('1.19.7')
+        }
+    }
+}

@@ -1,5 +1,6 @@
 {
   "required": true,
+  "minVersion": "0.8.7",
   "package": "com.qb20nh.cbbg.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": ["DebugScreenEntriesMixin", "GlConstMixin", "MainTargetMixin", "RenderTargetMixin", "GameRendererMixin", "GlCommandEncoderMixin", "MinecraftMixin", "ScreenshotMixin"],

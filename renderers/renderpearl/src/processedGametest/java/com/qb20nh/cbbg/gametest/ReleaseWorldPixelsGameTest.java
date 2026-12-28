@@ -86,15 +86,15 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
         ReleaseClient.command(context, "stbn size " + NOISE_SIZE);
         ReleaseClient.command(context, "stbn depth " + NOISE_DEPTH);
         ReleaseClient.command(context, "stbn seed " + NOISE_SEED);
-        ReleaseClient.command(context, "format set rgba32f");
+        ReleaseClient.command(context, "format set rgba16f");
         ReleaseClient.command(context, "stbn generate");
         ReleaseClient.awaitCache(context, NOISE_SIZE, NOISE_DEPTH, NOISE_SEED);
         ReleaseClient.command(context, "mode set " + (disabledControl ? "disabled" : "enabled"));
         ReleaseClient.awaitFormat(
-            context, disabledControl ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA32_FLOAT);
+            context, disabledControl ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA16_FLOAT);
         ReleaseClient.assertSettings(
             disabledControl ? "DISABLED" : "ENABLED",
-            "RGBA32F",
+            "RGBA16F",
             NOISE_SIZE,
             NOISE_DEPTH,
             NOISE_SEED);
@@ -170,10 +170,10 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
       ClientGameTestContext context, boolean demo, boolean translucent, boolean transparency) {
     long beforeMode = ProcessedRenderObservations.draws();
     ReleaseClient.command(context, "mode set " + (demo ? "demo" : "enabled"));
-    ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+    ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
     ReleaseClient.awaitDrawAfter(context, beforeMode);
     ReleaseClient.assertSettings(
-        demo ? "DEMO" : "ENABLED", "RGBA32F", NOISE_SIZE, NOISE_DEPTH, NOISE_SEED);
+        demo ? "DEMO" : "ENABLED", "RGBA16F", NOISE_SIZE, NOISE_DEPTH, NOISE_SEED);
     CompletableFuture<float[]> source = new CompletableFuture<>();
     CompletableFuture<int[]> actual = new CompletableFuture<>();
     CompletableFuture<@Nullable Void> result =
@@ -244,7 +244,7 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
                   var buffer =
                       RenderSystem.getDevice()
                           .createBuffer(
-                              () -> "CBBG world float readback", 9, (long) width * height * 16);
+                              () -> "CBBG world float readback", 9, (long) width * height * 8);
                   try {
                     RenderSystem.getDevice()
                         .createCommandEncoder()
@@ -256,10 +256,11 @@ public final class ReleaseWorldPixelsGameTest implements FabricClientGameTest {
                               try (var mapped = buffer.map(true, false)) {
                                 var bytes = mapped.data().order(ByteOrder.nativeOrder());
                                 float[] values = new float[width * height * 4];
-                                bytes.asFloatBuffer().get(values);
-                                byte[] retained = new byte[values.length * 4];
+                                for (int i = 0; i < values.length; i++)
+                                  values[i] = Float.float16ToFloat(bytes.getShort(i * Short.BYTES));
+                                byte[] retained = new byte[values.length * Short.BYTES];
                                 bytes.get(retained);
-                                Files.write(directory.resolve("source-rgba32f.bin"), retained);
+                                Files.write(directory.resolve("source-rgba16f.bin"), retained);
                                 source.complete(values);
                               } catch (Throwable failure) {
                                 source.completeExceptionally(failure);

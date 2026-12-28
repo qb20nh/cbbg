@@ -59,13 +59,6 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
       ReleaseClient.assertSettings("DEMO", "RGBA16F", 16, 8, SEED);
       ReleaseClient.screenshot(context, "release-demo-rgba16f");
 
-      long before32 = ProcessedRenderObservations.draws();
-      ReleaseClient.command(context, "format set rgba32f");
-      ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
-      ReleaseClient.awaitDrawAfter(context, before32);
-      ReleaseClient.assertSettings("DEMO", "RGBA32F", 16, 8, SEED);
-      ReleaseClient.screenshot(context, "release-demo-rgba32f");
-
       int[] original =
           context.computeOnClient(
               client -> new int[] {client.getWindow().getWidth(), client.getWindow().getHeight()});
@@ -82,11 +75,11 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
                   && target.height == resizedHeight;
             },
             600);
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
-        ReleaseClient.screenshot(context, "release-resized-rgba32f");
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
+        ReleaseClient.screenshot(context, "release-resized-rgba16f");
       } finally {
         context.getInput().resizeWindow(original[0], original[1]);
-        ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+        ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       }
 
       var reload = context.computeOnClient(client -> client.reloadResourcePacks());
@@ -94,25 +87,23 @@ public final class ReleaseLifecycleGameTest implements FabricClientGameTest {
       reload.join();
       context.waitFor(client -> client.gui.overlay() == null, 600);
       long afterReload = ProcessedRenderObservations.draws();
-      ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+      ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       ReleaseClient.awaitDrawAfter(context, afterReload);
-      ReleaseClient.assertSettings("DEMO", "RGBA32F", 16, 8, SEED);
+      ReleaseClient.assertSettings("DEMO", "RGBA16F", 16, 8, SEED);
     }
 
     try (var world = context.worldBuilder().create()) {
       world.getConnection().waitForChunksRender();
       long afterTransition = ProcessedRenderObservations.draws();
-      ReleaseClient.awaitFormat(context, GpuFormat.RGBA32_FLOAT);
+      ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);
       ReleaseClient.awaitDrawAfter(context, afterTransition);
       ReleaseClient.screenshot(context, "release-world-transition");
 
       ReleaseClient.command(context, "mode set disabled");
       ReleaseClient.awaitFormat(context, GpuFormat.RGBA8_UNORM);
       ReleaseClient.assertNoDraws(context);
-      ReleaseClient.assertSettings("DISABLED", "RGBA32F", 16, 8, SEED);
+      ReleaseClient.assertSettings("DISABLED", "RGBA16F", 16, 8, SEED);
 
-      ReleaseClient.command(context, "format set rgba16f");
-      ReleaseClient.awaitFormat(context, GpuFormat.RGBA8_UNORM);
       long beforeReenable = ProcessedRenderObservations.draws();
       ReleaseClient.command(context, "mode set enabled");
       ReleaseClient.awaitFormat(context, GpuFormat.RGBA16_FLOAT);

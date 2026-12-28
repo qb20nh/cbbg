@@ -36,8 +36,6 @@ public final class ReleaseMenuBlurGameTest implements FabricClientGameTest {
       try {
         setMode(context, "enabled");
         check(context, pool, GpuFormat.RGBA16_FLOAT, true);
-        check(context, pool, GpuFormat.RGBA32_FLOAT, true);
-        check(context, pool, GpuFormat.RGBA16_FLOAT, true);
         checkFailureAndNesting(context);
         check(context, pool, GpuFormat.RGBA16_FLOAT, true);
         setMode(context, "disabled");
@@ -116,7 +114,7 @@ public final class ReleaseMenuBlurGameTest implements FabricClientGameTest {
         client -> {
           var blur = chain(client, "blur");
           var other = chain(client, "creeper");
-          var target = new TextureTarget("CBBG blur failure", 4, 4, GpuFormat.RGBA32_FLOAT, null);
+          var target = new TextureTarget("CBBG blur failure", 4, 4, GpuFormat.RGBA16_FLOAT, null);
           try {
             RenderSystem.getDevice()
                 .createCommandEncoder()
@@ -130,7 +128,7 @@ public final class ReleaseMenuBlurGameTest implements FabricClientGameTest {
                   new GraphicsResourceAllocator() {
                     @Override
                     public <T> T acquire(ResourceDescriptor<T> descriptor) {
-                      assertFormat(descriptor, GpuFormat.RGBA32_FLOAT);
+                      assertFormat(descriptor, GpuFormat.RGBA16_FLOAT);
                       throw injected;
                     }
 
@@ -160,10 +158,10 @@ public final class ReleaseMenuBlurGameTest implements FabricClientGameTest {
                   new GraphicsResourceAllocator() {
                     @Override
                     public <T> T acquire(ResourceDescriptor<T> descriptor) {
-                      assertFormat(descriptor, GpuFormat.RGBA32_FLOAT);
+                      assertFormat(descriptor, GpuFormat.RGBA16_FLOAT);
                       if (acquisitions[0]++ == 0) {
                         processUnrelated(other, blur, unrelated, target);
-                        probeScope(blur, target, GpuFormat.RGBA32_FLOAT);
+                        probeScope(blur, target, GpuFormat.RGBA16_FLOAT);
                       }
                       return GraphicsResourceAllocator.UNPOOLED.acquire(descriptor);
                     }

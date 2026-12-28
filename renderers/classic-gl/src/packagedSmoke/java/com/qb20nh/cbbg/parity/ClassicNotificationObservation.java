@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
@@ -27,8 +28,7 @@ public final class ClassicNotificationObservation {
   private ClassicNotificationObservation() {}
 
   public static void observeToast(Component title, List<FormattedCharSequence> lines, long time) {
-    if (!ACTIVE
-        || !title.getString().equals(Component.translatable("cbbg.toast.stbn.title").getString())) {
+    if (!ACTIVE || !title.getString().equals(I18n.get("cbbg.toast.stbn.title"))) {
       return;
     }
     var message = new StringBuilder();
@@ -41,15 +41,13 @@ public final class ClassicNotificationObservation {
           });
     }
     String text = message.toString();
-    if (!started && text.equals(Component.translatable("cbbg.toast.stbn.generating").getString())) {
+    if (!started && text.equals(I18n.get("cbbg.toast.stbn.generating"))) {
       started = true;
       generatingToastRendered.complete(null);
       System.out.println(PREFIX + " rendered=generating");
     }
     // Visible time begins after the show animation.
-    if (!completed
-        && time > 0
-        && text.equals(Component.translatable("cbbg.toast.stbn.complete").getString())) {
+    if (!completed && time > 0 && text.equals(I18n.get("cbbg.toast.stbn.complete"))) {
       completed = true;
       System.out.println(PREFIX + " rendered=complete");
     }
@@ -80,9 +78,9 @@ public final class ClassicNotificationObservation {
 
   private static Stream<Component> matchingChat(Minecraft client, String state) {
     var chat = (ClassicChatObservation) client.gui.getChat();
-    String expected = Component.translatable("cbbg.chat.stbn." + state).getString();
+    String expected = I18n.get("cbbg.chat.stbn." + state);
     return chat.cbbg$messages().stream()
-        .map(entry -> entry.content())
+        .map(entry -> ClassicSmokeApi.message(entry))
         .filter(message -> message.getString().equals(expected));
   }
 }

@@ -1,4 +1,4 @@
-"""Audit 1.20.1 Forge and early NeoForge runtime receipts."""
+"""Audit classic Forge and early NeoForge runtime receipts."""
 
 import argparse
 import json
@@ -30,9 +30,24 @@ GRAPHICS_SUITES = {
 CANDIDATE_SUITES = {'restart', 'reduced-context', *GRAPHICS_SUITES}
 
 
-def required_runs(catalog):
-    target, = select_targets(catalog, launcher.TARGET)
-    profiles = target['compatibilityProfiles']
+def required_runs(catalog, target_id=launcher.TARGET):
+    if target_id not in launcher.TARGETS:
+        raise ValueError('Unsupported classic Forge target')
+    target, = select_targets(catalog, target_id)
+    profiles = target.get('compatibilityProfiles')
+    if target_id == '1.7.10-forge':
+        if profiles != {'none': ['opengl'], 'angelica': ['opengl']}:
+            raise ValueError('Expected plain and Angelica OpenGL profiles')
+        return [('forge', 'smoke', 'none'), ('forge', 'smoke', 'angelica')]
+    if target_id != launcher.TARGET:
+        expected = ('none', 'nothirium') if target_id == '1.12.2-forge' else launcher.GRAPHICS_PROFILES
+        if profiles != {name: ['opengl'] for name in expected}:
+            raise ValueError(f'Expected Forge OpenGL profiles {expected}')
+        return [('forge', 'smoke', name) for name in expected]
+    return forge_and_neoforge_runs(profiles)
+
+
+def forge_and_neoforge_runs(profiles):
     if 'none' not in profiles or 'oculus' not in profiles or any(
             backends != ['opengl'] for backends in profiles.values()):
         raise ValueError('Expected the Forge OpenGL smoke profiles and Oculus restart')
@@ -45,16 +60,29 @@ def required_runs(catalog):
     return runs
 
 
-def candidate_runs(catalog, contract_path=None):
-    runs = required_runs(catalog)
-    contract = read_json(contract_path or SCENARIO_CONTRACT)
+def required_suites(target_id):
+    if target_id in launcher.GL2_TARGETS:
+        return set()
+    return CANDIDATE_SUITES if target_id == launcher.TARGET else set(GRAPHICS_SUITES)
+
+
+def candidate_runs(catalog, contract_path=None, target_id=launcher.TARGET):
+    runs = required_runs(catalog, target_id)
+    if contract_path is None:
+        contract_path = (SCENARIO_CONTRACT if target_id == launcher.TARGET
+                         else ROOT / 'runtime-locks' / f'{target_id}-scenarios.json')
+    contract = read_json(contract_path)
     suites = [entry['suite'] for entry in contract['additionalRuns']]
-    target, = select_targets(catalog, launcher.TARGET)
-    if (contract['schemaVersion'] != 1 or contract['target'] != launcher.TARGET
-            or len(suites) != len(CANDIDATE_SUITES) or set(suites) != CANDIDATE_SUITES
-            or not {'forcegl2', *launcher.GRAPHICS_PROFILES} <= target['compatibilityProfiles'].keys()):
+    expected = required_suites(target_id)
+    if (contract['schemaVersion'] != 1 or contract['target'] != target_id
+            or len(suites) != len(expected) or set(suites) != expected):
         raise ValueError('Incomplete or invalid Forge candidate scenario contract')
-    runs.extend((loader, suite, profile) for loader in launcher.LOADERS
+    if target_id == launcher.TARGET:
+        target, = select_targets(catalog, target_id)
+        if not {'forcegl2', *launcher.GRAPHICS_PROFILES} <= target['compatibilityProfiles'].keys():
+            raise ValueError('Incomplete or invalid Forge candidate scenario contract')
+    loaders = launcher.LOADERS if target_id == launcher.TARGET else ('forge',)
+    runs.extend((loader, suite, profile) for loader in loaders
                 for suite in suites if suite in GRAPHICS_SUITES for profile in launcher.GRAPHICS_PROFILES)
     return runs
 
@@ -90,32 +118,35 @@ def audit(args):
         raise ValueError('Forge smoke bundle must be a directory')
     catalog = load_catalog(args.catalog)
     candidate = getattr(args, 'candidate_matrix', False)
-    required = candidate_runs(catalog, getattr(args, 'contract_path', None)) if candidate else required_runs(catalog)
+    target_id = getattr(args, 'target', launcher.TARGET)
+    required = (candidate_runs(catalog, getattr(args, 'contract_path', None), target_id)
+                if candidate else required_runs(catalog, target_id))
     runs = [audit_run(args, bundle, loader, suite, profile) for loader, suite, profile in required]
     complete = 'candidateMatrixComplete' if candidate else 'smokeComplete'
-    return {'target': launcher.TARGET, 'source_commit': args.source_commit,
+    return {'target': target_id, 'source_commit': args.source_commit,
             'candidate_sha256': args.candidate_sha256, 'driver_sha256': args.driver_sha256,
             'runs': runs, complete: all(row['status'] == 'verified' for row in runs),
             'releaseAcceptance': False}
 
 
-def verify_candidate_matrix(manifest_path, bundle):
+def verify_candidate_matrix(manifest_path, bundle, target_id=launcher.TARGET):
     manifest_path = Path(manifest_path)
     manifest_hash = digest(manifest_path)
-    manifest, record, specification = client_candidate(manifest_path, launcher.TARGET)
+    manifest, record, specification = client_candidate(manifest_path, target_id)
     if specification['loader'] != 'forge':
         raise ValueError('Forge acceptance requires the Forge candidate target')
     tests = record['client_tests']
     base = manifest_path.parent
-    if tests['runtime_locks'].keys() != launcher.LOADERS.keys():
-        raise ValueError('Forge acceptance requires both loader runtime locks')
-    if tests['drivers'].keys() != {'ordinary', *CANDIDATE_SUITES}:
+    loaders = launcher.LOADERS.keys() if target_id == launcher.TARGET else {'forge'}
+    if tests['runtime_locks'].keys() != loaders:
+        raise ValueError("Forge acceptance requires the target's exact loader runtime locks")
+    if tests['drivers'].keys() != {'ordinary', *required_suites(target_id)}:
         raise ValueError('Forge candidate does not specify every required driver suite')
     drivers = {checked_file(base, reference) for reference in tests['drivers'].values()}
     if len(drivers) != 1:
         raise ValueError('Forge acceptance requires one shared driver archive')
     report = audit(SimpleNamespace(
-        bundle=bundle, candidate_matrix=True, source_commit=manifest['commit'],
+        bundle=bundle, target=target_id, candidate_matrix=True, source_commit=manifest['commit'],
         candidate_sha256=record['artifact']['sha256'], driver_sha256=tests['drivers']['ordinary']['sha256'],
         catalog=checked_file(base, tests['catalog']), contract_path=checked_file(base, tests['contract']),
         runtime_locks={loader: checked_file(base, reference) for loader, reference in tests['runtime_locks'].items()},
@@ -128,6 +159,7 @@ def verify_candidate_matrix(manifest_path, bundle):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', choices=launcher.TARGETS, default=launcher.TARGET)
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--candidate', type=Path, help='Read identities and locks from the candidate manifest')
     parser.add_argument('--candidate-matrix', action='store_true',
@@ -157,7 +189,7 @@ def command_report(args):
     if args.candidate is not None:
         if any(value is not None for value in (*identities, args.catalog, args.runner_sha256)):
             raise ValueError('Candidate verification does not accept input overrides')
-        return verify_candidate_matrix(args.candidate, args.bundle)
+        return verify_candidate_matrix(args.candidate, args.bundle, args.target)
     if not all(identities):
         raise ValueError('Supply --candidate or specify the source commit, candidate hash and driver hash')
     args.catalog = args.catalog or ROOT / 'targets.json'

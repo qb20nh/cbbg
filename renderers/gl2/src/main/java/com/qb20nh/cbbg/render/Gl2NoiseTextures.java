@@ -3,13 +3,13 @@ package com.qb20nh.cbbg.render;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
-import org.lwjgl.opengl.GLContext;
 
-/** Decodes the existing PNG cache and owns its LWJGL 2 textures. Render-thread use only. */
+/** Decodes the existing PNG cache and owns its OpenGL textures. Render-thread use only. */
 public final class Gl2NoiseTextures implements AutoCloseable {
   private final int[] textures;
   private final int size;
@@ -20,7 +20,8 @@ public final class Gl2NoiseTextures implements AutoCloseable {
   }
 
   /** Uploads verified cache frames on the current GL context. A cache miss returns {@code null}. */
-  public static Gl2NoiseTextures loadCache(Path directory, int size, int depth, long seed) {
+  public static @Nullable Gl2NoiseTextures loadCache(
+      Path directory, int size, int depth, long seed) {
     BufferedImage[] frames = Gl2NoiseImages.loadCache(directory, size, depth, seed);
     return frames == null ? null : upload(frames, size);
   }
@@ -34,9 +35,7 @@ public final class Gl2NoiseTextures implements AutoCloseable {
     int rowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
     int skipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
     int skipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
-    boolean hasPbo =
-        GLContext.getCapabilities().OpenGL21
-            || GLContext.getCapabilities().GL_ARB_pixel_buffer_object;
+    boolean hasPbo = Gl2Capabilities.pixelBuffers();
     int unpackBuffer = hasPbo ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
     int[] textures = new int[frames.length];
     try {

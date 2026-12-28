@@ -1,4 +1,4 @@
-"""Run the packaged Minecraft 1.20.1 Forge smoke driver on a local test display."""
+"""Run the packaged classic Forge smoke driver on a local test display."""
 
 import argparse
 import hashlib
@@ -19,11 +19,15 @@ from fabric_classic_scenarios import (
     retain_classic_cache, validate_classic_gl_context, validate_opengl_allocation, verify_classic_locales,
 )
 from fabric_parity_runtime import java_identity, source_dirty
-from forge_runtime_lock import verify_runtime
+from forge_runtime_lock import launchwrapper_command, verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import ROOT, load_catalog, select_targets
 
 TARGET = '1.20.1-forge'
+GL2_TARGET = '1.16.5-forge'
+MIXIN_BOOTSTRAPS = {'1.7.10-forge': 'unimixins', '1.12.2-forge': 'mixinBooter'}
+GL2_TARGETS = (*MIXIN_BOOTSTRAPS, GL2_TARGET)
+TARGETS = (*GL2_TARGETS, '1.18.2-forge', '1.19.2-forge', TARGET)
 LOADERS = {'forge': 'forge', 'early-neoforge': 'earlyNeoForge'}
 GRAPHICS_PROFILES = ('none', 'embeddium')
 GAMEPLAY_VARIANTS = ('absent', 'disabled', 'enabled')
@@ -37,7 +41,7 @@ COMMAND_RESULTS = (
 )
 CACHE_FIXTURE_PATH = Path(__file__).with_name('fabric_classic_scenarios.py')
 OPENGL_ALLOCATION_FALLBACK = 'opengl-allocation-fallback'
-RGBA16F_ALLOCATION_CASE = ('half', 32856, ('RGBA16F',))
+RGBA16F_ALLOCATION_CASE = ('half', 34842, ('RGBA16F',))
 MOD_NAMES = {'immediatelyfast': 'immediatelyFast', 'renderscale': 'renderScale',
              'embeddium': 'embeddium', 'oculus': 'oculus',
              'forcegl2': 'forceGl2', 'threatengl': 'threatenGl'}
@@ -53,7 +57,25 @@ STATE_FILES = (*CONFIG_FILES, 'config/oculus.properties', 'saves/cbbg-forge-smok
                'shaderpacks/cbbg-parity/shaders/final.fsh', 'shaderpacks/cbbg-parity/shaders/final.vsh')
 
 
+def runtime_profile(target, loader):
+    minecraft = target['minecraft']
+    dependencies = target['dependencies']
+    if target['id'] == '1.7.10-forge':
+        return f'{minecraft}-Forge{dependencies["forgeSdk"].removeprefix(minecraft + "-")}'
+    if target['id'] == '1.12.2-forge':
+        return f'{minecraft}-forge{dependencies["forgeSdk"]}'
+    return f'{minecraft}-forge-{dependencies[LOADERS[loader]]}'
+
+
 def required_dependencies(target, profile):
+    if target.get('id') in MIXIN_BOOTSTRAPS:
+        if profile == 'none':
+            return {MIXIN_BOOTSTRAPS[target['id']]}
+        if target['id'] == '1.7.10-forge' and profile == 'angelica':
+            return {'unimixins', 'angelica', 'gtnhlib'}
+        if target['id'] == '1.12.2-forge' and profile == 'nothirium':
+            return {'mixinBooter', 'nothirium', 'renderLib'}
+        raise ValueError('Unknown legacy Forge OpenGL profile')
     if target['compatibilityProfiles'].get(profile) != ['opengl']:
         raise ValueError('Unknown Forge OpenGL profile')
     required = set() if profile == 'none' else {MOD_NAMES[name] for name in profile.split('+')}
@@ -74,11 +96,23 @@ def checked_dependencies(target, required, specifications):
     if dependencies.keys() != required:
         raise ValueError(f'Expected dependencies {sorted(required)}')
     for name, path in dependencies.items():
+        algorithm = 'sha256' if target.get('id') in MIXIN_BOOTSTRAPS else 'sha512'
         with path.open('rb') as stream:
-            actual = hashlib.file_digest(stream, 'sha512').hexdigest()
-        if actual != target['dependencies'][name + 'Sha512']:
+            actual = hashlib.file_digest(stream, algorithm).hexdigest()
+        if actual != target['dependencies'][name + algorithm.capitalize()]:
             raise ValueError(f'Dependency checksum mismatch: {name}')
     return dependencies
+
+
+def angelica_libraries(game):
+    # GTNHLib loads additional JARs outside mods. Check the installed set after exit and on replay.
+    expected = read_json(ROOT / 'runtime-locks/1.7.10-forge-angelica.json')
+    directory = game / 'falsepattern'
+    files = sorted(path.relative_to(game).as_posix() for path in directory.rglob('*.jar'))
+    if (not files or directory.is_symlink() or any((game / name).is_symlink() for name in files)
+            or snapshot(game, files) != expected):
+        raise ValueError('Angelica runtime libraries differ from the lock')
+    return files
 
 
 def selected_artifacts(target, args):
@@ -185,13 +219,52 @@ def initial_config(pixels, cache=None, allocation=False, notifications=False, *,
     return dict(CONFIG, stbnSize=16, stbnSeed=0) if cache else CONFIG
 
 
-def observe(game, log, phase, profile, *, lifecycle=False, pixels=False, cache=None, shader=False,
+def observe_gl2(game, log, *, settings=False):
+    # Forge 36 wraps stdout with the source class, method and line number.
+    rows = re.findall(r'\[com\.qb20nh\.cbbg\.parity\.ForgeGl2Smoke:\w+:\d+\]: (CBBG .+|CBBG_FORGE_.+)$',
+                      log, re.M)
+    if settings:
+        if rows[-2:-1] != ['CBBG GL2 settings returned']:
+            raise ValueError('Missing Forge GL2 settings check')
+        rows.pop(-2)
+    if len(rows) != 6 or rows[-1] != 'CBBG GL2 PASS':
+        raise ValueError('Incomplete Forge GL2 smoke sequence')
+    demo = re.fullmatch(r'CBBG GL2 demo divider=(189|19[0-3]) varied=true', rows[1])
+    if not demo:
+        raise ValueError('Missing Forge GL2 demo pixel observations')
+    expected = expected_framebuffers(None, False, False, False, False, False)
+    formats, renderer = observe_framebuffers('\n'.join(rows), expected, False, False, False, False, False)
+    captures = [name for name, _ in expected]
+    verify_capture_dimensions(game, dict.fromkeys(captures, scenario_viewport(False)))
+    return {'backend': 'opengl', 'renderer': renderer, 'divider': int(demo[1]),
+            'formats': [list(row) for row in formats]}, captures
+
+
+def verify_gl2_profile(log, profile):
+    if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
+        raise ValueError('Missing Forge GL2 Embeddium initialization')
+    if profile == 'nothirium' and not re.search(r'CBBG_FORGE_PROFILE_PASS nothirium$', log, re.M):
+        raise ValueError('Missing Nothirium and RenderLib initialization')
+
+
+def verify_render_log(log, lifecycle, shader):
+    if lifecycle and 'GL_INVALID_OPERATION' in log:
+        raise ValueError('OpenGL invalid operation during the lifecycle check')
+    if not shader and 'Could not load the classic CBBG dither shader' in log:
+        raise ValueError('CBBG shader failed to load during the installed smoke test')
+
+
+def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pixels=False, cache=None, shader=False,
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
+    if target_id in GL2_TARGETS:
+        verify_gl2_profile(log, profile)
+        return observe_gl2(game, log, settings=target_id == GL2_TARGET)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
     marker = 'CBBG_FORGE_' + scenario.replace('-', '_').upper() + '_PASS'
     verify_smoke_completion(game, log, scenario, marker, profile)
+    verify_render_log(log, lifecycle, shader)
     expected = expected_framebuffers(phase, shader, allocation, notifications, locales, commands)
     formats, renderer = observe_framebuffers(
         log, expected, shader, allocation, notifications, locales, mesa_gl3)
@@ -331,7 +404,7 @@ def observe_allocation(game, log, pixels, cache, viewport, extra, result):
     config = initial_config(pixels, cache, allocation=True)
     validate_opengl_allocation(log, game, RGBA16F_ALLOCATION_CASE, config, *viewport)
     extra.append('final-cbbg.json')
-    result['allocationFallback'] = {'rejected': 'RGBA16F', 'effective': 'RGBA8'}
+    result['allocationFailure'] = {'rejected': 'RGBA16F', 'exception': 'IllegalStateException'}
 
 
 def observe_notifications(game, log, channels, measure_generation, viewport, dimensions, extra, result):
@@ -579,10 +652,11 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
 
-    version_id = f'{target["minecraft"]}-forge-{target["dependencies"][LOADERS[args.loader]]}'
-    lock = ROOT / f'runtime-locks/1.20.1-{args.loader}-linux-x86_64.json'
-    java = java_identity(args.java)
-    if not re.search(r'version "17(?:\.|\")', java['versionOutput']):
+    version_id = runtime_profile(target, args.loader)
+    lock = ROOT / f'runtime-locks/{target["minecraft"]}-{args.loader}-linux-x86_64.json'
+    legacy = target['id'] in GL2_TARGETS
+    java = java_identity(args.java, legacy=legacy)
+    if not legacy and not re.search(r'version "17(?:\.|\")', java['versionOutput']):
         raise ValueError('The Forge smoke driver requires Java 17')
     jvm = launch_arguments(profile, phase, gameplay, options)
     command = get_minecraft_command(version_id, runtime, {
@@ -591,13 +665,15 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
         'nativesDirectory': str(game / 'natives'), 'jvmArguments': jvm, 'customResolution': True,
         'resolutionWidth': str(width), 'resolutionHeight': str(height),
     })
+    if target['id'] in MIXIN_BOOTSTRAPS:
+        command = launchwrapper_command(runtime, version_id, command)
     verify_runtime(runtime, version_id, command, args.installer, read_json(lock))
     return command, version_id, lock, java
 
 
 def run_identity(args, version_id, lock, hashes, java, width, height, gameplay, options):
     profile = args.compat
-    identity = {'target': TARGET, 'loader': args.loader, 'runtime': version_id, 'profile': profile,
+    identity = {'target': getattr(args, 'target', TARGET), 'loader': args.loader, 'runtime': version_id, 'profile': profile,
                 'runtimeLockSha256': digest(lock), 'catalogSha256': digest(ROOT / 'targets.json'),
                 'runnerSha256': digest(__file__), 'mods': hashes, 'java': java,
                 'candidate': args.candidate.name, 'driver': args.driver.name,
@@ -705,16 +781,31 @@ def input_receipt(game, phase, prefix, identity, config_files, available, free_d
     return receipt
 
 
-def observe_run(game, log, phase, profile, gameplay, options):
+def observe_run(game, log, phase, profile, gameplay, options, target_id):
     if gameplay:
         return observe_gameplay(game, log, gameplay, profile)
     if options['cache']:
         retain_classic_cache(game, game, options['cache'])
-    return observe(game, log, phase, profile, **options)
+    return observe(game, log, phase, profile, target_id=target_id, **options)
+
+
+def selected_target(catalog, args):
+    target, = select_targets(catalog, getattr(args, 'target', TARGET))
+    key = 'forgeSdk' if args.loader == 'forge' and target['id'] in MIXIN_BOOTSTRAPS else LOADERS[args.loader]
+    if key not in target['dependencies']:
+        raise ValueError(f"Unsupported loader for {target['id']}: {args.loader}")
+    if target['id'] in GL2_TARGETS:
+        unsupported = ('restart', 'restart_phase', 'gameplay', 'pixels', 'lifecycle', 'cache_lifecycle',
+                       'cache_scenario', 'shader_recovery', 'allocation_fallback', 'notifications',
+                       'locales', 'commands', 'resource_lifetime', 'mesa_gl3', 'measure_generation')
+        profiles = target.get('compatibilityProfiles', {'none': ['opengl']})
+        if args.compat not in profiles or any(getattr(args, flag, False) for flag in unsupported):
+            raise ValueError(f"{target['id']} supports only the plain smoke scenario for {profiles}")
+    return target
 
 
 def run(args):
-    target, = select_targets(load_catalog(), TARGET)
+    target = selected_target(load_catalog(), args)
     profile, phase = args.compat, args.restart_phase
     gameplay = getattr(args, 'gameplay', None)
     options = observer_options(args, getattr(args, 'cache_scenario', None))
@@ -768,8 +859,11 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
         if result.returncode != 0:
             raise ValueError(f'Client exited with code {result.returncode}')
         log = log_path.read_text(errors='replace')
-        receipt['result'], observed_files = observe_run(game, log, phase, profile, gameplay, options)
+        receipt['result'], observed_files = observe_run(
+            game, log, phase, profile, gameplay, options, receipt['identity']['target'])
         files.extend(observed_files)
+        if profile == 'angelica':
+            files.extend(angelica_libraries(game))
         if phase:
             shader_state(game, phase == 'write')
             receipt['savedState'] = snapshot(game, STATE_FILES)
@@ -788,6 +882,7 @@ def record_client_run(game, command, environment, receipt, phase, profile, gamep
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', choices=TARGETS, default=TARGET)
     parser.add_argument('--loader', choices=LOADERS, required=True)
     parser.add_argument('--compat', default='none')
     scenario = parser.add_mutually_exclusive_group()

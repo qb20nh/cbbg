@@ -54,10 +54,10 @@ public final class ReleaseShaderFailureGameTest implements FabricClientGameTest 
         command(context, "stbn size 16");
         command(context, "stbn depth 8");
         command(context, "stbn seed 42");
-        command(context, "format set rgba32f");
+        command(context, "format set rgba16f");
         command(context, "mode set enabled");
         waitForMode(context, "ENABLED");
-        waitForFormat(context, "RGBA32F");
+        waitForFormat(context, "RGBA16F");
         context.waitFor(client -> ReleaseShaderFailureTarget.render(client) != null, WAIT_TICKS);
         if (context.computeOnClient(ReleaseShaderFailureTarget::disabled)) {
           throw new AssertionError("Packaged shader failed before installing the bad resource");
@@ -194,8 +194,8 @@ public final class ReleaseShaderFailureGameTest implements FabricClientGameTest 
                 throw new AssertionError("Fallback screenshot has an empty main target");
               }
               GpuTexture color = Objects.requireNonNull(main.getColorTexture());
-              if (!"rgba32f".equals(ReleaseAllocationFormat.actual(color))) {
-                throw new AssertionError("Fallback main target is not RGBA32F");
+              if (!"rgba16f".equals(ReleaseAllocationFormat.actual(color))) {
+                throw new AssertionError("Fallback main target is not RGBA16F");
               }
               boolean vulkan = "vulkan".equalsIgnoreCase(ReleaseBackend.identity()[0]);
               CompletableFuture<byte[]> source =
@@ -225,7 +225,6 @@ public final class ReleaseShaderFailureGameTest implements FabricClientGameTest 
   }
 
   private static void assertFallbackScreenshot(PixelCapture capture) {
-    // Force RGBA32F before capture so the reference does not need a half-float tolerance.
     ByteBuffer source = ByteBuffer.wrap(capture.source().join()).order(ByteOrder.nativeOrder());
     int[] screenshot = capture.screenshot().join();
     int width = capture.width();

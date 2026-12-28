@@ -17,23 +17,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPreset;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraftforge.client.ClientCommandHandler;
-import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import org.jspecify.annotations.NullMarked;
@@ -112,11 +99,7 @@ public final class ForgePackagedSmoke {
 
   public ForgePackagedSmoke() {
     MinecraftForge.EVENT_BUS.addListener(this::tick);
-    if (ForgeNoiseLifetime.ACTIVE) {
-      MinecraftForge.EVENT_BUS.addListener(
-          EventPriority.LOWEST,
-          (GameShuttingDownEvent event) -> ForgeNoiseLifetime.afterShutdown());
-    }
+    ForgeSmokeEvents.observeShutdown();
   }
 
   public static void observeDither() {
@@ -222,8 +205,9 @@ public final class ForgePackagedSmoke {
           || !Files.isRegularFile(ForgeNotificationSmoke.MANIFEST)) return;
       logContext(client);
       System.out.println("CBBG_FORGE_NOTIFICATIONS_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
-      var parent = new Screen(Component.empty()) {};
-      notificationSmoke = new ForgeNotificationSmoke(client, configScreen(client, parent), parent);
+      var parent = new Screen(CommonComponents.GUI_DONE) {};
+      notificationSmoke =
+          new ForgeNotificationSmoke(client, ForgeSmokeEvents.configScreen(client, parent), parent);
     }
     if (Objects.requireNonNull(notificationSmoke).tick(client)) {
       Files.copy(Path.of("config/cbbg.json"), Path.of("final-cbbg.json"));
@@ -236,7 +220,7 @@ public final class ForgePackagedSmoke {
       if (!worldReady(client) || ditherDraws == 0) return;
       logContext(client);
       System.out.println("CBBG_FORGE_LOCALES_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
-      var parent = new Screen(Component.empty()) {};
+      var parent = new Screen(CommonComponents.GUI_DONE) {};
       localesSmoke =
           new ClassicLocalesSmoke(
               client,
@@ -292,11 +276,11 @@ public final class ForgePackagedSmoke {
     if (CONTEXT_CHANGER) logContext(client);
     if (ForgeGameplayCapture.requested()) {
       ForgeGameplayCapture.verifyMods();
-      createWorld(client, WorldPresets.NORMAL);
+      ForgeSmokeWorld.create(client, WORLD, false);
       return Phase.GAMEPLAY;
     }
     var mod = ModList.get().getModContainerById("cbbg").orElseThrow().getModInfo();
-    var config = configScreen(client, title);
+    var config = ForgeSmokeEvents.configScreen(client, title);
     client.setScreen(config);
     if (config.children().isEmpty()) throw new AssertionError("Config screen has no controls");
     config.onClose();
@@ -304,10 +288,10 @@ public final class ForgePackagedSmoke {
       throw new AssertionError("Config screen did not close");
     System.out.println("CBBG_FORGE_CONFIG_PASS version=" + mod.getVersion());
     if (RESTART == Restart.READ) {
-      client.createWorldOpenFlows().loadLevel(title, WORLD);
+      ClassicSmokeApi.load(client, title, WORLD);
       return Phase.RESTART_ACTIVE;
     }
-    createWorld(client, WorldPresets.FLAT);
+    ForgeSmokeWorld.create(client, WORLD, true);
     if (ALLOCATION_CHECK) {
       logContext(client);
       System.out.println("CBBG_FORGE_ALLOCATION_RENDERER " + GL11.glGetString(GL11.GL_RENDERER));
@@ -320,38 +304,9 @@ public final class ForgePackagedSmoke {
   }
 
   private static Screen openLocaleSettings(Minecraft client, Screen parent) {
-    Screen settings = configScreen(client, parent);
+    Screen settings = ForgeSmokeEvents.configScreen(client, parent);
     client.setScreen(settings);
     return settings;
-  }
-
-  private static Screen configScreen(Minecraft client, Screen parent) {
-    var mod = ModList.get().getModContainerById("cbbg").orElseThrow().getModInfo();
-    return ConfigScreenHandler.getScreenFactoryFor(mod).orElseThrow().apply(client, parent);
-  }
-
-  private static void createWorld(Minecraft client, ResourceKey<WorldPreset> preset) {
-    var rules = new GameRules();
-    if (ForgeGameplayCapture.requested()) rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
-    client
-        .createWorldOpenFlows()
-        .createFreshLevel(
-            WORLD,
-            new LevelSettings(
-                "CBBG Forge smoke",
-                GameType.CREATIVE,
-                false,
-                Difficulty.PEACEFUL,
-                true,
-                rules,
-                WorldDataConfiguration.DEFAULT),
-            new WorldOptions(1234L, false, false),
-            access ->
-                access
-                    .registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(preset)
-                    .value()
-                    .createWorldDimensions());
   }
 
   private static void verifyLoadedMods() {

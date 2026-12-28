@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "target": "26.2-neoforge",
+  "dependencies": {
+    "sodium": {
+      "pin": "DmnNKsfS",
+      "version": "mc26.2-0.9.2-neoforge",
+      "channel": "release",
+      "sha256": "8364f21b122ffe975392dea12eba0b3bc90609c982113e92dc2e30df2c335805",
+      "source": "https://api.modrinth.com/v2/version/DmnNKsfS"
+    }
+  }
+}

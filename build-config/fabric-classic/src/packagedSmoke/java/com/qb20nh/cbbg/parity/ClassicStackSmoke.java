@@ -3,13 +3,10 @@ package com.qb20nh.cbbg.parity;
 import com.qb20nh.cbbg.parity.mixin.ClassicChatObservation;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import net.minecraft.client.GuiMessage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 
 /** Checks settings, chat persistence and an ImmediatelyFast target in the combined profile. */
 final class ClassicStackSmoke {
@@ -19,15 +16,13 @@ final class ClassicStackSmoke {
   private boolean sentCommand;
 
   ClassicStackSmoke(Minecraft client) throws Exception {
-    checkSignAtlas(client);
+    System.out.println("CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS " + checkImmediatelyFast(client));
     settings =
         (Screen)
             Class.forName("com.terraformersmc.modmenu.ModMenu")
                 .getMethod("getConfigScreen", String.class, Screen.class)
                 .invoke(null, "cbbg", null);
-    if (settings == null
-        || !(settings.getTitle().getContents() instanceof TranslatableContents title)
-        || !title.getKey().equals("cbbg.config.title")) {
+    if (settings == null || !FabricSmokeApi.translated(settings.getTitle(), "cbbg.config.title")) {
       throw new AssertionError("Mod Menu did not expose CBBG settings");
     }
     client.setScreen(settings);
@@ -42,10 +37,10 @@ final class ClassicStackSmoke {
       System.out.println("CBBG_CLASSIC_STACK_MODMENU_PASS");
       var chat = client.gui.getChat();
       chat.getRecentChat().clear();
-      chat.addMessage(Component.literal(CHAT_MARKER));
+      chat.addMessage(FabricSmokeApi.literal(CHAT_MARKER));
       var screen = new ChatScreen("");
       client.setScreen(screen);
-      screen.handleChatInput(CHAT_COMMAND, true);
+      FabricSmokeApi.send(screen, CHAT_COMMAND);
       if (!Files.readString(client.gameDirectory.toPath().resolve("config/cbbg.json"))
           .contains("\"mode\": \"DEMO\"")) {
         throw new AssertionError("The chat command did not save CBBG demo mode");
@@ -59,6 +54,12 @@ final class ClassicStackSmoke {
     return true;
   }
 
+  private static String checkImmediatelyFast(Minecraft client) throws Exception {
+    if (FabricSmokePlatform.CHECK_HUD_BATCHING) return "hud";
+    checkSignAtlas(client);
+    return "atlas";
+  }
+
   private static void checkSignAtlas(Minecraft client) throws Exception {
     try (ClassicSignAtlasSmoke atlas = new ClassicSignAtlasSmoke(client)) {
       ClassicPackagedSmoke.command(client, "cbbg mode set enabled");
@@ -70,7 +71,6 @@ final class ClassicStackSmoke {
       ClassicPackagedSmoke.command(client, "cbbg mode set enabled");
       client.getMainRenderTarget().bindWrite(true);
     }
-    System.out.println("CBBG_CLASSIC_STACK_IMMEDIATELYFAST_PASS");
   }
 
   private static void verifyChatPersistence(Minecraft client) throws Exception {
@@ -103,7 +103,7 @@ final class ClassicStackSmoke {
   private static boolean containsMarker(Minecraft client) {
     return ((ClassicChatObservation) client.gui.getChat())
         .cbbg$messages().stream()
-            .map(GuiMessage::content)
+            .map(ClassicSmokeApi::message)
             .anyMatch(message -> message.getString().contains(CHAT_MARKER));
   }
 }

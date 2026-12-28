@@ -180,9 +180,9 @@ abstract class BundleCandidate extends DefaultTask {
                                }]
         if (CandidateManifest.usesClassicForgeLocks(target)) {
             if (runtimeLock.present || dependencyLock.present) {
-                throw new GradleException('Forge uses the catalog and both checked-in loader runtime locks')
+                throw new GradleException('Forge uses the catalog and checked-in loader runtime locks')
             }
-            record.client_tests.runtime_locks = CandidateManifest.FORGE_LOADERS.collectEntries { loader ->
+            record.client_tests.runtime_locks = CandidateManifest.forgeLoaders(target.id as String).collectEntries { loader ->
                 String lockPath = "${RUNTIME_LOCKS_PATH}${target.minecraft}-${loader}-linux-x86_64.json"
                 File lock = CandidateFiles.relativeFile(root, lockPath)
                 [(loader): add(prefix + loader + '-runtime-lock.json', lock)]

@@ -46,12 +46,14 @@ final class ReleaseWorldReadback {
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, alignment);
       }
     }
+    // GL_FLOAT expands half-floats on readback. Native texture copies preserve the stored bits.
+    int copyLength = floating ? length / 2 : length;
     GpuBuffer buffer =
         RenderSystem.getDevice()
             .createBuffer(
                 () -> "CBBG world readback",
                 GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
-                length);
+                copyLength);
     CompletableFuture<byte[]> result = new CompletableFuture<>();
     try {
       RenderSystem.getDevice()
@@ -62,7 +64,8 @@ final class ReleaseWorldReadback {
               0,
               () -> {
                 try (buffer) {
-                  result.complete(ReleaseWorldTarget.mapped(buffer, length));
+                  byte[] bytes = ReleaseWorldTarget.mapped(buffer, copyLength);
+                  result.complete(floating ? expandHalfFloats(bytes) : bytes);
                 } catch (Throwable failure) {
                   result.completeExceptionally(failure);
                 }
@@ -73,5 +76,12 @@ final class ReleaseWorldReadback {
       result.completeExceptionally(failure);
     }
     return result;
+  }
+
+  private static byte[] expandHalfFloats(byte[] bytes) {
+    ByteBuffer input = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder());
+    ByteBuffer output = ByteBuffer.allocate(bytes.length * 2).order(ByteOrder.nativeOrder());
+    while (input.hasRemaining()) output.putFloat(Float.float16ToFloat(input.getShort()));
+    return output.array();
   }
 }

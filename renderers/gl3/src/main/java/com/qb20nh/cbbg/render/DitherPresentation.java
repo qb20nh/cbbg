@@ -11,10 +11,9 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.qb20nh.cbbg.api.DitherOptions;
+import com.qb20nh.cbbg.platform.LoaderPlatform;
 import java.util.IdentityHashMap;
 import java.util.Objects;
-import net.caffeinemc.mods.sodium.client.compatibility.workarounds.Workarounds;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -27,19 +26,18 @@ import org.lwjgl.opengl.GL30;
 /** OpenGL operations for the shared noise and presentation lifecycle. */
 final class DitherPresentation {
   // Sodium replaces the shader blit with a framebuffer copy, including alpha.
-  private static final boolean SODIUM_BLIT = FabricLoader.getInstance().isModLoaded("sodium");
+  private static final boolean SODIUM_BLIT = LoaderPlatform.isModLoaded("sodium");
   private static int texture;
   private static final IdentityHashMap<NativeImage, Integer> textures = new IdentityHashMap<>();
   private static boolean streaming;
-  private static final boolean CACHE_SCREEN_QUAD =
-      !FabricLoader.getInstance().isModLoaded("immediatelyfast");
+  private static final boolean CACHE_SCREEN_QUAD = !LoaderPlatform.isModLoaded("immediatelyfast");
   private static @Nullable VertexBuffer screenQuad;
   private static @Nullable ShaderInstance checkedShader;
   private static @Nullable ShaderInstance checkedBlit;
   private static boolean screenPassSupported;
 
   private static final String VANILLA_PACK = "vanilla";
-  private static final String CBBG_LIB_PACK = "cbbg_lib";
+  private static final String CBBG_LIB_PACK = Gl3Platform.shaderPackId();
 
   private DitherPresentation() {}
 
@@ -80,14 +78,9 @@ final class DitherPresentation {
   }
 
   private static boolean nativeSodiumBlit() {
-    var loader = FabricLoader.getInstance();
-    if (loader.isModLoaded("iris") || loader.isModLoaded("immediatelyfast")) return false;
-    try {
-      return !Workarounds.isWorkaroundEnabled(
-          Workarounds.Reference.INTEL_FRAMEBUFFER_BLIT_CRASH_WHEN_UNFOCUSED);
-    } catch (LinkageError unavailable) {
+    if (LoaderPlatform.isModLoaded("iris") || LoaderPlatform.isModLoaded("immediatelyfast"))
       return false;
-    }
+    return Gl3Platform.nativeSodiumBlit();
   }
 
   static void present(RenderTarget input, DitherOptions options) {

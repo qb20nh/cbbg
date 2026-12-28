@@ -18,6 +18,11 @@ Root commands default to the development targets listed in `targets.json`.
 Use `-Ptarget=id` or `-Ptargets=id,id` for another selection. Runtime Java
 requirements can differ from the JDK used to run Gradle.
 
+For installed Forge tests on Java 8, use MixinBooter 11.17 on 1.12.2 and
+UniMixins 0.3.2 on 1.7.10. Keep the upstream filename
+`+unimixins-all-1.7.10-0.3.2.jar` so Forge loads it before CBBG. Renaming it
+to the Gradle cache filename can cause a missing `IEarlyMixinLoader` at startup.
+
 Keep changes focused and readable. Run checks for the affected code; run local
 game tests when rendering or game behavior changes. CI compiles, runs unit
 tests and checks packages. It never launches Minecraft clients.

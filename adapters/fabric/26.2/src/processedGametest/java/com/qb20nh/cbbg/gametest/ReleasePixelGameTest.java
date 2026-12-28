@@ -46,7 +46,7 @@ public final class ReleasePixelGameTest implements FabricClientGameTest {
       command(context, "stbn depth " + NOISE_DEPTH);
       command(context, "stbn seed 42");
       command(context, "stbn generate");
-      command(context, "format set rgba32f");
+      command(context, "format set rgba16f");
       float originalStrength = context.computeOnClient(client -> strength());
       TextureTarget source =
           context.computeOnClient(
@@ -54,7 +54,7 @@ public final class ReleasePixelGameTest implements FabricClientGameTest {
                 setStrength(STRENGTH);
                 TextureTarget target =
                     new TextureTarget(
-                        "CBBG release pixels", WIDTH, HEIGHT, false, GpuFormat.RGBA32_FLOAT);
+                        "CBBG release pixels", WIDTH, HEIGHT, false, GpuFormat.RGBA16_FLOAT);
                 upload(target);
                 return target;
               });
@@ -84,6 +84,14 @@ public final class ReleasePixelGameTest implements FabricClientGameTest {
   }
 
   private static float value(int x, int y, int channel) {
+    return Float.float16ToFloat(sample(x, y, channel));
+  }
+
+  private static short sample(int x, int y, int channel) {
+    return Float.floatToFloat16(input(x, y, channel));
+  }
+
+  private static float input(int x, int y, int channel) {
     if (channel == 3) return (20 + y * 40) / 255f;
     if (x < WIDTH / 2) return 127.25f / 255f;
     return 0.12f + (x - WIDTH / 2) * 0.11f + y * 0.055f + channel * 0.035f;
@@ -91,11 +99,11 @@ public final class ReleasePixelGameTest implements FabricClientGameTest {
 
   private static void upload(TextureTarget target) {
     ByteBuffer pixels =
-        ByteBuffer.allocateDirect(WIDTH * HEIGHT * GpuFormat.RGBA32_FLOAT.blockSize())
+        ByteBuffer.allocateDirect(WIDTH * HEIGHT * GpuFormat.RGBA16_FLOAT.blockSize())
             .order(ByteOrder.nativeOrder());
     for (int y = 0; y < HEIGHT; y++) {
       for (int x = 0; x < WIDTH; x++) {
-        for (int channel = 0; channel < 4; channel++) pixels.putFloat(value(x, y, channel));
+        for (int channel = 0; channel < 4; channel++) pixels.putShort(sample(x, y, channel));
       }
     }
     pixels.flip();
@@ -103,7 +111,7 @@ public final class ReleasePixelGameTest implements FabricClientGameTest {
     var staging =
         encoder
             .transientMemory()
-            .uploadGpu(pixels, GpuFormat.RGBA32_FLOAT.byteAlignment(), GpuBuffer.USAGE_COPY_SRC);
+            .uploadGpu(pixels, GpuFormat.RGBA16_FLOAT.byteAlignment(), GpuBuffer.USAGE_COPY_SRC);
     encoder.copyBufferToTexture(
         staging,
         0,

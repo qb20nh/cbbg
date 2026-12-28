@@ -66,6 +66,7 @@ Valid values: `ENABLED`, `DISABLED`, `DEMO`.
 
 ## Compatibility notes
 
+- **Minecraft 26.2 with NeoForge and Vulkan** can fail at startup with GLFW error 65540 (`GLFW_NO_API`), even without CBBG. Close the game, set `earlyWindowControl = false` in the instance’s `config/fml.toml`, then relaunch. OpenGL works with the default setting. See [NeoForge #3230](https://github.com/neoforged/NeoForge/issues/3230).
 - **Iris shaderpacks**: when an Iris shaderpack is active, cbbg is **forced OFF** to avoid pipeline conflicts.
 - **GPU support**: if RGBA16F allocation fails on your device/driver, cbbg will automatically fall back to RGBA8 for the remainder of the session.
 

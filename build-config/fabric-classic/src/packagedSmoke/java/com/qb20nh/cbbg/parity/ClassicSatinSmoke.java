@@ -123,7 +123,9 @@ final class ClassicSatinSmoke {
         ClassicPackagedSmoke.command(client, "cbbg mode set " + mode);
         ClassicPackagedSmoke.requireFormat(
             main, mode.equals("disabled") ? GL11.GL_RGBA8 : GL30.GL_RGBA16F);
-        ClassicPackagedSmoke.requireFormat(floating, GL30.GL_RGBA16F);
+        // Satin 1.9.2 predates satin:format and allocates both intermediate targets as RGBA8.
+        ClassicPackagedSmoke.requireFormat(
+            floating, FabricSmokePlatform.SATIN_CUSTOM_FORMATS ? GL30.GL_RGBA16F : GL11.GL_RGBA8);
         ClassicPackagedSmoke.requireFormat(eight, GL11.GL_RGBA8);
         checkInversion(main, floating, eight, label + "/" + mode + "/rgba16f");
         checks++;
@@ -164,7 +166,11 @@ final class ClassicSatinSmoke {
       if (i % 4 == 3) continue;
       float inverse = 1f - source[i];
       int expected = Math.round(intermediate[i] * 255);
-      if (Math.abs(intermediate[i] - inverse) > 1f / 2048
+      boolean wrongInverse =
+          FabricSmokePlatform.SATIN_CUSTOM_FORMATS
+              ? Math.abs(intermediate[i] - inverse) > 1f / 2048
+              : expected != Math.round(inverse * 255);
+      if (wrongInverse
           || Math.round(quantized[i] * 255) != expected
           || Math.round(output[i] * 255) != expected) {
         throw new AssertionError(

@@ -39,7 +39,7 @@ public final class ShaderFailureGameTest implements FabricClientGameTest {
           client -> {
             var device = RenderSystem.getDevice();
             var source =
-                new TextureTarget("CBBG shader failure input", 8, 8, GpuFormat.RGBA32_FLOAT, null);
+                new TextureTarget("CBBG shader failure input", 8, 8, GpuFormat.RGBA16_FLOAT, null);
             device
                 .createCommandEncoder()
                 .clearColorTexture(

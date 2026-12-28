@@ -156,9 +156,13 @@ class FabricCompatibilityProbe {
                 (spec.classicScenario == null ? [:] : [classicScenario: spec.classicScenario])
     }
 
+    static boolean usesClassicDriver(Map target) {
+        target.buildProfile == 'fabric-classic' || (target.loader == 'quilt' && target.renderer in ['gl2', 'classic-gl'])
+    }
+
     static List launcherCommand(Map spec, File game, File lock, File displayDirectory,
                                 String display, boolean x11) {
-        boolean classic = spec.target.buildProfile == 'fabric-classic'
+        boolean classic = usesClassicDriver(spec.target as Map)
         List command = [spec.python, new File(spec.root as File, 'scripts/fabric_parity_runtime.py'),
                 '--target', spec.target.id, '--runtime', spec.runtime.directory,
                 '--java', spec.java, '--game-dir', game, '--candidate', spec.candidate,
@@ -177,8 +181,10 @@ class FabricCompatibilityProbe {
             }
         } else {
             command.addAll(['--gametest-api', spec.gametest,
-                    '--loader-version', spec.loaderVersion, '--fabric-api-version', spec.apiVersion,
                     '--gametest-api-version', spec.target.dependencies.fabricApi])
+            if (spec.target.loader != 'quilt') {
+                command.addAll(['--loader-version', spec.loaderVersion, '--fabric-api-version', spec.apiVersion])
+            }
         }
         if (!spec.restart && spec.config != null) {
             command.addAll(['--cbbg-config', spec.config])

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "target": "1.21.1-quilt",
+  "gametestApi": {
+    "fabricApiPin": "0.116.17+1.21.1",
+    "coordinate": "CBBG local Fabric client-gametest backport:2.0.0+99ff640a04",
+    "sha256": "49ed1e31c018cb764b4f2e79d409b609d62be683eafe441cc086be65971f5f1b",
+    "sourceCommit": "99ff640a5d543bab0316924fb669304c25d8f293",
+    "sourceSha256": "b8b0b559cf1a383e54acebceb8c8681e938d26e221cfe21f0d8f626bcfbadc80",
+    "verification": "Test-only backport of Fabric client-gametest API, built from the pinned sources by clientGametestBackportJar with Gradle 9.9.1 and Loom 1.17.21."
+  },
+  "verifiedDate": "2026-12-14",
+  "verification": "Local Fabric API and Sodium JARs matched the Quilt catalog hashes and the corresponding Fabric runtime dependency lock.",
+  "dependencies": {
+    "fabricApi": {
+      "pin": "0.116.17+1.21.1",
+      "sha256": "79ac44b40780acbd884b34c50be1e39af682847e5f5cb3b1fddeeaa768dce800",
+      "source": "https://api.modrinth.com/v2/version/Mys3P7lK"
+    },
+    "sodium": {
+      "pin": "SMxNOGZ6",
+      "sha256": "3d43c14985a4deb19c654aad3393b454cf57e1ebcbba86c4ae6a98dfc60eca2d",
+      "source": "https://api.modrinth.com/v2/version/SMxNOGZ6"
+    }
+  }
+}

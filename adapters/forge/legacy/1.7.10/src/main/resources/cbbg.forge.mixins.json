@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "com.qb20nh.cbbg.mixin",
+  "refmap": "cbbg.refmap.json",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "client": ["MinecraftMixin", "FramebufferMixin", "ShaderGroupMixin", "ScreenshotMixin", "LocaleMixin"],
+  "injectors": {"defaultRequire": 1}
+}
