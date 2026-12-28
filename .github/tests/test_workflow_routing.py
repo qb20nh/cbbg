@@ -54,7 +54,7 @@ class WorkflowRoutingTest(unittest.TestCase):
                                 if step.get("name") == "Validate release selection")
         self.assertLess(setup_index, validation_index)
         self.assertEqual(setup["with"], {"cache-read-only": False, "cache-cleanup": "on-success"})
-        self.assertIn("--build-cache", script("Test candidate tooling", WORKFLOWS / "release.yml"))
+        self.assertIn("--build-cache :build-logic:test", script("Test candidate tooling", WORKFLOWS / "release.yml"))
 
     def test_dependency_submission_uses_java_25_build_jvm(self):
         job = (WORKFLOWS / "gradle.yml").read_text().split("  dependency-submission:", 1)[1]
@@ -66,7 +66,7 @@ class WorkflowRoutingTest(unittest.TestCase):
         text = release.read_text()
         self.assertIn("-PrequireImplemented=true", script("Validate release selection", release))
         self.assertIn("bundleCandidate", script("Build and bundle candidate", release))
-        self.assertIn("verifyProvenance", script("Verify candidate provenance", release))
+        self.assertIn("packageReleaseEvidence", script("Verify candidate provenance", release))
         workflow = yaml.safe_load(text)
         steps = workflow["jobs"]["candidate"]["steps"]
         attestation = next(step for step in steps if step.get("name") == "Attest candidate files")

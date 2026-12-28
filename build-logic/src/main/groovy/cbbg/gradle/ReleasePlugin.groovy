@@ -123,7 +123,10 @@ class ReleasePlugin implements Plugin<Project> {
         }
         task('packageReleaseEvidence', 'Package SBOM, mappings and GitHub build provenance.') {
             File manifest = input(CANDIDATE_PROPERTY)
-            ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            Map report = ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            if (project.providers.gradleProperty(OUTPUT_PROPERTY).isPresent()) {
+                CandidateFiles.writeNew(input(OUTPUT_PROPERTY), report)
+            }
             CandidateManifest candidate = new CandidateManifest(manifest)
             candidate.records.keySet().each { ReleaseEvidence.assemble(candidate, it) }
         }

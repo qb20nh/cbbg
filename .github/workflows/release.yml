@@ -110,7 +110,7 @@ jobs:
 
       - name: Test candidate tooling
         run: |
-          ./gradlew -p build-logic --no-daemon --build-cache test
+          ./gradlew --no-daemon --build-cache :build-logic:test
           python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
           python3 -m unittest discover -s scripts/tests
           python3 -m unittest discover -s .github/tests
@@ -160,11 +160,7 @@ jobs:
           cp "${PROVENANCE_BUNDLE}" build/release-candidate/provenance.jsonl
           ./gradlew --no-daemon \
             -Pcandidate=build/release-candidate/candidate.json \
-            -Pbundle=build/release-candidate/provenance.jsonl \
-            "-Prepo=${GH_REPO}" -Poutput=build/provenance-result.json verifyProvenance
-          ./gradlew --no-daemon \
-            -Pcandidate=build/release-candidate/candidate.json \
-            "-Prepo=${GH_REPO}" packageReleaseEvidence
+            "-Prepo=${GH_REPO}" -Poutput=build/provenance-result.json packageReleaseEvidence
 
       - name: Store private candidate
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
