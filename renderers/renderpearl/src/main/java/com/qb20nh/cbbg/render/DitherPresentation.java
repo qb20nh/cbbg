@@ -23,8 +23,13 @@ public final class DitherPresentation {
   private DitherPresentation() {}
 
   public static GpuTextureView present(GpuTextureView input) {
+    if (isQuantized(input)) return input;
     TextureTarget rendered = DitherController.render(true, () -> draw(input));
     return rendered == null ? input : Objects.requireNonNull(rendered.getColorTextureView());
+  }
+
+  static boolean isQuantized(GpuTextureView input) {
+    return input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
