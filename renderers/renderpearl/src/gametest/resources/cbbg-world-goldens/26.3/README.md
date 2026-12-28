@@ -1,17 +1,22 @@
 # 26.3 world reference images
 
-These PNGs contain the CPU-calculated output for the static `WorldPixelsGameTest`
-scene. Both images were visually inspected. Two OpenGL runs and two Vulkan runs,
-each starting a new client, produced the same source buffers and expected images.
-Both backends use the same reference PNGs.
+The world tests switched to RGBA16F in `21a2b440`. The previous images still
+used RGBA32F. With the same reference noise, each changed channel differed by
+one 8-bit step, consistent with the lower precision of the stored input.
 
-Capture runs: `history-world-pixels-stable{1,2}-{opengl,vulkan}`, described in
-`docs/26.3-world-pixels.md`.
+At `c6833afc`, the packaged `ReleaseWorldPixelsGameTest` captured a 960×540
+scene at strength 2 on a GeForce RTX 3060 Ti with driver 620.85.02. Two fresh
+clients per backend (OpenGL and Vulkan) produced identical RGBA16F buffers,
+GPU screenshots and CPU images. The GPU matched the current-noise calculation
+exactly. The four runs failed the old image check and remain failed.
 
-- Candidate SHA256: `a3ff46cfb547017b71b4d784b18facf55d70dbf5e687b74efe7ee3ec4e5b0973`
-- Capture driver SHA256: `f5ca7af04b1ef2f94345bd067b1aed13ef41c285ff3a5e836b30350434776542`
-- `enabled.png` SHA256: `3046a0eba4bbdc3c43030150e46ae3f1954cb23ce0a924ea413fb0f7cf7f0be9`
-- `demo.png` SHA256: `ca4fbf8c555b658f39ff8bb155efc4a4bc08c311db7c7f23d65bade94b226beb`
+After visual inspection, we used `scene-reference.png` from each mode.
+[The Sodium captures](sodium/README.md) use the same procedure.
+
+- Candidate SHA256: `1d0238b186367a808ba71eafdcabcaf4b65bf49d99743f8fcfc09a03556d5492`
+- Capture driver SHA256: `033880c5c67dc46fd66bd3059f40f748a241fc17ab37f2089c027db50bef4bef`
+- `enabled.png` SHA256: `6e9a56c8aba33aa83b5fe0db4825de92d1539836b46dd8506db642b7c25dd731`
+- `demo.png` SHA256: `5b2fb8880d1ffd7a1327d270e2654e3df92f9fed9dfbd67992fd20cff0b381c1`
 
 The scene check recomputes the captured float input with `reference-noise.png`,
 the original generator's 16×16 tile from depth 8, seed 0, frame 0. It compares

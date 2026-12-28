@@ -292,11 +292,11 @@ public final class ReleasePresentationGameTest implements FabricClientGameTest {
         for (int channel = 0; channel < 3; channel++) {
           int shift = channel * 8;
           int value =
-              DitherReference.channel(
+              DitherReference.shaderChannel(
                   511f / 1024, noisePixel >>> shift & 255, strength, x, pair.width(), demo);
           expected |= value << shift;
           configured |=
-              DitherReference.channel(
+              DitherReference.shaderChannel(
                       511f / 1024,
                       noisePixel >>> shift & 255,
                       configuredStrength,
