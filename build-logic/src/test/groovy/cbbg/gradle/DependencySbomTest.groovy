@@ -114,7 +114,9 @@ public class FixturePlugin implements Plugin<Project> { public void apply(Projec
         module('constrained', '2', '')
         module('own', '1', '''<dependencies><dependency><groupId>fixture</groupId>
 <artifactId>transitive-shared</artifactId><version>1</version></dependency></dependencies>''')
-        if (loomId != null) fixturePlugin(loomId)
+        if (loomId != null) {
+            fixturePlugin(loomId)
+        }
         write('build.gradle', '''
 buildscript {
     repositories { maven { url = uri('repo') } }
