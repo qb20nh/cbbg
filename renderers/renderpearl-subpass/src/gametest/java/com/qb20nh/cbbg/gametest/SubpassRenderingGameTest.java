@@ -3,9 +3,12 @@ package com.qb20nh.cbbg.gametest;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.qb20nh.cbbg.Cbbg;
+import com.qb20nh.cbbg.api.FrameDithering;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.config.gui.CbbgConfigScreen;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import com.qb20nh.cbbg.render.DitherController;
 import com.qb20nh.cbbg.render.DitherPresentation;
 import java.lang.reflect.Modifier;
@@ -23,7 +26,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class SubpassRenderingGameTest implements FabricClientGameTest {
   @SuppressWarnings("ReferenceEquality") // The original view must reach the vanilla blit.
-  private static void checkRgba8Presentation() {
+  private static void checkPresentationBypass(GpuTextureView main) {
     int frame = DitherController.getCurrentStbnFrameIndex();
     long presentations = DitherController.getPresentationCount();
     var external = new TextureTarget("External framebuffer", 16, 16, GpuFormat.RGBA8_UNORM, null);
@@ -34,6 +37,13 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
           || presentations != DitherController.getPresentationCount()
           || frame != DitherController.getCurrentStbnFrameIndex()) {
         throw new AssertionError("RGBA8 presentation must bypass dithering");
+      }
+      FrameDithering.markAlreadyQuantized();
+      if (main.texture().getFormat() == GpuFormat.RGBA8_UNORM
+          || DitherPresentation.present(main) != main
+          || presentations != DitherController.getPresentationCount()
+          || frame != DitherController.getCurrentStbnFrameIndex()) {
+        throw new AssertionError("Explicit frame bypass must preserve the float target and noise");
       }
     } finally {
       external.destroyBuffers();
@@ -67,7 +77,19 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
                 && DitherController.getPresentationCount() > initialFrames;
           },
           600);
-      context.runOnClient(client -> checkRgba8Presentation());
+      long beforeBypass =
+          context.computeOnClient(
+              client -> {
+                checkPresentationBypass(
+                    Objects.requireNonNull(
+                        client.gameRenderer.mainRenderTarget().getColorTextureView()));
+                return DitherController.getPresentationCount();
+              });
+      context.waitFor(
+          client ->
+              !FrameDitheringState.isAlreadyQuantized()
+                  && DitherController.getPresentationCount() > beforeBypass,
+          100);
       context.takeScreenshot("cbbg-subpass-demo");
       context.runOnClient(
           client -> client.gui.setScreen(new CbbgConfigScreen(client.gui.screen())));

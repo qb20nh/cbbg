@@ -23,19 +23,18 @@ public final class DitherPass implements AutoCloseable {
   private float previousScaleY;
 
   /** Render and close on Minecraft's render thread. The output is valid until resize or close. */
+  @SuppressWarnings("ReferenceEquality") // Compare texture identity across different views.
   public TextureTarget render(GpuTextureView input, GpuTextureView noise, DitherOptions options) {
-    return render(
-        input, noise, options.strength(), options.scaleX(), options.scaleY(), options.demo());
-  }
-
-  public TextureTarget render(
-      GpuTextureView input,
-      GpuTextureView noise,
-      float strength,
-      float scaleX,
-      float scaleY,
-      boolean demo) {
+    float strength = options.strength();
+    float scaleX = options.scaleX();
+    float scaleY = options.scaleY();
+    boolean demo = options.demo();
     RenderSystem.assertOnRenderThread();
+    if (output != null
+        && (input.texture() == output.getColorTexture()
+            || noise.texture() == output.getColorTexture())) {
+      throw new IllegalArgumentException("The pass output cannot be sampled by the same pass");
+    }
     int width = input.getWidth(0);
     int height = input.getHeight(0);
     if (output == null || output.width != width || output.height != height) {
@@ -77,6 +76,16 @@ public final class DitherPass implements AutoCloseable {
       pass.draw(3, 1, 0, 0);
     }
     return output;
+  }
+
+  public TextureTarget render(
+      GpuTextureView input,
+      GpuTextureView noise,
+      float strength,
+      float scaleX,
+      float scaleY,
+      boolean demo) {
+    return render(input, noise, new DitherOptions(strength, scaleX, scaleY, demo));
   }
 
   @Override

@@ -19,13 +19,13 @@ public final class ReleaseUtilitiesGameTest implements FabricClientGameTest {
   public void runTest(ClientGameTestContext context) {
     UtilitiesBackend.checkBackend(context);
     NoiseVolume volume = NoiseVolume.generate(4, 4, 2, 42);
-    var source = context.computeOnClient(client -> UtilitiesBackend.input(6, 4));
+    var source = context.computeOnClient(client -> UtilitiesBackend.input(19, 4));
     var noise = context.computeOnClient(client -> UtilitiesBackend.noise(volume, 1));
     var pass = context.computeOnClient(client -> new DitherPass());
     try {
       for (boolean demo : new boolean[] {false, true}) {
         for (float strength : new float[] {0, 1, 2, 4}) {
-          for (float scale : new float[] {1, 0.5f, 0.7f}) {
+          for (float scale : new float[] {1, 0.5f, 0.7f, 6f / 19}) {
             DitherOptions options = new DitherOptions(strength, scale, 1, demo);
             TextureTarget output =
                 context.computeOnClient(

@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.compat.renderscale.RenderScaleCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.NullMarked;
@@ -29,7 +30,8 @@ public final class DitherPresentation {
   }
 
   static boolean isQuantized(GpuTextureView input) {
-    return input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
+    return FrameDitheringState.isAlreadyQuantized()
+        || input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
