@@ -51,6 +51,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           gradle-home-cache-strict-match: true
+          # Keep Gradle's dependency deduplication, without packing loader data once per commit.
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/forge_gradle
+            caches/minecraftforge/forgegradle/mavenizer/caches
+            caches/neoformruntime
+      - name: Fingerprint loader inputs
+        id: loader_inputs
+        shell: bash
+        run: |
+          cd current
+          {
+            jq -c '.ciTargets as $ids | [.targets[] | select(.id as $id | $ids | index($id)) |
+              [.id, .minecraft, .buildProfile, .java, .buildJava, .dependencies.loader, .dependencies.forge]] | sort' targets.json
+            cat gradle/wrapper/gradle-wrapper.properties build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties
+            sed -n '/^loom_version=/p; /^upstreamTarget=/p' gradle.properties build-config/fabric-upstream/gradle.properties
+            sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,forge-modern,neoforge-modern}/build.gradle
+          } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
+      - name: Restore loader data
+        id: loaders
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: osv-loaders-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
+          path: &loader_paths |
+            ~/.gradle/caches/fabric-loom
+            ~/.gradle/caches/forge_gradle
+            ~/.gradle/caches/minecraftforge/forgegradle/mavenizer/caches
+            ~/.gradle/caches/neoformruntime
       - name: Resolve Gradle dependencies
         id: dependencies
         shell: bash
@@ -229,3 +257,15 @@ jobs:
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: results.sarif
+      - name: Stop Gradle before saving loader data
+        id: stop_loaders
+        if: >-
+          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.loaders.outputs.cache-hit != 'true' && steps.loaders.outputs.cache-primary-key != ''
+        run: current/gradlew --stop
+      - name: Save loader data
+        if: steps.stop_loaders.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.loaders.outputs.cache-primary-key }}
+          path: *loader_paths

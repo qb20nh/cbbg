@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 from workflow_support import ROOT, script
 
 
@@ -15,6 +17,73 @@ WORKFLOW = ROOT / ".github/workflows/osv-scanner.yml"
 
 
 class OsvWorkflowTest(unittest.TestCase):
+    def test_loader_cache_is_separate_and_saved_only_after_a_clean_main_push_miss(self):
+        steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["osv-scan"]["steps"]
+        setup = next(s for s in steps if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
+        restore, save = [s for s in steps if s.get("uses", "").startswith("actions/cache/")]
+        pin = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+        self.assertEqual(restore["uses"], "actions/cache/restore@" + pin)
+        self.assertEqual(save["uses"], "actions/cache/save@" + pin)
+        loaders = ["caches/fabric-loom", "caches/forge_gradle",
+                   "caches/minecraftforge/forgegradle/mavenizer/caches", "caches/neoformruntime"]
+        self.assertEqual(setup["with"]["gradle-home-cache-excludes"].splitlines(), loaders)
+        self.assertTrue(setup["with"]["gradle-home-cache-strict-match"])
+        self.assertEqual(restore["with"]["path"].splitlines(), ["~/.gradle/" + p for p in loaders])
+        self.assertEqual(restore["with"]["path"], save["with"]["path"])
+        self.assertNotIn("restore-keys", restore["with"])
+        self.assertEqual(restore["with"]["key"],
+                         "osv-loaders-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}")
+        self.assertEqual(save["with"]["key"], "${{ steps.loaders.outputs.cache-primary-key }}")
+        resolve = next(s for s in steps if s.get("id") == "dependencies")
+        stop = next(s for s in steps if s.get("id") == "stop_loaders")
+        self.assertLess(steps.index(setup), steps.index(restore))
+        self.assertLess(steps.index(restore), steps.index(resolve))
+        self.assertNotIn("if", resolve)
+        self.assertEqual(steps[-2:], [stop, save])
+        self.assertEqual(stop["run"], "current/gradlew --stop")
+        self.assertEqual(stop["if"], "success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+                         "steps.loaders.outputs.cache-hit != 'true' && steps.loaders.outputs.cache-primary-key != ''")
+        self.assertEqual(save["if"], "steps.stop_loaders.outcome == 'success'")
+
+    def test_loader_key_tracks_toolchains_and_selected_owners_without_commit_churn(self):
+        command = script("Fingerprint loader inputs", WORKFLOW)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = root / "current"
+            for path in ["gradle.properties", "gradle/wrapper/gradle-wrapper.properties",
+                         "build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties",
+                         "build-config/fabric-upstream/gradle.properties",
+                         *[f"build-config/{profile}/build.gradle" for profile in
+                           ("fabric-classic", "fabric-modern", "forge-classic", "forge-modern", "neoforge-modern")]]:
+                (current / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, current / path)
+            catalog = json.loads((ROOT / "targets.json").read_text())
+            output = root / "output"
+
+            def digest():
+                output.write_text("")
+                (current / "targets.json").write_text(json.dumps(catalog))
+                subprocess.run(["bash", "-ec", command], cwd=root, check=True,
+                               env=dict(os.environ, GITHUB_OUTPUT=str(output)))
+                self.assertRegex(output.read_text(), r"^digest=[a-f0-9]{64}\n$")
+                return output.read_text()
+
+            baseline = digest()
+            catalog["targets"].append({"id": "unused", "buildProfile": "fabric-modern"})
+            catalog["ciTargets"].reverse()
+            build = current / "build-config/forge-modern/build.gradle"
+            build.write_text(build.read_text() + "\n// unrelated task change\n")
+            self.assertEqual(digest(), baseline)
+            owner = next(t for t in catalog["targets"] if t["id"] == "26.3-forge")
+            owner["minecraft"] = "26.3.1"
+            self.assertNotEqual(digest(), baseline)
+            owner["minecraft"] = "26.3"
+            owner["dependencies"]["forge"] = "changed"
+            upgraded = digest()
+            self.assertNotEqual(upgraded, baseline)
+            build.write_text(build.read_text().replace("net.minecraftforge.gradle", "net.minecraftforge.updated"))
+            self.assertNotEqual(digest(), upgraded)
+
     def run_gate(self, results, compare=False):
         with tempfile.TemporaryDirectory() as directory:
             for name, value in results.items():
