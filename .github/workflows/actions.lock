@@ -8,47 +8,47 @@ workflows:
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
         - 'github/codeql-action@v4'
-        - 'gradle/actions@v6.4.1'
+        - 'gradle/actions@v6.5.0'
     '.github/workflows/dependabot-major-batch-signal.yml': []
     '.github/workflows/dependabot-major-batch.yml':
         - 'actions/checkout@v7'
-        - 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
+        - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     '.github/workflows/dev.yml':
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
-        - 'gradle/actions@v6.4.1'
+        - 'gradle/actions@v6.5.0'
     '.github/workflows/gradle.yml':
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
-        - 'gradle/actions@8da46b539cd8fe6ab27ca75128919a18d757604c'
-        - 'gradle/actions@v6.4.1'
+        - 'gradle/actions@e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
+        - 'gradle/actions@v6.5.0'
     '.github/workflows/osv-scanner.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
-        - 'github/codeql-action@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea'
-        - 'google/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932'
-        - 'gradle/actions@v6.4.1'
+        - 'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
+        - 'google/osv-scanner-action@b063649de1d90608953d3544d68935524358a428'
+        - 'gradle/actions@v6.5.0'
     '.github/workflows/publish.yml':
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
-        - 'gradle/actions@v6.4.1'
+        - 'gradle/actions@v6.5.0'
         - 'qb20nh/curseforge-upload@0df376b40e06d7ae5a48c20c7b45105e2c864438'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@v4'
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
-        - 'gradle/actions@v6.4.1'
+        - 'gradle/actions@v6.5.0'
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
-        - 'github/codeql-action@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea'
+        - 'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         - 'ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5'
     '.github/workflows/verify-actions-lock.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -81,9 +81,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc':
-        ref: 'v3.4.0'
-        commit: 'sha1-f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
+    'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e':
+        ref: 'v3.5.0'
+        commit: 'sha1-acaece7d8da19e4b5d04e168913c70a76932682e'
         owner_id: 44036562
         repo_id: 642580244
     'actions/setup-java@v6.3.0':
@@ -101,9 +101,9 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'github/codeql-action@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea':
-        ref: 'v4.39.4'
-        commit: 'sha1-1bd86f2fdb4b86187fa4059f16f31a3202acc9ea'
+    'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c':
+        ref: 'v4.39.7'
+        commit: 'sha1-536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         owner_id: 9919
         repo_id: 259445878
     'github/codeql-action@v4':
@@ -116,19 +116,19 @@ dependencies:
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
         owner_id: 9919
         repo_id: 1217640442
-    'google/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932':
-        ref: 'v2.7.1'
-        commit: 'sha1-32d3cd482bdadfb38b186c0ad1b031902d55d932'
+    'google/osv-scanner-action@b063649de1d90608953d3544d68935524358a428':
+        ref: 'v2.8.1'
+        commit: 'sha1-b063649de1d90608953d3544d68935524358a428'
         owner_id: 1342004
         repo_id: 736073144
-    'gradle/actions@8da46b539cd8fe6ab27ca75128919a18d757604c':
-        ref: 'v6.4.1'
-        commit: 'sha1-8da46b539cd8fe6ab27ca75128919a18d757604c'
+    'gradle/actions@e8fca55a592a1b6a1217db26eec54c8faaf5aceb':
+        ref: 'v6.5.0'
+        commit: 'sha1-e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
         owner_id: 124156
         repo_id: 743626948
-    'gradle/actions@v6.4.1':
-        ref: 'v6.4.1'
-        commit: 'sha1-8da46b539cd8fe6ab27ca75128919a18d757604c'
+    'gradle/actions@v6.5.0':
+        ref: 'v6.5.0'
+        commit: 'sha1-e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
         owner_id: 124156
         repo_id: 743626948
     'ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5':
