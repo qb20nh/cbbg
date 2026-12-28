@@ -11,20 +11,21 @@ Download your Minecraft variant from the
 [GitHub releases](https://github.com/qb20nh/cbbg/releases) and put its binary JAR
 in `mods/`.
 
-| Minecraft | Library JAR for 1.0.0-beta.1 | Java |
+| Minecraft | Library JAR for 1.0.0 | Java |
 | --- | --- | --- |
-| 1.21.1 | `cbbg-lib-1.0.0-beta.1+mc1.21.1-fabric.jar` | 21+ |
-| 1.21.11 | `cbbg-lib-1.0.0-beta.1+mc1.21.11-fabric.jar` | 21+ |
-| 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.0.0-beta.1+mc26.1-fabric.jar` | 25+ |
-| 26.2 | `cbbg-lib-1.0.0-beta.1+mc26.2-fabric.jar` | 25+ |
-| 26.3 | `cbbg-lib-1.0.0-beta.1+mc26.3-fabric.jar` | 25+ |
+| 1.21.1 | `cbbg-lib-1.0.0+mc1.21.1-fabric.jar` | 21+ |
+| 1.21.11 | `cbbg-lib-1.0.0+mc1.21.11-fabric.jar` | 21+ |
+| 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.0.0+mc26.1-fabric.jar` | 25+ |
+| 26.2 | `cbbg-lib-1.0.0+mc26.2-fabric.jar` | 25+ |
+| 26.3 | `cbbg-lib-1.0.0+mc26.3-fabric.jar` | 25+ |
+| 26.4, 26.4.1 | `cbbg-lib-1.0.0+mc26.4-fabric.jar` | 25+ |
 
 The library requires Fabric Loader; Fabric API is optional. Its mod ID is
 `cbbg_lib`. CBBG bundles the matching library JAR. If you also install that same
 version separately, Fabric loads one instance. Put binary mod JARs in `mods/`
 and attach `*-sources.jar` files in your IDE.
 
-For Java applications, add `cbbg-utilities-1.0.0-beta.1.jar` to your classpath. It provides
+For Java applications, add `cbbg-utilities-1.0.0.jar` to your classpath. It provides
 noise generation, CPU dithering and reusable GLSL on Java 8 and newer, with no
 Minecraft dependency or mod entrypoint. The GPU pass requires a Minecraft
 library variant.
@@ -39,7 +40,7 @@ Download the binary library JAR into your mod project's `libs/` directory.
 For Minecraft 26.3, add this to `build.gradle`:
 
 ```groovy
-def cbbgLib = files('libs/cbbg-lib-1.0.0-beta.1+mc26.3-fabric.jar')
+def cbbgLib = files('libs/cbbg-lib-1.0.0+mc26.3-fabric.jar')
 
 dependencies {
     implementation cbbgLib
@@ -62,7 +63,7 @@ Minecraft, Fabric Loader and Java requirements:
 {
   "environment": "client",
   "depends": {
-    "cbbg_lib": ">=1.0.0-beta.1 <2.0.0"
+    "cbbg_lib": ">=1.0.0 <2.0.0"
   }
 }
 ```
@@ -98,7 +99,7 @@ sequence in your code. `pixelABGR(x, y, frame)` wraps all three coordinates;
 frame indices at the volume's depth.
 
 Include `NoiseVolume.algorithmVersion()`, dimensions and seed in any cache key.
-This method requires 1.0.0-beta.2 or newer. Algorithm 3 filters RGB vectors on a
+Algorithm 3 filters RGB vectors on a
 sphere and gives each channel a uniform distribution. Regenerate data cached
 with an older algorithm.
 
@@ -128,6 +129,22 @@ centers, dithers RGB and quantizes alpha without noise. The example uses strengt
 undithered and marks the dividing column. For reduced-resolution rendering, set
 X/Y scales to rendered width/height divided by the corresponding output dimensions.
 
+## Present an already quantized frame
+
+If your FXAA or post-processing pass has already quantized the final image,
+call this once on the render thread after the pass and before the window blit.
+
+```java
+com.qb20nh.cbbg.api.FrameDithering.markAlreadyQuantized();
+```
+
+CBBG 1.5.1 skips automatic dithering for the rest of this frame. It clears
+the marker at the next frame start, including after a cancelled frame.
+Minecraft 26.3 and 26.4.x also bypass RGBA8_UNORM automatically. A marker is
+useful when quantized values are stored in a higher-precision texture.
+Explicit `DitherPass.render()` calls and screenshot processing are unaffected.
+Without CBBG installed, the library never intercepts presentation.
+
 ## Add a GPU pass
 
 Compile against `com.qb20nh.cbbg.render.DitherPass` from your Minecraft variant.
@@ -137,7 +154,7 @@ loads shaders, create one pass on the render thread and reuse it across frames.
 | Minecraft | Input image | Noise image |
 | --- | --- | --- |
 | 1.21.1 | `RenderTarget` | OpenGL texture ID (`int`) |
-| 1.21.11, 26.1.x, 26.2, 26.3 | `GpuTextureView` | `GpuTextureView` |
+| 1.21.11, 26.1.x, 26.2, 26.3, 26.4.x | `GpuTextureView` | `GpuTextureView` |
 
 Upload `noise.frameRGBA(frame)` to an RGBA8 texture. Keep that texture and your
 input image alive while rendering. On Minecraft 1.21.11 and 26.x:
@@ -157,7 +174,8 @@ For Minecraft 1.21.1, replace the render call with:
 TextureTarget output = pass.render(inputTarget, noiseTextureId, options);
 ```
 
-The pass samples noise with nearest filtering and repeat addressing. It returns
+Do not use the pass’s own output as either input, even through a different view.
+Use separate passes for chained effects. The pass samples noise with nearest filtering and repeat addressing. It returns
 a library-owned RGBA8 `TextureTarget` at the input dimensions and manages that
 output and its uniform storage. You manage the input/noise textures and schedule
 rendering, including shader-mod integration. For matching CPU/GPU results, use
@@ -165,7 +183,7 @@ the same source pixels, noise frame and options.
 
 Create, render and close on Minecraft's render thread. `close()` releases the
 pass's resources; the instance can be reused afterward. The pass works
-independently of CBBG's enabled state or shader-mod suspension. The 26.2 and 26.3
+independently of CBBG's enabled state or shader-mod suspension. The 26.2, 26.3 and 26.4
 variants support Minecraft's OpenGL and native Vulkan backends.
 
 ## Check your integration
@@ -179,7 +197,7 @@ Test your packaged mod in a fresh game directory with:
 - Your mod and its nested library, or the separately required library.
 - Your mod plus the same library installed separately, if you bundle it.
 - CBBG installed alongside your mod, to check shared library resolution.
-- OpenGL and native Vulkan on 26.2/26.3, if your mod supports both backends.
+- OpenGL and native Vulkan on 26.2 through 26.4.1, if your mod supports both backends.
 
 Use the packaged JAR for this check: a development launch alone does not test
 nested-mod installation.

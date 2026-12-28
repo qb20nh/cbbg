@@ -4,6 +4,23 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28 <!-- [1.0.0-mc1.21.1-fabric] [1.0.0-mc1.21.11-fabric] [1.0.0-mc26.1-fabric] [1.0.0-mc26.1.1-fabric] [1.0.0-mc26.1.2-fabric] [1.0.0-mc26.2-fabric] [1.0.0-mc26.3-fabric] [1.0.0-mc26.4-fabric] [1.0.0-mc26.4.1-fabric] -->
+
+### Added
+
+- Call `FrameDithering.markAlreadyQuantized()` before presentation to skip CBBG 1.5.1's automatic dither for this frame ([#132](https://github.com/qb20nh/cbbg/issues/132)).
+- Support Minecraft 26.4 and 26.4.1 with one Fabric JAR.
+
+### Changed
+
+- Include `NoiseVolume.algorithmVersion()` in cache keys. Regenerate older noise volumes for algorithm 3.
+
+### Fixed
+
+- Match shader precision for CPU noise coordinates and RGB rounding.
+- Reject invalid GPU parameters and attempts to sample the pass's own output.
+- Restore caller noise sampling state after the 1.21.1 OpenGL pass.
+
 ## [1.0.0-beta.1] - 2026-10-10 <!-- [1.0.0-beta.1-mc1.21.1-fabric] [1.0.0-beta.1-mc1.21.11-fabric] [1.0.0-beta.1-mc26.1-fabric] [1.0.0-beta.1-mc26.1.1-fabric] [1.0.0-beta.1-mc26.1.2-fabric] [1.0.0-beta.1-mc26.2-fabric] [1.0.0-beta.1-mc26.3-fabric] -->
 
 ### Added

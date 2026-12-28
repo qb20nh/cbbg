@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.qb20nh.cbbg.CbbgClient;
+import com.qb20nh.cbbg.api.FrameDithering;
 import com.qb20nh.cbbg.compat.renderscale.RenderScaleCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import java.util.Objects;
@@ -29,7 +30,8 @@ public final class DitherPresentation {
   }
 
   static boolean isQuantized(GpuTextureView input) {
-    return input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
+    return FrameDithering.isAlreadyQuantized()
+        || input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
