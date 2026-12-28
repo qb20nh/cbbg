@@ -9,9 +9,11 @@ import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.Optional;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
+@ApiStatus.Internal
 public final class DitherPipelines {
   public static final RenderPipeline ENABLED = create(false);
   public static final RenderPipeline DEMO = create(true);

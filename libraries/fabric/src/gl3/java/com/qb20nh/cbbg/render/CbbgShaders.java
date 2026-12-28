@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.render;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.server.packs.resources.ResourceProvider;
+import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -10,6 +11,7 @@ import org.slf4j.LoggerFactory;
 
 /** Shader resources managed alongside Minecraft's shader reload and shutdown. */
 @NullMarked
+@ApiStatus.Internal
 public final class CbbgShaders {
   private static final Logger LOGGER = LoggerFactory.getLogger("cbbg_lib");
   private static @Nullable ShaderInstance dither;
