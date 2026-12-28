@@ -50,7 +50,8 @@ class OsvWorkflowTest(unittest.TestCase):
         results = {name: {"results": []} for name in ("new-results.json", "old-results.json")}
         self.assertEqual(0, self.run_gate(results, compare=True).returncode)
 
-    def generate(self, bom, compare=False, fail_build=False, build_profile='fabric-modern', upstream=None, extra_target=None):
+    def generate(self, bom, compare=False, fail_build=False, build_profile='fabric-modern',
+                 upstream=None, extra_target=None, parallel=False, worker_failure=""):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             current = root / "current"
@@ -66,10 +67,17 @@ class OsvWorkflowTest(unittest.TestCase):
             publishing = current / "build-config/publishing"
             publishing.mkdir()
             (publishing / "settings.gradle").touch()
-            (current / "targets.json").write_text(json.dumps({
+            catalog = {
                 "ciTargets": [target, extra_target] if extra_target else [target],
                 "targets": [{"id": target, "buildProfile": build_profile}],
-            }))
+            }
+            if parallel:
+                forge = current / "build-config/forge-modern"
+                forge.mkdir()
+                (forge / "settings.gradle").touch()
+                catalog["ciTargets"].append("26.3-forge")
+                catalog["targets"].append({"id": "26.3-forge", "buildProfile": "forge-modern"})
+            (current / "targets.json").write_text(json.dumps(catalog))
             wrapper = current / "gradlew"
             wrapper.write_text(
                 "#!/usr/bin/env python3\n"
@@ -87,7 +95,20 @@ class OsvWorkflowTest(unittest.TestCase):
                 "assert (directory / 'settings.gradle').is_file()\n"
                 "if directory.name == 'fabric-upstream': print('upstream', next((a for a in sys.argv if a.startswith('-Ptarget=')), 'default'))\n"
                 "output = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PsecuritySbom='))\n"
-                "pathlib.Path(output).write_text(os.environ['TEST_SBOM'])\n"
+                "out = pathlib.Path(output)\n"
+                "if os.environ['PARALLEL'] and out.name != 'build-config-publishing.cdx.json':\n"
+                "    import time\n"
+                "    # Rendezvous at the first task in each isolated checkout.\n"
+                "    marker = pathlib.Path(sys.argv[0]).parent / 'active'\n"
+                "    marker.touch(exist_ok=False)\n"
+                "    (out.parent / (out.name + '.ready')).touch()\n"
+                "    deadline = time.monotonic() + 3\n"
+                "    while len(list(out.parent.glob('*.ready'))) < 3:\n"
+                "        assert time.monotonic() < deadline, 'inventories did not overlap'\n"
+                "        time.sleep(0.02)\n"
+                "if out.name == '26.3-forge.cdx.json' and os.environ['WORKER_FAILURE']:\n"
+                "    sys.exit(42 if os.environ['WORKER_FAILURE'] == 'fail' else 0)\n"
+                "out.write_text(os.environ['TEST_SBOM'])\n"
             )
             wrapper.chmod(0o755)
             if classic:
@@ -103,12 +124,31 @@ class OsvWorkflowTest(unittest.TestCase):
                 cwd=directory,
                 env={**os.environ, "GITHUB_WORKSPACE": directory, "GITHUB_OUTPUT": str(output),
                      "JAVA_HOME": "/jdk25", "JAVA_HOME_21_X64": "/jdk21",
+                     "RUNNER_TEMP": directory, "PARALLEL": "1" if parallel else "",
+                     "WORKER_FAILURE": worker_failure,
                      "TEST_SBOM": json.dumps(bom), "FAIL_BUILD": str(fail_build).lower()},
                 capture_output=True,
                 text=True,
                 check=False,
             )
             return result, output.read_text() if output.exists() else ""
+
+    def test_concurrent_resolutions_have_isolated_projects_and_all_scanner_inputs(self):
+        bom = {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}]}
+        result, output = self.generate(bom, parallel=True)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertCountEqual([line for line in output.splitlines() if line.startswith("--sbom=")],
+                              [f"--sbom=.osv/current/{name}.cdx.json" for name in
+                               ("root", "build-config-publishing", "26.3-fabric", "26.3-forge")])
+
+    def test_failed_or_missing_parallel_inventory_blocks_scanning(self):
+        bom = {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}]}
+        for failure in ("fail", "no-output"):
+            with self.subTest(failure=failure):
+                result, output = self.generate(bom, parallel=True, worker_failure=failure)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("26.3-forge.cdx.json", result.stdout)
+                self.assertNotIn("current-args", output)
 
     def test_empty_dependency_inventory_fails(self):
         result, _ = self.generate({"bomFormat": "CycloneDX", "components": []})
