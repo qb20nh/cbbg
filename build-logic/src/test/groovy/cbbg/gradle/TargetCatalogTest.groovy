@@ -132,8 +132,11 @@ class TargetCatalogTest {
                 .message.contains('not implemented'))
         Map pending = copyData()
         target(pending, '26.3-fabric').implemented = false
-        assertTrue(assertThrows(IllegalArgumentException) { new TargetCatalog(pending).defaults(true) }
-                .message.contains('not implemented'))
+        rejects(pending, 'Shared artifact owner is not implemented: 26.3-quilt')
+        target(pending, '26.3-quilt').implemented = false
+        TargetCatalog pendingCatalog = new TargetCatalog(pending)
+        assertTrue(assertThrows(IllegalArgumentException) { pendingCatalog.defaults(true) }
+                .message.startsWith('Targets not implemented: 26.3-fabric'))
         assertThrows(IllegalArgumentException) { catalog.selectProfile('missing') }
     }
 
