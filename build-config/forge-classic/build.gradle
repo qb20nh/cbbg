@@ -23,7 +23,10 @@ layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
 java.withSourcesJar()
-tasks.withType(JavaCompile).configureEach { options.release = target.java as int }
+// Keep --release on project sources. ForgeGradle's separate JDK 8 injection compiler rejects it.
+sourceSets.configureEach { sourceSet ->
+    tasks.named(sourceSet.compileJavaTaskName, JavaCompile) { options.release = target.java as int }
+}
 
 // Enabling JarJar realizes its task, so suppress the raw classes first.
 def gl2 = target.renderer == 'gl2'
