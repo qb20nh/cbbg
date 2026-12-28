@@ -1,0 +1,18 @@
+// Installed only on CI runners. Keep other repositories in their declared order.
+def mirrorCentral = { repositories ->
+    repositories.withType(MavenArtifactRepository).whenObjectAdded { repo ->
+        if (repo.name == 'MavenRepo' && repo.url.toString() == 'https://repo.maven.apache.org/maven2/') {
+            def central = repo.url
+            repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            // Gradle normally looks for jars only where it found the metadata.
+            repo.artifactUrls central
+            repositories.maven {
+                name = 'MavenCentralFallback'
+                url = central
+            }
+        }
+    }
+}
+
+beforeSettings { settings -> mirrorCentral(settings.pluginManagement.repositories) }
+beforeProject { project -> mirrorCentral(project.repositories) }

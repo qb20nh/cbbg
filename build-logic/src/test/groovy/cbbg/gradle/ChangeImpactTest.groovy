@@ -108,12 +108,17 @@ class ChangeImpactTest {
     void developmentToolingSkipsTargetBuildsWithoutNarrowingReleaseChecks() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
         for (String path : ['scripts/fabric_dependency_lock.py', 'runtime-locks/26.2-fabric-mods.json',
-                '.github/workflows/codeql.yml', 'build-logic/src/test/groovy/cbbg/gradle/ChangeImpactTest.groovy']) {
+                '.github/workflows/codeql.yml', '.github/workflows/actions.lock',
+                '.github/workflows/verify-actions-lock.yml', 'build-logic/src/test/groovy/cbbg/gradle/ChangeImpactTest.groovy']) {
             Map report = ChangeImpact.select(catalog, [path], true)
             assertFalse(ChangeImpact.ci(catalog, report).build, path)
             assertFalse(ChangeImpact.ci(catalog, report).core, path)
             assertTrue(ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path])).build, path)
         }
+        Map mixed = ChangeImpact.ci(catalog, ChangeImpact.select(catalog,
+                ['.github/workflows/actions.lock', 'gradle.properties'], true))
+        assertTrue(mixed.build)
+        assertTrue(mixed.tooling)
         for (String path : ['.github/workflows/gradle.yml', 'gradle.properties', 'build-config/shared-code.gradle',
                 'build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy', 'unknown/file',
                 '.github/new-build-config.gradle', 'scripts/generated-shader.py']) {

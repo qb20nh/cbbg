@@ -102,8 +102,8 @@ class ChangeImpact {
                          'scripts/fabric_scenario_evidence.py', 'scripts/install_fabric_parity_runtime.py',
                          'scripts/parity_evidence.py', 'scripts/runtime_catalog.py',
                          'build-logic/src/main/groovy/cbbg/gradle/CodeqlScan.groovy',
-                         '.github/FUNDING.yml', '.github/dependabot.yml', '.github/DEPENDABOT_BATCH.md'] ||
-                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch)\.yml/
+                         '.github/workflows/actions.lock', '.github/FUNDING.yml', '.github/dependabot.yml', '.github/DEPENDABOT_BATCH.md'] ||
+                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch|verify-actions-lock)\.yml/
     }
 
     static Map ci(TargetCatalog catalog, Map report) {
