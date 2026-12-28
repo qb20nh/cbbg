@@ -301,31 +301,136 @@ class PackageChecks {
                     throw new GradleException('Packaged Forge resource differs from processed output: ' + path)
                 }
             }
-            Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
-            String mixin = 'cbbg.mixins.json'
-            if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
-                throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
-            }
-            Map config = jsonResource(zip, present, mixin)
-            if (config.refmap != 'cbbg.refmap.json') {
-                throw new GradleException('Missing Forge Mixin refmap declaration')
-            }
-            verifyMixinConfiguration(zip, present, mixin, config, javaVersion)
+            verifyForgeArchive(zip, present, javaVersion, mixinExtrasVersion, CandidateFiles.sha256(mixinExtras))
+        }
+    }
 
-            String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
-            Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
-            if (nestedJars != ([nested] as Set)) {
-                throw new GradleException('Unexpected Forge nested JARs')
+    static Map forgeMetadataValues(Map target, String version) {
+        String forge = target.dependencies.forge
+        // Early NeoForge 1.20.1 also advertises the forge mod ID.
+        [version: version, loader_major: forge.tokenize('.').first(),
+         forge_range: "[${target.dependencies.earlyNeoForge}],[${forge},)".toString(),
+         minecraft_range: "[${target.minecraft},1.20.2)".toString()]
+    }
+
+    private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
+                                          String mixinExtrasVersion, String dependencyHash) {
+        Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
+        String mixin = 'cbbg.mixins.json'
+        if (manifest.mainAttributes.getValue('MixinConfigs') != mixin) {
+            throw new GradleException('Unexpected Forge MixinConfigs manifest entry')
+        }
+        Map config = jsonResource(zip, present, mixin)
+        if (config.refmap != 'cbbg.refmap.json') {
+            throw new GradleException('Missing Forge Mixin refmap declaration')
+        }
+        int mixins = verifyMixinConfiguration(zip, present, mixin, config, javaVersion)
+
+        String nested = 'META-INF/jarjar/mixinextras-forge-' + mixinExtrasVersion + '.jar'
+        Set<String> nestedJars = present.findAll { it.endsWith('.jar') } as Set
+        if (nestedJars != ([nested] as Set)) {
+            throw new GradleException('Unexpected Forge nested JARs')
+        }
+        Map metadata = jsonResource(zip, present, 'META-INF/jarjar/metadata.json')
+        String range = '[' + mixinExtrasVersion + ',)'
+        if (metadata.jars != [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                               version: [range: range, artifactVersion: mixinExtrasVersion],
+                               path: nested, isObfuscated: false]]) {
+            throw new GradleException('Unexpected Forge JarJar dependency metadata')
+        }
+        if (digest(read(zip, nested)) != dependencyHash) {
+            throw new GradleException('Packaged MixinExtras differs from the resolved dependency')
+        }
+        [declared_classes: mixins, mixin_configs: 1]
+    }
+
+    private static void verifyMetadataTemplate(ZipFile zip, File template, String entry, Map values) {
+        String expected = template.getText('UTF-8')
+        values.each { key, value -> expected = expected.replace('${' + key + '}', value.toString()) }
+        if (!Arrays.equals(read(zip, entry), expected.getBytes('UTF-8'))) {
+            throw new GradleException('Packaged loader metadata differs from the source template: ' + entry)
+        }
+    }
+
+    private static Map verifyForgeCandidate(File artifact, Map target, String version, File sourceRoot) {
+        String entry = 'META-INF/mods.toml'
+        File template = new File(sourceRoot, "adapters/forge/${target.minecraft}/src/main/resources/${entry}")
+        new ZipFile(artifact).withCloseable { ZipFile zip ->
+            verifyMetadataTemplate(zip, template, entry, forgeMetadataValues(target, version))
+            verifyForgeArchive(zip, productionEntries(zip) as Set, target.java as int,
+                    target.dependencies.mixinExtras as String, target.dependencies.mixinExtrasSha256 as String)
+        }
+    }
+
+    static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
+        String entry = 'META-INF/neoforge.mods.toml'
+        File template = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/library/resources/${entry}")
+        new ZipFile(artifact).withCloseable { ZipFile zip ->
+            verifyMetadataTemplate(zip, template, entry, [libraryVersion: version])
+            Manifest manifest = new Manifest(new ByteArrayInputStream(read(zip, 'META-INF/MANIFEST.MF')))
+            if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'com.qb20nh.cbbg.lib') {
+                throw new GradleException('Unexpected NeoForge library module name')
             }
-            Map metadata = jsonResource(zip, present, 'META-INF/jarjar/metadata.json')
-            String range = '[' + mixinExtrasVersion + ',)'
-            if (metadata.jars != [[identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
-                                   version: [range: range, artifactVersion: mixinExtrasVersion],
-                                   path: nested, isObfuscated: false]]) {
-                throw new GradleException('Unexpected Forge JarJar dependency metadata')
+            [declared_classes: 0, mixin_configs: 0]
+        }
+    }
+
+    private static Set<String> javaPackages(ZipFile zip) {
+        productionEntries(zip).findAll { it.endsWith('.class') && it.contains('/') }
+                .collect { it.substring(0, it.lastIndexOf('/')) } as Set
+    }
+
+    static Map verifyNeoForgeMetadata(File artifact, File library, Map target, String version,
+                                      String libraryVersion, File sourceRoot) {
+        verifyNeoForgeLibrary(library, target, libraryVersion, sourceRoot)
+        String entry = 'META-INF/neoforge.mods.toml'
+        File resources = new File(sourceRoot, "adapters/neoforge/${target.minecraft}/src/main/resources")
+        new ZipFile(artifact).withCloseable { ZipFile zip ->
+            Set<String> present = productionEntries(zip) as Set
+            verifyMetadataTemplate(zip, new File(resources, entry), entry,
+                    [minecraft: target.minecraft, neoforge: target.dependencies.loader,
+                     libraryVersion: libraryVersion, modVersion: version])
+            verifyNeoForgeSharedAssets(zip, sourceRoot)
+            String transformer = 'META-INF/accesstransformer.cfg'
+            if (!Arrays.equals(read(zip, transformer), new File(resources, transformer).bytes)) {
+                throw new GradleException('Packaged NeoForge access transformer differs from source')
             }
-            if (!Arrays.equals(read(zip, nested), mixinExtras.bytes)) {
-                throw new GradleException('Packaged MixinExtras differs from the resolved dependency')
+            String config = 'cbbg.renderpearl.mixins.json'
+            int mixins = verifyMixinConfiguration(zip, present, config, jsonResource(zip, present, config),
+                    target.java as int)
+            String nested = 'META-INF/jarjar/' + library.name
+            if ((present.findAll { it.endsWith('.jar') } as Set) != ([nested] as Set) ||
+                    !Arrays.equals(read(zip, nested), library.bytes)) {
+                throw new GradleException('Packaged NeoForge library differs from the candidate library')
+            }
+            // ModDevGradle uses the local library file's MD5 as its JarJar version.
+            String nestedVersion = MessageDigest.getInstance('MD5').digest(library.bytes).encodeHex().toString()
+            Map descriptor = jsonResource(zip, present, 'META-INF/jarjar/metadata.json')
+            if (descriptor.jars != [[identifier: [group: '', artifact: 'com.qb20nh.cbbg.lib'],
+                                     version: [range: '[' + nestedVersion + ']', artifactVersion: nestedVersion],
+                                     path: nested, isObfuscated: false]]) {
+                throw new GradleException('Unexpected NeoForge JarJar dependency metadata')
+            }
+            new ZipFile(library).withCloseable { ZipFile nestedJar ->
+                Set overlap = javaPackages(zip).intersect(javaPackages(nestedJar))
+                if (overlap) {
+                    throw new GradleException("NeoForge mod and library have split packages: ${overlap.sort()}")
+                }
+            }
+            [declared_classes: mixins, mixin_configs: 1]
+        }
+    }
+
+    private static void verifyNeoForgeSharedAssets(ZipFile zip, File sourceRoot) {
+        File resources = new File(sourceRoot, 'src/main/resources')
+        String lang = 'assets/cbbg/lang'
+        List<String> names = ['assets/cbbg/icon.png', "${lang}/en_us.json".toString()]
+        names.addAll(new File(resources, lang).listFiles()?.findAll {
+            it.isFile() && it.name.endsWith('.json') && it.name != 'en_us.json'
+        }?.collect { "${lang}/${it.name}".toString() } ?: [])
+        names.each { String name ->
+            if (!Arrays.equals(read(zip, name), new File(resources, name).bytes)) {
+                throw new GradleException("Packaged NeoForge resource differs from source: ${name}")
             }
         }
     }
@@ -387,18 +492,47 @@ class PackageChecks {
                 sharedRoots.add(new File(sourceRoot, match.group(1)))
             }
         }
-        if (product == 'cbbg' && targetRecord.containsKey('library')) {
-            verifyNestedLibrary(artifact, CandidateFiles.checked(base, targetRecord.library as Map))
-        }
         [packaging: verifyArtifact(artifact, sources, (int) specification.java,
                 sharedRoots, targetRecord.mapping == null ? null : CandidateFiles.checked(base, (Map) targetRecord.mapping),
                 targetRecord.sbom == null ? null : CandidateFiles.checked(base, (Map) targetRecord.sbom)),
-         metadata: verifyFabricMetadata(artifact, specification, version, product,
-                 product == 'cbbg' && targetRecord.containsKey('library')
-                         ? ReleaseIdentity.parse((targetRecord.library_release ?: 'lib/v1.0.0') as String).libraryRequirement
-                         : null),
+         metadata: verifyCandidateMetadata(base, artifact, targetRecord, specification, version, sourceRoot, product),
          sources: sourceCheck]
     }
+
+    private static Map verifyCandidateMetadata(File base, File artifact, Map record, Map target,
+                                              String version, File sourceRoot, String product) {
+        if (target.loader == 'forge') {
+            if (product != 'cbbg' || record.containsKey('library')) {
+                throw new GradleException('Unexpected Forge library artifact')
+            }
+            return verifyForgeCandidate(artifact, target, version, sourceRoot)
+        }
+        if (target.loader == 'neoforge') {
+            if (product == 'lib') {
+                return verifyNeoForgeLibrary(artifact, target, version, sourceRoot)
+            }
+            if (!(record.library instanceof Map) || !(record.library_release instanceof String)) {
+                throw new GradleException('NeoForge candidate requires its exact nested library and release identity')
+            }
+            ReleaseIdentity identity = ReleaseIdentity.parse(record.library_release as String)
+            identity.requireProduct('lib')
+            identity.requireTargets([target])
+            String libraryVersion = CandidateManifest.packageVersion(identity.tag, target)
+            File library = CandidateFiles.checked(base, record.library as Map)
+            if (library.name != 'cbbg-lib-' + libraryVersion + '.jar') {
+                throw new GradleException('NeoForge library filename differs from its release identity')
+            }
+            return verifyNeoForgeMetadata(artifact, library, target, version, libraryVersion, sourceRoot)
+        }
+        String libraryRequirement = null
+        if (product == 'cbbg' && record.containsKey('library')) {
+            verifyNestedLibrary(artifact, CandidateFiles.checked(base, record.library as Map))
+            libraryRequirement = ReleaseIdentity.parse((record.library_release ?: 'lib/v1.0.0') as String)
+                    .libraryRequirement
+        }
+        verifyFabricMetadata(artifact, target, version, product, libraryRequirement)
+    }
+
 
     static void verifyNestedLibrary(File artifact, File library) {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
@@ -508,7 +642,11 @@ class PackageChecks {
     }
 
     private static byte[] read(ZipFile zip, String name) {
-        zip.getInputStream(zip.getEntry(name)).withCloseable { it.bytes }
+        def entry = zip.getEntry(name)
+        if (entry == null) {
+            throw new GradleException('Missing archive entry: ' + name)
+        }
+        zip.getInputStream(entry).withCloseable { it.bytes }
     }
 
     private static String digest(byte[] bytes) {

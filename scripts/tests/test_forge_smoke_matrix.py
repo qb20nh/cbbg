@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from forge_smoke_matrix import audit, required_runs
+from forge_smoke_matrix import CANDIDATE_SUITES, SCENARIO_CONTRACT, audit, candidate_runs, required_runs, verify_candidate_matrix
+from parity_evidence import digest
 from runtime_catalog import ROOT, load_catalog
 
 
@@ -59,3 +60,90 @@ class ForgeSmokeMatrixTests(unittest.TestCase):
         row, = [row for row in report['runs'] if row['directory'] == 'forge/smoke/none']
         self.assertEqual(row['status'], 'invalid')
         self.assertEqual(sum(row['status'] == 'pending' for row in report['runs']), 21)
+
+    def test_candidate_matrix_requires_each_suite_and_profile_on_both_loaders(self):
+        self.args.candidate_matrix = True
+        required = candidate_runs(load_catalog())
+        smoke = required_runs(load_catalog())
+        self.assertCountEqual(required, smoke + [
+            (loader, suite, profile)
+            for loader in ('forge', 'early-neoforge')
+            for suite in ('lifecycle', 'pixels', 'shader-recovery', 'allocation-fallback', 'locales', 'commands',
+                          'cache-lifecycle', 'notifications-both', 'notifications-chat', 'notifications-toast',
+                          'notifications-none')
+            for profile in ('none', 'embeddium')
+        ])
+        report = audit(self.args)
+        self.assertEqual(len(report['runs']), 66)
+        self.assertFalse(report['candidateMatrixComplete'])
+        self.assertFalse(report['releaseAcceptance'])
+
+    def test_candidate_audit_verifies_selected_checks_and_rejects_aliased_cache_evidence(self):
+        self.args.candidate_matrix = True
+        notifications = self.bundle / 'forge/notifications-chat/embeddium'
+        notifications.mkdir(parents=True)
+        (notifications / 'notifications.json').touch()
+        lifecycle = self.bundle / 'early-neoforge/lifecycle/none'
+        lifecycle.mkdir(parents=True)
+        (lifecycle / 'lifecycle.json').touch()
+        cache = self.bundle / 'early-neoforge/cache-lifecycle/none'
+        (cache / 'cache-cold').mkdir(parents=True)
+        (cache / 'cache-cold/cache-cold.json').touch()
+        with patch('forge_smoke_matrix.verify', return_value={'receipts': {}}) as verify:
+            runs = {row['directory']: row for row in audit(self.args)['runs']}
+        self.assertEqual(runs['early-neoforge/cache-lifecycle/none']['missing'],
+                         ['cache-warm/cache-warm.json', 'cache-damaged/cache-damaged.json'])
+        calls = {call.args[0]: call.args[1] for call in verify.call_args_list}
+        self.assertEqual(set(calls), {notifications, lifecycle})
+        self.assertTrue(calls[notifications].notifications)
+        self.assertEqual(calls[notifications].notification_channels, 'chat')
+        self.assertTrue(calls[lifecycle].lifecycle)
+        self.assertTrue(calls[lifecycle].resource_lifetime)
+        self.assertEqual(calls[lifecycle].driver_sha256, self.args.driver_sha256)
+        donor = self.bundle / 'warm'
+        donor.mkdir()
+        (donor / 'cache-warm.json').touch()
+        (cache / 'cache-warm').symlink_to(donor, target_is_directory=True)
+        (cache / 'cache-damaged').mkdir()
+        (cache / 'cache-damaged/cache-damaged.json').touch()
+        with patch('forge_smoke_matrix.verify', return_value={'receipts': {}}) as verify:
+            runs = {row['directory']: row for row in audit(self.args)['runs']}
+        self.assertEqual(runs['early-neoforge/cache-lifecycle/none']['status'], 'invalid')
+        self.assertEqual(verify.call_count, 2)
+
+    def test_candidate_contract_cannot_omit_required_suite(self):
+        modified = self.bundle / 'scenarios.json'
+        modified.write_text(SCENARIO_CONTRACT.read_text().replace('    { "suite": "restart" },\n', ''))
+        with (patch('forge_smoke_matrix.SCENARIO_CONTRACT', modified),
+              self.assertRaisesRegex(ValueError, 'Incomplete or invalid')):
+            candidate_runs(load_catalog())
+
+    def test_candidate_matrix_binds_both_runtime_locks_and_driver(self):
+        candidate = self.bundle / 'candidate.json'
+        candidate.write_text('{}')
+        files = {}
+        for name in ('catalog', 'contract', 'forge', 'early-neoforge', 'driver'):
+            file = self.bundle / name
+            file.write_text(name)
+            files[name] = {'path': name, 'sha256': digest(file)}
+        tests = {
+            'catalog': files['catalog'],
+            'contract': files['contract'],
+            'runtime_locks': {name: files[name] for name in ('forge', 'early-neoforge')},
+            'drivers': {suite: files['driver'] for suite in {'ordinary', *CANDIDATE_SUITES}},
+        }
+        record = {'artifact': {'sha256': 'b' * 64}, 'client_tests': tests}
+        manifest = {'commit': 'a' * 40, 'release': 'v1.5.1'}
+        with (patch('forge_smoke_matrix.client_candidate', return_value=(manifest, record, {'loader': 'forge'})),
+              patch('forge_smoke_matrix.audit', return_value={'candidateMatrixComplete': False}) as replay):
+            report = verify_candidate_matrix(candidate, self.bundle)
+            args = replay.call_args.args[0]
+            self.assertTrue(args.candidate_matrix)
+            self.assertEqual(args.driver_sha256, files['driver']['sha256'])
+            self.assertEqual(args.runtime_locks, {name: self.bundle / name for name in ('forge', 'early-neoforge')})
+            self.assertEqual(report['manifest_sha256'], digest(candidate))
+            self.assertFalse(report['candidateMatrixComplete'])
+            (self.bundle / 'early-neoforge').write_text('different lock')
+            with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
+                verify_candidate_matrix(candidate, self.bundle)
+            self.assertEqual(replay.call_count, 1)

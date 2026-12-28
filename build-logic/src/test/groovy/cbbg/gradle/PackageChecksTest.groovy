@@ -164,6 +164,103 @@ class PackageChecksTest {
         assertEquals([java_sources: 1], result.sources)
     }
 
+    private void metadataTemplate(String source, String path, String contents) {
+        File file = new File(root, source + '/resources/' + path)
+        file.parentFile.mkdirs()
+        file.setText(contents, 'UTF-8')
+    }
+
+    @Test void forgeCandidateChecksLoaderMetadataAndPinnedMixinExtras() {
+        Map s = specimen()
+        File extras = new File(root, 'mixinextras-forge-0.5.3.jar')
+        archive(extras, ['dependency/Extra.class': header(52)])
+        Map target = [loader: 'forge', minecraft: '1.20.1', java: 17,
+                      dependencies: [forge: '47.4.23', earlyNeoForge: '47.1.106',
+                                     mixinExtras: '0.5.3', mixinExtrasSha256: hash(extras.bytes)]]
+        String metadata = 'META-INF/mods.toml'
+        metadataTemplate('adapters/forge/1.20.1/src/main', metadata,
+                'version="${version}"\nloaderVersion="[${loader_major},)"\nforge="${forge_range}"\nminecraft="${minecraft_range}"\n')
+        String version = '1.5.1+mc1.20.1-forge'
+        byte[] processed = ('version="' + version + '"\nloaderVersion="[47,)"\n' +
+                'forge="[47.1.106],[47.4.23,)"\nminecraft="[1.20.1,1.20.2)"\n').getBytes('UTF-8')
+        String nested = 'META-INF/jarjar/' + extras.name
+        Map entries = s.binary.findAll { it.key != 'fabric.mod.json' } + [
+                (metadata): processed, 'example/Client.class': header(61),
+                'example/mixin/RenderMixin.class': header(61),
+                'cbbg.mixins.json': json(s.mixin + [compatibilityLevel: 'JAVA_17']),
+                'META-INF/MANIFEST.MF': 'Manifest-Version: 1.0\nMixinConfigs: cbbg.mixins.json\n\n'.bytes,
+                'META-INF/jarjar/metadata.json': json([jars: [[
+                        identifier: [group: 'io.github.llamalad7', artifact: 'mixinextras-forge'],
+                        version: [range: '[0.5.3,)', artifactVersion: '0.5.3'], path: nested, isObfuscated: false]]]),
+                (nested): extras.bytes
+        ]
+        def verify = { Map binary ->
+            archive(s.artifact, binary)
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact),
+                    sources: reference(s.sources), source_inventory: reference(s.inventoryFile)], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
+        fails('Packaged loader metadata differs') { verify(entries + [(metadata): 'wrong version'.bytes]) }
+        fails('Packaged MixinExtras differs') { verify(entries + [(nested): 'changed dependency'.bytes]) }
+    }
+
+    @Test void neoForgeCandidateChecksNestedLibraryIdentityAndDisjointPackages() {
+        Map s = specimen()
+        Map target = [loader: 'neoforge', minecraft: '26.3', java: 25,
+                      dependencies: [loader: '26.3.0.118']]
+        String metadata = 'META-INF/neoforge.mods.toml'
+        String transformer = 'META-INF/accesstransformer.cfg'
+        String main = 'adapters/neoforge/26.3/src/main'
+        String english = 'assets/cbbg/lang/en_us.json'
+        String korean = 'assets/cbbg/lang/ko_kr.json'
+        String icon = 'assets/cbbg/icon.png'
+        Map shared = [(english): json([title: 'CBBG']), (korean): json([title: 'CBBG 설정']), (icon): [1, 2] as byte[]]
+        shared.each { String name, byte[] contents ->
+            File asset = new File(root, 'src/main/resources/' + name)
+            asset.parentFile.mkdirs()
+            asset.bytes = contents
+        }
+        metadataTemplate(main, metadata,
+                'modVersion="${modVersion}"\nminecraft="${minecraft}"\nneoforge="${neoforge}"\nlibrary="${libraryVersion}"\n')
+        metadataTemplate(main, transformer, 'public example.Target\n')
+        metadataTemplate('adapters/neoforge/26.3/src/library', metadata, 'version="${libraryVersion}"\n')
+        String libraryVersion = '1.0.0-beta.2+mc26.3-neoforge'
+        String version = '1.5.1+mc26.3-neoforge'
+        File library = new File(root, 'cbbg-lib-' + libraryVersion + '.jar')
+        Map libraryEntries = [(metadata): ('version="' + libraryVersion + '"\n').getBytes('UTF-8'),
+                              'META-INF/MANIFEST.MF': ('Manifest-Version: 1.0\n' +
+                                      'Automatic-Module-Name: com.qb20nh.cbbg.lib\n\n').bytes]
+        String nested = 'META-INF/jarjar/' + library.name
+        Map entries = s.binary.findAll { !(it.key in ['fabric.mod.json', 'cbbg.mixins.json']) } + [
+                (metadata): ('modVersion="' + version + '"\nminecraft="26.3"\nneoforge="26.3.0.118"\n' +
+                        'library="' + libraryVersion + '"\n').getBytes('UTF-8'),
+                (transformer): 'public example.Target\n'.bytes,
+                'cbbg.renderpearl.mixins.json': json(s.mixin)
+        ] + shared
+        def verify = { Map binary, String libraryClass, boolean corruptBinding = false ->
+            archive(library, libraryEntries + [(libraryClass): header(69)])
+            String label = MessageDigest.getInstance('MD5').digest(library.bytes).encodeHex().toString()
+            if (corruptBinding) {
+                label = '0' * 32
+            }
+            Map descriptor = [jars: [[identifier: [group: '', artifact: 'com.qb20nh.cbbg.lib'],
+                    version: [range: '[' + label + ']', artifactVersion: label], path: nested, isObfuscated: false]]]
+            archive(s.artifact, binary + ['META-INF/jarjar/metadata.json': json(descriptor), (nested): library.bytes])
+            PackageChecks.verifyCandidatePackage(root, [artifact: reference(s.artifact), sources: reference(s.sources),
+                    source_inventory: reference(s.inventoryFile), library: reference(library),
+                    library_release: 'lib/v1.0.0-beta.2'], target, version, root)
+        }
+        assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries, 'library/Lib.class').metadata)
+        fails('Missing archive entry: ' + korean) { verify(entries.findAll { it.key != korean }, 'library/Lib.class') }
+        fails('Packaged NeoForge resource differs from source: ' + english) {
+            verify(entries + [(english): json([title: 'Changed'])], 'library/Lib.class')
+        }
+        fails('Missing archive entry: ' + icon) { verify(entries.findAll { it.key != icon }, 'library/Lib.class') }
+        fails('access transformer differs') { verify(entries + [(transformer): 'different\n'.bytes], 'library/Lib.class') }
+        fails('Unexpected NeoForge JarJar') { verify(entries, 'library/Lib.class', true) }
+        fails('split packages') { verify(entries, 'example/Lib.class') }
+    }
+
     @Test void minecraft1211RequiresMixinExtrasForWrapMethod() {
         Map s = specimen()
         s.target.minecraft = '1.21.1'

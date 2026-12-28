@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from forge_runtime_lock import capture_runtime, verify_runtime
+from forge_runtime_lock import NEOFORGE_CLIENT, capture_runtime, verify_runtime
 
 
 class ForgeRuntimeLockTests(unittest.TestCase):
@@ -54,6 +54,25 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         self.write('libraries/patched-client.jar', 'changed')
         with self.assertRaisesRegex(ValueError, 'inputs differ'):
             self.verify()
+
+    def test_neoforge_locks_its_classpath_and_rejects_bootstrap_changes(self):
+        metadata = dict(self.metadata, mainClass=NEOFORGE_CLIENT)
+        self.write(self.profile_json, json.dumps(metadata))
+        with ZipFile(self.installer, 'w') as archive:
+            archive.writestr('version.json', json.dumps(metadata))
+        command = self.command[:3] + [self.command[5], NEOFORGE_CLIENT]
+        lock = capture_runtime(self.runtime, self.profile, command, self.installer)
+        self.assertEqual(lock['scope'], 'neoforge-installed-libraries')
+        self.assertEqual(lock['classpath'], ['libraries/bootstrap.jar'])
+        self.assertEqual(lock['modulePath'], [])
+        self.assertEqual(lock['absentClasspathEntries'], [self.profile_jar])
+        command[2] = self.paths('libraries/bootstrap.jar')
+        verify_runtime(self.runtime, self.profile, command, self.installer, lock)
+        with self.assertRaisesRegex(ValueError, 'Unexpected modern NeoForge launcher command'):
+            capture_runtime(self.runtime, self.profile, command[:-1] + ['WrongClient'], self.installer)
+        with self.assertRaisesRegex(ValueError, 'Unexpected modern NeoForge launcher command'):
+            capture_runtime(self.runtime, self.profile, command + ['-p', self.paths('libraries/module-one.jar')],
+                            self.installer)
 
     def test_rejects_module_order_change(self):
         self.command[4] = self.paths('libraries/module-two.jar', 'libraries/module-one.jar')

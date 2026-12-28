@@ -1,6 +1,40 @@
 def ReproducibleText = plugins.getPlugin('cbbg.packaging').class.classLoader.loadClass('cbbg.gradle.ReproducibleText')
+def candidateRoot = rootProject.file('../..').canonicalFile
+ext.candidateBuildOutputFile = { String product ->
+    new File(candidateRoot, "build/${product == 'lib' ? 'libraries' : 'targets'}/${candidateTargetId}/candidate-build-outputs.json")
+}
+ext.writeCandidateBuildOutputs = { String product, String version, Map artifacts, Map drivers, Map metadata ->
+    def root = candidateRoot.toPath()
+    def reference = { File file ->
+        def path = file.canonicalFile.toPath()
+        if (!path.startsWith(root) || !file.isFile()) {
+            throw new GradleException('Missing or invalid candidate output: ' + file.name)
+        }
+        [path: root.relativize(path).toString().replace('\\', '/'),
+         sha256: java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString(),
+         filename: file.name]
+    }
+    def gitOutput = { List<String> arguments ->
+        providers.exec {
+            workingDir candidateRoot
+            commandLine(['git'] + arguments)
+        }.standardOutput.asText.get().trim()
+    }
+    def output = [schema: 2, product: product, target: candidateTargetId, version: version,
+                  source_commit: gitOutput(['rev-parse', 'HEAD']),
+                  source_dirty: !gitOutput(['status', '--porcelain', '--untracked-files=all',
+                                           '--', '.', ':(top,exclude)docs/**']).isEmpty(),
+                  processing: [tool: 'proguard', version: releaseOptimization.toolVersion],
+                  drivers: drivers.collectEntries { suite, archive -> [(suite): reference(archive)] }]
+    output.putAll(artifacts.collectEntries { kind, file -> [(kind): reference(file)] })
+    output.putAll(metadata)
+    File destination = candidateBuildOutputFile(product)
+    destination.parentFile.mkdirs()
+    ReproducibleText.writeJson(destination, output)
+}
 tasks.register('candidateBuildOutputs') {
     def libraryProduct = project.hasProperty('candidateProduct') && candidateProduct == 'lib'
+    String product = libraryProduct ? 'lib' : 'cbbg'
     def singleDriver = project.extensions.extraProperties.has('singleCandidateDriver') ?
             project.extensions.extraProperties.get('singleCandidateDriver') : null
     if (singleDriver != null && libraryProduct) {
@@ -14,29 +48,10 @@ tasks.register('candidateBuildOutputs') {
         dependsOn tasks.named(libraryProduct ? 'prepareLibraryOutputs' : 'prepareBundledLibrary')
     }
     dependsOn tasks.withType(Jar).matching { it.name.endsWith('DriverJar') }
-    def destination = layout.file(providers.provider {
-        new File(rootProject.file('../..'), "build/${libraryProduct ? 'libraries' : 'targets'}/${candidateTargetId}/candidate-build-outputs.json")
-    })
-    outputs.file(destination)
+    outputs.file(candidateBuildOutputFile(product))
     outputs.upToDateWhen { false }
     doLast {
-        def root = rootProject.file('../..').canonicalFile.toPath()
-        def reference = { File file ->
-            def path = file.canonicalFile.toPath()
-            if (!path.startsWith(root) || !file.isFile()) {
-                throw new GradleException('Missing or invalid candidate output: ' + file.name)
-            }
-            [path: root.relativize(path).toString().replace('\\', '/'),
-             sha256: java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString(),
-             filename: file.name]
-        }
-        def gitOutput = { List<String> arguments ->
-            providers.exec {
-                workingDir root.toFile()
-                commandLine(['git'] + arguments)
-            }.standardOutput.asText.get().trim()
-        }
-        def drivers = new TreeMap<String, Map>()
+        def drivers = new TreeMap<String, File>()
         if (singleDriver != null) {
             File contract = rootProject.file("../../runtime-locks/${candidateTargetId}-scenarios.json")
             def scenarios = new groovy.json.JsonSlurper().parse(contract)
@@ -45,7 +60,7 @@ tasks.register('candidateBuildOutputs') {
                     suites.any { !(it instanceof String) || !it } || suites.size() != suites.toSet().size()) {
                 throw new GradleException('Invalid candidate scenario contract: ' + contract)
             }
-            def archive = reference(singleDriver.get().archiveFile.get().asFile)
+            def archive = singleDriver.get().archiveFile.get().asFile
             suites.each { drivers[it] = archive }
         } else {
             def processed = tasks.names.contains('processedDriverJar')
@@ -56,30 +71,24 @@ tasks.register('candidateBuildOutputs') {
                         driver.archiveClassifier.get().replaceFirst(/^processed-/, '').replaceFirst(/-driver$/, '')
                 if (drivers.containsKey(suite)) throw new GradleException('Duplicate driver suite: ' + suite)
                 def archive = driver.hasProperty('runtimeArchiveFile') ? driver.runtimeArchiveFile : driver.archiveFile
-                drivers[suite] = reference(archive.get().asFile)
+                drivers[suite] = archive.get().asFile
             }
         }
-        def output = [schema: 2, product: libraryProduct ? 'lib' : 'cbbg', target: candidateTargetId, version: project.version.toString(),
-                      source_commit: gitOutput(['rev-parse', 'HEAD']),
-                      source_dirty: !gitOutput(['status', '--porcelain', '--untracked-files=all',
-                                               '--', '.', ':(top,exclude)docs/**']).isEmpty(),
-                      artifact: reference(releaseOptimization.outputJar.get().asFile),
-                      mapping: reference(releaseOptimization.mappingFile.get().asFile),
-                      sbom: reference(releaseSbomFile.get().asFile),
-                      processing: [tool: 'proguard', version: releaseOptimization.toolVersion],
-                      sources: reference(tasks.named('releaseSourcesJar', Jar).get().archiveFile.get().asFile),
-                      source_inventory: reference(layout.buildDirectory.file('source-inventory.json').get().asFile),
-                      drivers: drivers]
+        def artifacts = [artifact: releaseOptimization.outputJar.get().asFile,
+                         mapping: releaseOptimization.mappingFile.get().asFile,
+                         sbom: releaseSbomFile.get().asFile,
+                         sources: tasks.named('releaseSourcesJar', Jar).get().archiveFile.get().asFile,
+                         source_inventory: layout.buildDirectory.file('source-inventory.json').get().asFile]
+        Map metadata = [:]
         if (singleDriver == null) {
-            output.utilities = reference(utilitiesArchive)
-            output.utilities_sources = reference(utilitiesSourcesArchive)
+            artifacts.utilities = utilitiesArchive
+            artifacts.utilities_sources = utilitiesSourcesArchive
             if (!libraryProduct) {
-                output.library = reference(libraryArchive)
-                output.library_sources = reference(librarySourcesArchive)
-                output.library_release = libraryRelease
+                artifacts.library = libraryArchive
+                artifacts.library_sources = librarySourcesArchive
+                metadata.library_release = libraryRelease
             }
         }
-        destination.get().asFile.parentFile.mkdirs()
-        ReproducibleText.writeJson(destination.get().asFile, output)
+        writeCandidateBuildOutputs(product, project.version.toString(), artifacts, drivers, metadata)
     }
 }

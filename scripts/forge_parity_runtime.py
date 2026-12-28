@@ -411,11 +411,11 @@ def observe_context(log, scenario, profile, mesa_gl3, result):
             gl_version[1], profile_id, gl30, gl32, glsl)
 
 
-def verify_capture_dimensions(game, dimensions):
+def verify_capture_dimensions(game, dimensions, *, minimum_bytes=1000):
     for name, (width, height) in dimensions.items():
         with (game / name).open('rb') as stream:
             header = stream.read(24)
-            minimum = 24 if name.startswith('cache-output/') else 1000
+            minimum = 24 if name.startswith('cache-output/') else minimum_bytes
             if (header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
                     or int.from_bytes(header[16:20], 'big') != width
                     or int.from_bytes(header[20:24], 'big') != height

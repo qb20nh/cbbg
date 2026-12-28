@@ -1,4 +1,4 @@
-package com.qb20nh.cbbg.math;
+package com.qb20nh.cbbg.noise;
 
 import com.qb20nh.cbbg.api.NoiseVolume;
 import java.util.concurrent.CompletableFuture;

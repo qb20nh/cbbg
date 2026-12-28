@@ -1,0 +1,31 @@
+license = "MIT"
+
+[[mods]]
+modId = "cbbg"
+version = "${modVersion}"
+displayName = "CBBG"
+iconFile = "assets/cbbg/icon.png"
+
+[[mixins]]
+config = "cbbg.renderpearl.mixins.json"
+
+[[dependencies.cbbg]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft}]"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.cbbg]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neoforge}]"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.cbbg]]
+modId = "cbbg_lib"
+type = "required"
+versionRange = "[${libraryVersion}]"
+ordering = "NONE"
+side = "CLIENT"
