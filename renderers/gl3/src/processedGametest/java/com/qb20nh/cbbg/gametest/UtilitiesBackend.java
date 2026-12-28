@@ -105,7 +105,8 @@ final class UtilitiesBackend {
         }
         image.upload(0, 0, 0, false);
       }
-      GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_LINEAR);
+      GlStateManager._texParameter(
+          GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST_MIPMAP_LINEAR);
       GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
       return new Noise(texture);
     } catch (RuntimeException | Error failure) {
