@@ -174,9 +174,9 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_stack_limits_parallel_workers_per_layer_without_cancelling_other_prs(self):
         self.assertEqual(self.jobs["build"]["strategy"]["max-parallel"],
-                         "${{ github.event.pull_request.stack.size > 3 && 2 || 6 }}")
+                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
         self.assertEqual(self.jobs["core"]["strategy"]["max-parallel"],
-                         "${{ github.event.pull_request.stack.size > 3 && 1 || 4 }}")
+                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 1 || 4 }}")
 
     def test_core_runs_one_cached_invocation_per_java_with_test_runtime(self):
         runtime = self.step("core", "Test core on selected runtime")

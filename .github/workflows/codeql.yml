@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  CODEQL_BATCH_LIMIT: ${{ github.event.pull_request.stack.size > 3 && 2 || 6 }}
+  CODEQL_BATCH_LIMIT: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
 
 jobs:
   changes:

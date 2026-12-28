@@ -106,7 +106,7 @@ class WorkflowRoutingTest(unittest.TestCase):
         jobs = workflow["jobs"]
         self.assertEqual(set(jobs), {"changes", "java-batches", "analyze-targets", "analyze"})
         self.assertEqual(workflow["env"]["CODEQL_BATCH_LIMIT"],
-                         "${{ github.event.pull_request.stack.size > 3 && 2 || 6 }}")
+                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
         self.assertIn('"-PcodeqlBatchLimit=$CODEQL_BATCH_LIMIT"', script("Plan all Java batches", WORKFLOWS / "codeql.yml"))
         java = jobs["analyze-targets"]
         self.assertEqual(java["needs"], ["changes", "java-batches"])

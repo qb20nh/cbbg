@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event.pull_request.stack.size > 3 && 1 || 4 }}
+      max-parallel: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 1 || 4 }}
       matrix:
         java: [8, 17, 21, 25]
     steps:
@@ -194,7 +194,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event.pull_request.stack.size > 3 && 2 || 6 }}
+      max-parallel: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
       matrix: ${{ fromJSON(needs.selection.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
