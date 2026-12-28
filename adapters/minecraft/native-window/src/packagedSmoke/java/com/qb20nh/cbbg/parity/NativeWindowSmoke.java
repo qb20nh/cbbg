@@ -54,6 +54,10 @@ public final class NativeWindowSmoke {
     this.settingsFactory = settingsFactory;
   }
 
+  public static @Nullable Screen currentScreen() {
+    return WindowSmokePlatform.screen(Minecraft.getInstance());
+  }
+
   public void tick() {
     if (stage != Stage.DONE && ++ticks > 2400) {
       throw new IllegalStateException("Timed out waiting for CBBG smoke stage " + stage);

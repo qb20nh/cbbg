@@ -213,7 +213,8 @@ class FabricSources {
                     owner.renderer == 'gl3' ? classes('gametest/ReleaseCacheGameTest',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
-                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseControlsGameTest',
+                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseControlsGameTest',
                             'gametest/ReleaseModMenuGameTest', 'gametest/ReleaseIrisGameTest',
                             'gametest/ReleaseGenerationGameTest', 'gametest/ReleaseNotificationsGameTest',
                             'gametest/ReleaseEarlyStartupGameTest', 'gametest/ReleaseStartupPreLaunch',
@@ -249,7 +250,8 @@ class FabricSources {
                     classes('config/gui/GuiExtractorConfigCanvas') + (usesSubpasses ? [] :
                             classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform')))
             if (!usesSubpasses) processed << tree('adapters/fabric/shared/src/processedGametest/java',
-                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseGuiInput',

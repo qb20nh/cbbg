@@ -6,6 +6,9 @@ version = "${modVersion}"
 displayName = "CBBG"
 iconFile = "assets/cbbg/icon.png"
 
+[modproperties.cbbg]
+"sodium:config_api_user" = "com.qb20nh.cbbg.compat.sodium.CbbgSodiumConfig"
+
 [[mixins]]
 config = "cbbg.mixins.json"
 
