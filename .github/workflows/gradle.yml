@@ -17,7 +17,8 @@ jobs:
   selection:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.batch.outputs.matrix || steps.targets.outputs.matrix }}
+      matrix: ${{ steps.schedule.outputs.matrix }}
+      parallelism: ${{ steps.schedule.outputs.parallelism }}
       build: ${{ steps.batch.outputs.build || steps.targets.outputs.build }}
       core: ${{ steps.batch.outputs.core || steps.targets.outputs.core }}
       tooling: ${{ steps.batch.outputs.tooling || steps.targets.outputs.tooling }}
@@ -59,6 +60,20 @@ jobs:
           fi
           printf 'matrix=%s\nbuild=true\ncore=true\ntooling=true\n' \
             "$(jq -c . build/batch-matrix.json)" >> "$GITHUB_OUTPUT"
+      - name: Schedule target builds
+        id: schedule
+        env:
+          MATRIX: ${{ steps.batch.outputs.matrix || steps.targets.outputs.matrix }}
+          PARALLELISM: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
+        run: |
+          # Start Mavenizer early where it would otherwise wait for a second wave.
+          # Retain catalog order on stacked PRs and avoid filling the pool with Forge.
+          matrix=$(jq -ec --argjson slots "$PARALLELISM" '
+            .include |= if $slots > 2 and length > $slots and
+                (map(select(.buildProfile == "forge-modern")) | length) <= ($slots / 2)
+              then sort_by(.buildProfile != "forge-modern") else . end
+          ' <<< "$MATRIX")
+          printf 'matrix=%s\nparallelism=%s\n' "$matrix" "$PARALLELISM" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: change-impact
@@ -194,7 +209,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
+      max-parallel: ${{ fromJSON(needs.selection.outputs.parallelism) }}
       matrix: ${{ fromJSON(needs.selection.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7

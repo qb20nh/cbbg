@@ -173,10 +173,36 @@ class CiWorkflowTest(unittest.TestCase):
             self.assertEqual(child.split(" -x ")[1:], [":spotlessCheck", ":build-logic:test"])
 
     def test_stack_limits_parallel_workers_per_layer_without_cancelling_other_prs(self):
-        self.assertEqual(self.jobs["build"]["strategy"]["max-parallel"],
+        schedule = self.step("selection", "Schedule target builds")
+        self.assertEqual(schedule["env"]["PARALLELISM"],
                          "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
+        self.assertEqual(self.jobs["selection"]["outputs"]["parallelism"], "${{ steps.schedule.outputs.parallelism }}")
+        self.assertEqual(self.jobs["build"]["strategy"]["max-parallel"],
+                         "${{ fromJSON(needs.selection.outputs.parallelism) }}")
         self.assertEqual(self.jobs["core"]["strategy"]["max-parallel"],
                          "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 1 || 4 }}")
+
+    def test_schedule_starts_long_forge_builds_early_without_changing_owner_rows(self):
+        import json
+
+        schedule = self.step("selection", "Schedule target builds")
+        self.assertEqual(self.jobs["selection"]["outputs"]["matrix"], "${{ steps.schedule.outputs.matrix }}")
+        fabric = [{"id": str(i), "runtimeTargets": ["one", "two"], "buildProfile": "fabric-modern"}
+                  for i in range(8)]
+        forge = [{"id": str(i), "buildProfile": "forge-modern"} for i in range(8, 14)]
+        for limit, rows, expected in [
+                (6, [], []), (6, fabric[:4] + forge[:1], fabric[:4] + forge[:1]),
+                (6, fabric + forge[:1], forge[:1] + fabric),
+                (2, fabric + forge[:1], fabric + forge[:1]),
+                (6, fabric + forge, fabric + forge)]:
+            with self.subTest(limit=limit, owners=len(rows)), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory, "outputs")
+                subprocess.run(["bash", "-euc", schedule["run"]], check=True, cwd=directory,
+                               env=dict(os.environ, GITHUB_OUTPUT=str(output), PARALLELISM=str(limit),
+                                        MATRIX=json.dumps({"include": rows})))
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(values["parallelism"], str(limit))
+                self.assertEqual(json.dumps(json.loads(values["matrix"])), json.dumps({"include": expected}))
 
     def test_core_runs_one_cached_invocation_per_java_with_test_runtime(self):
         runtime = self.step("core", "Test core on selected runtime")

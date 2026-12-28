@@ -474,7 +474,9 @@ class BatchWorkflowTest(unittest.TestCase):
         selection = next(s for s in plan['steps'] if s.get('id') == 'batch')
         self.assertIn("github.event_name == 'pull_request'", selection['if'])
         self.assertIn(batch.PREFIX, selection['if'])
-        for name in ('matrix', 'build', 'core', 'tooling'):
+        schedule = next(s for s in plan['steps'] if s.get('id') == 'schedule')
+        self.assertEqual(schedule['env']['MATRIX'], '${{ steps.batch.outputs.matrix || steps.targets.outputs.matrix }}')
+        for name in ('build', 'core', 'tooling'):
             self.assertEqual(plan['outputs'][name],
                              '${{ steps.batch.outputs.' + name + ' || steps.targets.outputs.' + name + ' }}')
         self.assertEqual(routing['jobs']['core']['strategy']['matrix']['java'], ['8', '17', '21', '25'])

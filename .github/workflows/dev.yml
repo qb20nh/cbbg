@@ -59,7 +59,7 @@ jobs:
             fi
           fi
           if [[ -n "$TARGETS" ]]; then args+=("-Ptargets=$TARGETS"); fi
-          ./gradlew --no-daemon "${args[@]}" -Poutput=build/dev-matrix.json targetMatrix
+          ./gradlew --daemon "${args[@]}" -Poutput=build/dev-matrix.json targetMatrix
           matrix=$(jq -c --arg product "$PRODUCT" '
             def supports_dev:
               .buildProfile == "fabric-modern" or .buildProfile == "fabric-upstream" or
@@ -78,7 +78,7 @@ jobs:
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Check shared tooling and formatting
-        run: ./gradlew --no-daemon --build-cache spotlessCheck :build-logic:check
+        run: ./gradlew --daemon --build-cache spotlessCheck :build-logic:check
 
   dev:
     needs: plan
