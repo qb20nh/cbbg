@@ -22,6 +22,28 @@ class TargetArgumentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class JavaIdentityTests(unittest.TestCase):
+    def test_java8_runtime_layouts(self):
+        for layout in ('jdk-launcher', 'jre-launcher', 'standalone'):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as temp:
+                jdk = Path(temp) / 'java8'
+                runtime = jdk if layout == 'standalone' else jdk / 'jre'
+                home = runtime if layout == 'jre-launcher' else jdk
+                executable = home / 'bin/java'
+                files = {'java': executable, 'release': jdk / 'release',
+                         'rt.jar': runtime / 'lib/rt.jar',
+                         'libjvm': runtime / 'lib/amd64/server/libjvm.so'}
+                for name, path in files.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+                version = 'openjdk version "1.8.0_512"'
+                with patch.object(launcher.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                        [str(executable), '-version'], 0, '', version)):
+                    identity = launcher.java_identity(executable, legacy=True)
+                self.assertEqual(identity['files'], {name: launcher.digest(path) for name, path in files.items()})
+                self.assertEqual(identity['versionOutput'], version)
+
+
 class SourceStatusTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
