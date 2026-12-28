@@ -249,6 +249,21 @@ class TargetCatalogTest {
     }
 
     @Test
+    void neoForgeRegistersTheSharedSodiumSettingsPage() {
+        Map data = copyData()
+        String entry = 'com.qb20nh.cbbg.compat.sodium.CbbgSodiumConfig'
+        String source = 'adapters/fabric/shared/src/main/java/' + entry.replace('.', '/') + '.java'
+        data.targets.findAll { it.buildProfile == 'neoforge-modern' }.each { neo ->
+            Map fabric = target(data, neo.minecraft + '-fabric')
+            Map layout = NeoForgeSources.layout(neo, fabric, target(data, fabric.artifactOf ?: fabric.id))
+            assertEquals(1, layout.main.java.count { FabricSources.contains(it, source) }, neo.id)
+            String adapter = NeoForgeSources.adapterRoot(neo)
+            String metadata = new File("../${adapter}/main/resources/META-INF/neoforge.mods.toml").text.normalize()
+            assertTrue(metadata.contains('[modproperties.cbbg]\n"sodium:config_api_user" = "' + entry + '"'), neo.id)
+        }
+    }
+
+    @Test
     void minecraftPatchRangeDoesNotDeclareSharedArtifacts() {
         Map data = copyData()
         Map fabric = target(data, '26.2-fabric')

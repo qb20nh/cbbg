@@ -1,5 +1,7 @@
 package com.qb20nh.cbbg.parity.neoforge;
 
+import com.mojang.logging.LogUtils;
+import com.qb20nh.cbbg.gametest.SodiumSettingsPage;
 import com.qb20nh.cbbg.parity.NativeWindowSmoke;
 import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.api.distmarker.Dist;
@@ -27,6 +29,11 @@ public final class PackagedSmoke {
       throw new IllegalStateException("CBBG library is missing from the NeoForge mod list");
     }
     var factory = IConfigScreenFactory.getForMod(mod.getModInfo()).orElseThrow();
-    return factory.createScreen(mod, parent);
+    Screen settings = factory.createScreen(mod, parent);
+    if (mods.isLoaded("sodium")) {
+      SodiumSettingsPage.verify(parent, settings, NativeWindowSmoke::currentScreen);
+      LogUtils.getLogger().info("CBBG_SMOKE_SODIUM_SETTINGS_OK");
+    }
+    return settings;
   }
 }

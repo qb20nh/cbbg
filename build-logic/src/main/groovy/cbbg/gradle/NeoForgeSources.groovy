@@ -43,7 +43,7 @@ final class NeoForgeSources {
         List<String> loaderServices = ['command/CommandPlatform.java', 'platform/LoaderPlatform.java']
                 .collect { PACKAGE + it }
         List<String> excluded = ['CbbgEarlyInit', 'CbbgLanguageAdapter',
-                                 'compat/modmenu/CbbgModMenuApi', 'compat/sodium/CbbgSodiumConfig',
+                                 'compat/modmenu/CbbgModMenuApi',
                                  'render/HudPlatform',
                                  'mixin/DebugScreenEntriesMixin',
                                  nativeGpuFormat ? 'CbbgFabricClient' : 'CbbgClient']

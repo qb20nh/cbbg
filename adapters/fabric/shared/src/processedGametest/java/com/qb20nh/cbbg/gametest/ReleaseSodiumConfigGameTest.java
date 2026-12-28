@@ -6,9 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -19,7 +17,7 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public final class ReleaseSodiumConfigGameTest implements FabricClientGameTest {
   // The parent screen must be the same instance after returning from settings.
-  @SuppressWarnings({"unchecked", "ReferenceEquality"})
+  @SuppressWarnings("ReferenceEquality")
   @Override
   public void runTest(ClientGameTestContext context) {
     if (!FabricLoader.getInstance().isModLoaded("sodium")) {
@@ -29,36 +27,7 @@ public final class ReleaseSodiumConfigGameTest implements FabricClientGameTest {
     var original = context.computeOnClient(UtilitiesBackend::screen);
     var parent = context.computeOnClient(client -> new TitleScreen());
     try {
-      context.runOnClient(
-          client -> {
-            try {
-              Object config =
-                  Objects.requireNonNull(
-                      Class.forName("net.caffeinemc.mods.sodium.client.config.ConfigManager")
-                          .getField("CONFIG")
-                          .get(null));
-              var options =
-                  (List<?>)
-                      Objects.requireNonNull(
-                          config.getClass().getMethod("getModOptions").invoke(config));
-              for (Object mod : options) {
-                if (!"cbbg".equals(mod.getClass().getMethod("configId").invoke(mod))) continue;
-                var pages =
-                    (List<?>) Objects.requireNonNull(mod.getClass().getMethod("pages").invoke(mod));
-                if (pages.size() != 1) throw new AssertionError("Expected one CBBG page in Sodium");
-                Object page = pages.getFirst();
-                var open =
-                    (Consumer<Screen>)
-                        Objects.requireNonNull(
-                            page.getClass().getMethod("currentScreenConsumer").invoke(page));
-                open.accept(parent);
-                return;
-              }
-              throw new AssertionError("Sodium did not register CBBG settings");
-            } catch (ReflectiveOperationException failure) {
-              throw new LinkageError("Could not open CBBG settings through Sodium", failure);
-            }
-          });
+      context.runOnClient(client -> SodiumSettingsPage.open(parent));
       context.waitFor(
           client -> {
             Screen screen = UtilitiesBackend.screen(client);

@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.qb20nh.cbbg.gametest.PackagedReadback;
 import com.qb20nh.cbbg.gametest.PackagedTargetAllocation;
 import com.qb20nh.cbbg.gametest.ReleaseMapping;
+import com.qb20nh.cbbg.gametest.SodiumSettingsPage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
@@ -85,7 +86,12 @@ public final class PackagedSmoke {
       return;
     }
     menu = title;
-    client.gui.setScreen(settingsScreen(title));
+    Screen settings = settingsScreen(title);
+    if (ModList.get().isLoaded("sodium")) {
+      SodiumSettingsPage.verify(title, settings, client.gui::screen);
+      LOGGER.info("CBBG_SMOKE_SODIUM_SETTINGS_OK");
+    }
+    client.gui.setScreen(settings);
     stage = 1;
   }
 

@@ -41,12 +41,22 @@ ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
 
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.caffeinemc.net/releases'
+        content { includeModule 'net.caffeinemc', 'sodium-neoforge-api' }
+    }
+}
+// Use the locked mod's Minecraft version, including patches that share a Sodium build.
+def mods = new JsonSlurper().parse(new File(repositoryRoot, "runtime-locks/${targetId}-mods.json"))
+def sodiumApiVersion = mods.dependencies.sodium.version.replaceFirst(/^mc([0-9.]+)-(.+)-neoforge$/, '$2+mc$1')
 configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
 def jspecify = "org.jspecify:jspecify:${target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2'] ? '1.0.0' : '1.0.1'}"
 dependencies {
     if (target.renderer in ['gl3', 'blaze-gpu-format']) compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly jspecify
+    compileOnly("net.caffeinemc:sodium-neoforge-api:${sodiumApiVersion}") { transitive = false }
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
 }
 
@@ -97,10 +107,10 @@ dependencies {
     libraryConsumerCompileOnly jspecify
     packagedSmokeCompileOnly jspecify
 }
-def releaseMappingReader = objects.sourceDirectorySet('releaseMappingReader', 'Optimized test driver mappings')
-releaseMappingReader.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
-releaseMappingReader.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java'
-sourceSets.packagedSmoke.java.source(releaseMappingReader)
+def sharedSmokeSources = objects.sourceDirectorySet('sharedSmokeSources', 'Shared packaged client checks')
+sharedSmokeSources.srcDir new File(repositoryRoot, 'adapters/fabric/shared/src/processedGametest/java')
+sharedSmokeSources.include 'com/qb20nh/cbbg/gametest/ReleaseMapping.java', 'com/qb20nh/cbbg/gametest/SodiumSettingsPage.java'
+sourceSets.packagedSmoke.java.source(sharedSmokeSources)
 if (hasInstalledSmoke) {
     def irisSmokeSources = objects.sourceDirectorySet('irisSmokeSources', 'Shared Iris fixture')
     irisSmokeSources.srcDir new File(repositoryRoot, 'renderers/modern/src/gametest/java')
