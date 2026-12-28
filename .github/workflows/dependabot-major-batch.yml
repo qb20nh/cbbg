@@ -8,26 +8,27 @@ on:
         required: false
         default: ""
         type: string
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["Dependabot major batch signal"]
+    types: [completed]
+    branches: ['dependabot/**']
 
 permissions:
   contents: read
 
-concurrency:
-  group: dependabot-major-batch-${{ github.repository }}
-  cancel-in-progress: false
-
 jobs:
   assemble:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request_target' &&
-       github.event.pull_request.user.login == 'dependabot[bot]' &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.base.ref == 'main' &&
-       !github.event.pull_request.draft)
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/dependabot-major-batch-signal.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    concurrency:
+      group: dependabot-major-batch-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -40,10 +40,10 @@ public final class CommandsGameTest implements FabricClientGameTest {
             if (CbbgConfig.get().mode() != CbbgConfig.Mode.DEMO) {
               throw new AssertionError("Invalid mode changed settings");
             }
-            execute(source, "format set rgba32f", 1);
+            execute(source, "format set rgba16f", 1);
             execute(source, "format set rgba8", 0);
             execute(source, "format set unknown", 0);
-            if (CbbgConfig.get().pixelFormat() != CbbgConfig.PixelFormat.RGBA32F) {
+            if (CbbgConfig.get().pixelFormat() != CbbgConfig.PixelFormat.RGBA16F) {
               throw new AssertionError("Invalid format changed settings");
             }
             execute(source, "stbn size 16", 1);
@@ -72,7 +72,7 @@ public final class CommandsGameTest implements FabricClientGameTest {
             if (!Objects.requireNonNull(client.gameRenderer.mainRenderTarget().getColorTexture())
                 .getFormat()
                 .name()
-                .equals("RGBA32_FLOAT")) {
+                .equals("RGBA16_FLOAT")) {
               throw new AssertionError("Format command did not recreate the main attachment");
             }
             execute(source, "mode set disabled", 1);

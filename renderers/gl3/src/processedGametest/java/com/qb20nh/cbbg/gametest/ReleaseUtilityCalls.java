@@ -51,6 +51,10 @@ final class ReleaseUtilityCalls {
         throw new AssertionError(
             "Utility pass leaked active texture, texture binding, VAO or buffer state");
       }
+      if (GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER)
+          != GL11.GL_NEAREST_MIPMAP_LINEAR) {
+        throw new AssertionError("Utility pass changed the caller's noise filter");
+      }
       return result;
     } finally {
       BufferUploader.invalidate();
@@ -75,6 +79,12 @@ final class ReleaseUtilityCalls {
   static void checkClosed(
       DitherPass pass, TextureTarget output, TextureTarget input, UtilitiesBackend.Noise noise) {
     int owned = output.getColorTextureId();
+    try {
+      pass.render(output, noise.texture(), new DitherOptions(1, 1, 1, false));
+      throw new AssertionError("Utility pass accepted its own output");
+    } catch (IllegalArgumentException expected) {
+      if (!GL11.glIsTexture(owned)) throw new AssertionError("Rejected draw destroyed the output");
+    }
     pass.close();
     if (GL11.glIsTexture(owned)) throw new AssertionError("Utility pass retained its output");
     if (!GL11.glIsTexture(noise.texture()) || !GL11.glIsTexture(input.getColorTextureId())) {

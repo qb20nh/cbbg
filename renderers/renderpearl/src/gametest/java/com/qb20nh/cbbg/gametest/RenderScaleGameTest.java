@@ -68,9 +68,6 @@ public final class RenderScaleGameTest implements FabricClientGameTest {
       check(context, renderer, 0.5f, 0.5f, false);
       configure(context, renderer, config, 0.5f, true, false);
       check(context, renderer, 0.5f, 0.5f, true);
-      context.runOnClient(client -> CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F));
-      context.waitTicks(3);
-      check(context, renderer, 0.5f, 0.5f, true);
 
       // Freeze a deterministic dynamic scale below its configured ceiling.
       configure(context, renderer, config, 1, false, false);

@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.qb20nh.cbbg.parity.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "cbbg.parity.refmap.json",
+  "client": ["ForgeHudBatchingMixin", "ForgeShaderObservation", "ForgeTargetReleaseObservation", "ForgeOpenGlPresentation", "ClassicWindowObservation", "ClassicOpenGlAllocationFault", "ClassicChatObservation", "ClassicToastObservation"],
+  "injectors": {"defaultRequire": 1}
+}

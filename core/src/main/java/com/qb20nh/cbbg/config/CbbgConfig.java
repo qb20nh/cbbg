@@ -49,7 +49,7 @@ public final class CbbgConfig {
     RGBA8("rgba8"),
     RGBA16F("rgba16f"),
     /**
-     * @deprecated Use {@link #RGBA16F}; retained for existing configurations and integrations.
+     * @deprecated Use {@link #RGBA16F}; retained for binary compatibility. Requests are ignored.
      */
     @Deprecated
     RGBA32F("rgba32f");
@@ -123,7 +123,16 @@ public final class CbbgConfig {
     save(next);
   }
 
+  private static void logDeprecatedFormat() {
+    java.util.logging.Logger.getLogger("cbbg")
+        .warning("Ignoring deprecated RGBA32F request. CBBG uses RGBA16F.");
+  }
+
   public static synchronized void setPixelFormat(@Nullable PixelFormat format) {
+    if (format == PixelFormat.RGBA32F) {
+      logDeprecatedFormat();
+      return;
+    }
     if (format == null) {
       return;
     }
@@ -248,10 +257,9 @@ public final class CbbgConfig {
       boolean notifyChat,
       boolean notifyToast) {
     this.mode = mode == null ? Mode.ENABLED : mode;
-    // RGBA8 is not user-selectable; treat it as a legacy/invalid value and normalize to
-    // RGBA16F.
-    this.pixelFormat =
-        pixelFormat == null || pixelFormat == PixelFormat.RGBA8 ? PixelFormat.RGBA16F : pixelFormat;
+    // Keep the constructor signature for integrations and normalize legacy saved formats.
+    if (pixelFormat == PixelFormat.RGBA32F) logDeprecatedFormat();
+    this.pixelFormat = PixelFormat.RGBA16F;
     this.stbnSize = Math.max(16, Math.min(stbnSize, 256));
     this.stbnDepth = Math.max(8, Math.min(stbnDepth, 128));
     this.stbnSeed = stbnSeed;

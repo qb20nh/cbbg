@@ -9,22 +9,17 @@ from pathlib import Path
 import re
 
 
-def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=True):
-    runtime = Path(runtime).absolute()
+def profile_sha256(data, *, exclude_timestamps):
+    if exclude_timestamps:
+        metadata = json.loads(data)
+        metadata.pop('time', None)
+        metadata.pop('releaseTime', None)
+        data = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(data).hexdigest()
 
-    def relative(path):
-        # Keep logical paths through shared library symlinks, but reject paths
-        # outside the runtime rather than recording arbitrary host files.
-        return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
-
-    if command.count('-cp') != 1:
-        raise ValueError('Expected exactly one launch classpath')
-    classpath = command[command.index('-cp') + 1].split(os.pathsep)
-    if not classpath or any(not path for path in classpath):
-        raise ValueError('Empty launch classpath')
-    classpath = [relative(path) for path in classpath]
-    files = set(classpath)
+def installed_profiles(runtime, profile):
     profiles = []
+    files = {}
     current = profile
     while current is not None:
         if (not isinstance(current, str) or not re.fullmatch(r'[A-Za-z0-9_.+\-]+', current)
@@ -35,8 +30,22 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
         metadata = json.loads((runtime / name).read_text(encoding='utf-8'))
         if metadata.get('id') != current:
             raise ValueError('Profile identity mismatch')
-        files.add(name)
+        files[name] = metadata
         current = metadata.get('inheritsFrom')
+    return profiles, files
+
+
+def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=True):
+    runtime = Path(runtime).absolute()
+
+    def relative(path):
+        # Keep logical paths through shared library symlinks, but reject paths
+        # outside the runtime rather than recording arbitrary host files.
+        return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
+
+    classpath = launch_classpath(command, relative)
+    profiles, profile_files = installed_profiles(runtime, profile)
+    files = set(classpath) | profile_files.keys()
 
     native_directories = [relative(arg.split('=', 1)[1]) for arg in command
                           if arg.startswith('-Djava.library.path=')]
@@ -44,23 +53,43 @@ def capture_runtime(runtime, profile, command, *, exclude_profile_timestamps=Tru
         raise ValueError('Expected exactly one native library directory')
     for directory in native_directories:
         files.update(relative(path) for path in (runtime / directory).rglob('*') if path.is_file())
-    digests = {}
-    for name in sorted(files):
-        if exclude_profile_timestamps and name == f'versions/{profile}/{profile}.json':
-            metadata = json.loads((runtime / name).read_text(encoding='utf-8'))
-            metadata.pop('time', None)
-            metadata.pop('releaseTime', None)
-            content = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
-            digests[name] = hashlib.sha256(content).hexdigest()
-        else:
-            with (runtime / name).open('rb') as stream:
-                digests[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    digests = runtime_file_digests(runtime, files, profile, exclude_profile_timestamps)
     lock = {'schemaVersion': 1, 'scope': 'classpath-profiles-native-libraries',
             'profile': profile, 'profiles': profiles, 'classpath': classpath,
             'nativeDirectories': native_directories, 'files': digests}
     if exclude_profile_timestamps:
         lock['profileTimestampFieldsExcluded'] = ['time', 'releaseTime']
     return lock
+
+
+def launch_classpath(command, relative):
+    if command.count('-cp') != 1:
+        raise ValueError('Expected exactly one launch classpath')
+    classpath = command[command.index('-cp') + 1].split(os.pathsep)
+    if not classpath or any(not path for path in classpath):
+        raise ValueError('Empty launch classpath')
+    return [relative(path) for path in classpath]
+
+
+def runtime_file_digests(runtime, files, profile, exclude_profile_timestamps):
+    digests = {}
+    for name in sorted(files):
+        if exclude_profile_timestamps and name == f'versions/{profile}/{profile}.json':
+            digests[name] = profile_sha256((runtime / name).read_bytes(), exclude_timestamps=True)
+        else:
+            with (runtime / name).open('rb') as stream:
+                digests[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return digests
+
+
+def checked_asset_index(runtime, metadata):
+    index = runtime / 'assets/indexes' / (metadata['assets'] + '.json')
+    if not index.is_file():
+        raise ValueError(f'Missing Minecraft asset index: {index}')
+    with index.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha1').hexdigest() != metadata['assetIndex']['sha1']:
+            raise ValueError(f'Minecraft asset index differs from the pinned version: {index}')
+    return index
 
 
 def verify_runtime(runtime, profile, command, expected):
@@ -70,6 +99,69 @@ def verify_runtime(runtime, profile, command, expected):
     if capture_runtime(runtime, profile, command,
                        exclude_profile_timestamps=policy is not None) != expected:
         raise ValueError('Runtime inputs differ from the recorded lock')
+    runtime = Path(runtime)
+    parent = expected['profiles'][-1]
+    metadata = json.loads((runtime / 'versions' / parent / (parent + '.json')).read_bytes())
+    if 'assetIndex' in metadata:
+        checked_asset_index(runtime, metadata)
+
+
+def fabric_1165_libraries():
+    """Use the same Java 8 libraries for installed 1.16.5 checks as the packaged smoke."""
+    for group, name, old, new, digest in (
+        ('net/sf/jopt-simple', 'jopt-simple', '5.0.3', '5.0.4',
+         'df26cc58f235f477db07f753ba5a3ab243ebe5789d9f89ecf68dd62ea9a66c28'),
+        ('org/apache/logging/log4j', 'log4j-api', '2.8.1', '2.25.3',
+         'e886682920fa0fb9d6eb6395dcb4de088443f8646c89c5e5846e168e327f406f'),
+        ('org/apache/logging/log4j', 'log4j-core', '2.8.1', '2.25.3',
+         '362b7fcb65b73aa46cc4bc53abf4eb216f444a83b5d1a037cb6fdfff0ae9f0f9'),
+    ):
+        directory = Path(group, name)
+        yield directory / old / f'{name}-{old}.jar', directory / new / f'{name}-{new}.jar', digest
+
+
+def resolve_fabric_command(runtime, profile, command):
+    """Resolve installed client libraries before locking or launching."""
+    runtime = Path(runtime).absolute()
+    path = runtime / 'versions' / profile / (profile + '.json')
+    metadata = json.loads(path.read_text(encoding='utf-8'))
+    libraries = metadata.get('libraries', [])
+    if metadata.get('inheritsFrom') == '1.16.5':
+        directory = runtime / 'libraries'
+        replacements = {str(directory / old): str(directory / new)
+                        for old, new, _ in fabric_1165_libraries()}
+        return _replace_classpath(command, replacements)
+    if not any(lib['name'].startswith('net.legacyfabric:intermediary:') for lib in libraries):
+        return command
+
+    parent = metadata['inheritsFrom']
+    parent_path = runtime / 'versions' / parent / (parent + '.json')
+    parent_libraries = json.loads(parent_path.read_text(encoding='utf-8'))['libraries']
+    # Launcher-lib 8.0 expands native-only coordinates as ordinary JARs. For
+    # Maven classifiers without a downloads block it also puts the classifier
+    # in the version directory, instead of only in the filename.
+    replacements = {str(path.with_suffix('.jar')): str(parent_path.with_suffix('.jar'))}
+    for library in libraries + parent_libraries:
+        natives = library.get('natives', {})
+        if not natives or 'artifact' in library.get('downloads', {}):
+            continue
+        group, artifact, library_version = library['name'].split(':')
+        directory = runtime.joinpath('libraries', *group.split('.'), artifact)
+        jar = artifact + '-' + library_version
+        replacements[str(directory / library_version / (jar + '.jar'))] = None
+        if 'downloads' not in library:
+            for classifier in natives.values():
+                filename = jar + '-' + classifier + '.jar'
+                replacements[str(directory / (library_version + '-' + classifier) / filename)] = (
+                    str(directory / library_version / filename))
+
+    return _replace_classpath(command, replacements)
+
+
+def _replace_classpath(command, replacements):
+    index = command.index('-cp') + 1
+    entries = [replacements.get(entry, entry) for entry in command[index].split(os.pathsep)]
+    return command[:index] + [os.pathsep.join(entry for entry in entries if entry is not None)] + command[index + 1:]
 
 
 def fabric_command(runtime, profile):
@@ -77,8 +169,9 @@ def fabric_command(runtime, profile):
         raise ValueError('Use minecraft-launcher-lib==8.0 in an isolated environment')
     from minecraft_launcher_lib.command import get_minecraft_command
     # This is only command resolution. Never persist authentication arguments.
-    return get_minecraft_command(profile, str(Path(runtime).absolute()), {
+    command = get_minecraft_command(profile, str(Path(runtime).absolute()), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0'})
+    return resolve_fabric_command(runtime, profile, command)
 
 
 def main():

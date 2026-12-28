@@ -19,6 +19,12 @@ assembly; source PRs stay open. It never merges into `main` or publishes a relea
 
 While an all-major batch is draft, newly opened, reopened, or ready-for-review
 Dependabot PRs trigger reconciliation of eligible PRs created after that batch.
+The **Dependabot major batch signal** runs without checkout, secrets or token
+permissions. On success, **Dependabot major batch** runs from `main`. It checks
+that the source repository, branch and SHA still match a live, non-draft
+Dependabot PR targeting `main` before updating the batch. It uses no files or
+artifacts from the signal. The default block on `pull_request_target` stays in effect.
+
 New sources are staged together before a fast-forward promotion. A conflict
 leaves the draft unchanged. Existing source SHAs stay frozen, including when
 Dependabot updates their original PRs. Subset batches stay fixed. Ready, closed,

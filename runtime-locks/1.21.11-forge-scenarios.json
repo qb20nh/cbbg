@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "target": "1.21.11-forge",
+  "ordinaryMetadata": "adapters/forge/1.21.11/src/packagedSmoke/resources/META-INF/mods.toml",
+  "scope": "installed-smoke",
+  "profiles": {
+    "none": {
+      "backends": ["opengl"],
+      "dependencies": []
+    }
+  },
+  "additionalRuns": []
+}

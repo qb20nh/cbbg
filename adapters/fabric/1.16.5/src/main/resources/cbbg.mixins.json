@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.4",
+  "package": "com.qb20nh.cbbg.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "client": ["FramebufferMixin", "MinecraftMixin", "ShaderGroupMixin", "ScreenshotMixin", "ClientCommandMixin"],
+  "injectors": {"defaultRequire": 1}
+}

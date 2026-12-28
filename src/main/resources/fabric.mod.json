@@ -27,7 +27,7 @@
 			"com.qb20nh.cbbg.CbbgEarlyInit"
 		],
 		"client": [
-			"com.qb20nh.cbbg.CbbgClient"
+			"com.qb20nh.cbbg.CbbgFabricClient"
 		],
 		"modmenu": [
 			"com.qb20nh.cbbg.compat.modmenu.CbbgModMenuApi"

@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 import zipfile
 
+from fabric_classic_scenarios import classic_scenarios
+from fabric_legacy_scenarios import legacy_scenarios
 from fabric_run_evidence import verify_run, verify_restart
 from fabric_scenario_evidence import STARTUP_DRIVER
 from candidate_manifest import client_candidate
 from parity_evidence import EvidenceError, checked_file, digest, read_json, unique_by
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, select_targets, uses_classic_fabric_driver
 from fabric_test_cache import reuse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,26 +26,9 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
         if root.resolve() not in metadata_path.parents:
             raise EvidenceError('Ordinary metadata is outside the repository')
     metadata = read_json(metadata_path)
-    ordinary = metadata['entrypoints']['fabric-client-gametest']
-    library = contract.get('product') == 'lib'
-    if metadata.get('id') != ('cbbg-library-test' if library else 'cbbg-renderer-test'):
-        raise EvidenceError('Unexpected ordinary test metadata')
-    profiles = target['compatibilityProfiles']
-    if library:
-        if contract.get('ordinaryProfiles') != ['none']:
-            raise EvidenceError('Library acceptance requires the independent consumer profile')
-        profiles = {'none': target['backends']}
-    suites = [{'suite': 'ordinary', 'profiles': list(profiles),
-               'backends': target['backends'], 'restart': False, 'entrypoints': ordinary}]
-    for extra in contract['additionalRuns']:
-        suite = dict(extra)
-        if ('profiles' in suite) == ('requiresMod' in suite):
-            raise EvidenceError('Each extra suite needs profiles or a required mod')
-        if 'requiresMod' in suite:
-            suite['profiles'] = [profile for profile in profiles
-                                 if suite['requiresMod'] in profile.split('+')]
-        suite['entrypoints'] = ['com.qb20nh.cbbg.gametest.' + name for name in suite['entrypoints']]
-        suites.append(suite)
+    classic = uses_classic_fabric_driver(target)
+    profiles, ordinary_suite, supported_scenarios = _ordinary_plan(target, contract, metadata, classic)
+    suites = [ordinary_suite, *_additional_suites(contract['additionalRuns'], profiles, classic)]
     names = set()
     runs = []
     for suite in suites:
@@ -51,37 +36,122 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
         if not isinstance(name, str) or not name or name in names:
             raise EvidenceError('Invalid or duplicate suite name')
         names.add(name)
-        scenarios = suite['entrypoints']
-        if (not isinstance(scenarios, list) or not scenarios
-                or any(not isinstance(value, str) or not value for value in scenarios)
-                or len(scenarios) != len(set(scenarios))):
-            raise EvidenceError('Invalid suite entrypoints: ' + name)
-        startup_mode = suite.get('startupMode')
-        if ((STARTUP_DRIVER in scenarios and
-             (scenarios != [STARTUP_DRIVER] or startup_mode not in ('cold', 'warm', 'damaged', 'seed-mismatch')
-              or suite['restart']))
-                or (STARTUP_DRIVER not in scenarios and startup_mode is not None)):
-            raise EvidenceError('Invalid startup suite: ' + name)
-        selected = suite['profiles']
-        backends = suite['backends']
-        if (not isinstance(selected, list) or not selected
-                or len(selected) != len(set(selected)) or not set(selected) <= profiles.keys()
-                or not isinstance(backends, list) or not backends
-                or len(backends) != len(set(backends)) or not set(backends) <= set(target['backends'])
-                or type(suite['restart']) is not bool):
-            raise EvidenceError('Invalid suite selection: ' + name)
-        count = 0
-        for profile in selected:
-            for backend in backends:
-                if backend in profiles[profile]:
-                    runs.append({'suite': name, 'profile': profile, 'backend': backend,
-                                 'restart': suite['restart'], 'entrypoints': scenarios,
-                                 'startupMode': startup_mode,
-                                 **({'externalLibrary': True} if suite.get('externalLibrary') else {})})
-                    count += 1
-        if not count:
-            raise EvidenceError('Suite has no applicable configurations: ' + name)
+        runs.extend(_suite_runs(suite, profiles, ordinary_suite['backends'], supported_scenarios))
     return runs
+
+
+def _ordinary_plan(target, contract, metadata, classic):
+    library = contract.get('product') == 'lib'
+    if target.get('loader') == 'legacy-fabric':
+        if library or contract['additionalRuns']:
+            raise EvidenceError('Legacy Fabric acceptance requires its ordinary mod presentation contract')
+        ordinary, supported_scenarios = legacy_scenarios(metadata), None
+    else:
+        ordinary, supported_scenarios = _ordinary_scenarios(metadata, library, classic)
+    profiles = target['compatibilityProfiles']
+    if library:
+        if contract.get('ordinaryProfiles') != ['none']:
+            raise EvidenceError('Library acceptance requires the independent consumer profile')
+        profiles = {'none': target['backends']}
+    available_backends = (list(dict.fromkeys(backend for supported in profiles.values()
+                                            for backend in supported)) if classic else target['backends'])
+    ordinary_suite = {'suite': 'ordinary', 'profiles': list(profiles),
+                      'backends': available_backends, 'restart': False, 'entrypoints': ordinary}
+    return profiles, ordinary_suite, supported_scenarios
+
+
+def _ordinary_scenarios(metadata, library, classic):
+    if classic:
+        if library:
+            raise EvidenceError('Unexpected classic test driver metadata')
+        return ['world'], classic_scenarios(metadata)
+    if metadata.get('id') != ('cbbg-library-test' if library else 'cbbg-renderer-test'):
+        raise EvidenceError('Unexpected ordinary test metadata')
+    return metadata['entrypoints']['fabric-client-gametest'], None
+
+
+def _additional_suites(additions, profiles, classic):
+    for extra in additions:
+        suite = dict(extra)
+        if ('profiles' in suite) == ('requiresMod' in suite):
+            raise EvidenceError('Each extra suite needs profiles or a required mod')
+        if 'requiresMod' in suite:
+            suite['profiles'] = [profile for profile in profiles
+                                 if suite['requiresMod'] in profile.split('+')]
+        if not classic:
+            suite['entrypoints'] = ['com.qb20nh.cbbg.gametest.' + name for name in suite['entrypoints']]
+        yield suite
+
+
+def _suite_startup_mode(suite, supported_scenarios):
+    name = suite['suite']
+    scenarios = suite['entrypoints']
+    if (not isinstance(scenarios, list) or not scenarios
+            or any(not isinstance(value, str) or not value for value in scenarios)
+            or len(scenarios) != len(set(scenarios))):
+        raise EvidenceError('Invalid suite entrypoints: ' + name)
+    if supported_scenarios is not None and (len(scenarios) != 1 or scenarios[0] not in supported_scenarios):
+        raise EvidenceError('Classic suite requires one supported scenario: ' + name)
+    startup_mode = suite.get('startupMode')
+    if STARTUP_DRIVER in scenarios:
+        if (scenarios != [STARTUP_DRIVER]
+                or startup_mode not in ('cold', 'warm', 'damaged', 'seed-mismatch')
+                or suite['restart']):
+            raise EvidenceError('Invalid startup suite: ' + name)
+    elif startup_mode is not None:
+        raise EvidenceError('Invalid startup suite: ' + name)
+    return startup_mode
+
+
+def _valid_selection(selected, available):
+    return (isinstance(selected, list) and selected and len(selected) == len(set(selected))
+            and set(selected) <= available)
+
+
+def _suite_runs(suite, profiles, available_backends, supported_scenarios):
+    startup_mode = _suite_startup_mode(suite, supported_scenarios)
+    selected = suite['profiles']
+    backends = suite['backends']
+    name = suite['suite']
+    if (not _valid_selection(selected, profiles.keys())
+            or not _valid_selection(backends, set(available_backends))
+            or type(suite['restart']) is not bool):
+        raise EvidenceError('Invalid suite selection: ' + name)
+    runs = [{'suite': name, 'profile': profile, 'backend': backend,
+             'restart': suite['restart'], 'entrypoints': suite['entrypoints'],
+             'startupMode': startup_mode,
+             **({'externalLibrary': True} if suite.get('externalLibrary') else {})}
+            for profile in selected for backend in backends if backend in profiles[profile]]
+    if not runs:
+        raise EvidenceError('Suite has no applicable configurations: ' + name)
+    return runs
+
+
+def _reserve_receipt(base, reference, paths):
+    receipt = checked_file(base, reference)
+    if receipt in paths:
+        raise EvidenceError('Receipt reused for different required runs')
+    paths.add(receipt)
+    return receipt
+
+
+def _control_receipt_argument(base, row, restart, paths):
+    if restart:
+        if 'control_receipt' not in row:
+            raise EvidenceError('Restart result requires an explicit control receipt')
+        return {'control_receipt_path': _reserve_receipt(base, row['control_receipt'], paths)}
+    if 'control_receipt' in row:
+        raise EvidenceError('Ordinary result cannot include a control receipt')
+    return {}
+
+
+def _verify_required_configuration(result, cell, requirement):
+    if (result['profile'] != cell[1] or result['backend'] != cell[2]
+            or result['scenarios'] != requirement['entrypoints']
+            or result.get('startupMode') != requirement['startupMode']):
+        raise EvidenceError('Saved run differs from required configuration: ' + str(cell))
+    if result.get('externalLibrary', False) != requirement.get('externalLibrary', False):
+        raise EvidenceError('Separate library installation differs from the required configuration')
 
 
 def verify_results(index_path, target, contract_path, driver_hashes, *, metadata_path=None,
@@ -105,22 +175,9 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
     paths = set()
     for cell, requirement in expected.items():
         row = supplied[cell]
-        receipt = checked_file(index_path.parent, row['receipt'])
-        if receipt in paths:
-            raise EvidenceError('Receipt reused for different required runs')
-        paths.add(receipt)
+        receipt = _reserve_receipt(index_path.parent, row['receipt'], paths)
         verifier = verify_restart if requirement['restart'] else verify_run
-        extra = {}
-        if requirement['restart']:
-            if 'control_receipt' not in row:
-                raise EvidenceError('Restart result requires an explicit control receipt')
-            control_receipt = checked_file(index_path.parent, row['control_receipt'])
-            if control_receipt in paths:
-                raise EvidenceError('Receipt reused for different required runs')
-            paths.add(control_receipt)
-            extra['control_receipt_path'] = control_receipt
-        elif 'control_receipt' in row:
-            raise EvidenceError('Ordinary result cannot include a control receipt')
+        extra = _control_receipt_argument(index_path.parent, row, requirement['restart'], paths)
         run_inputs = dict(inputs, driver_sha256=driver_hashes[cell[0]])
         if 'reuse' in row:
             if driver_paths is None or test_dependencies is None or acceptance_inputs is None:
@@ -129,12 +186,7 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
                 current_driver=driver_paths[cell[0]], dependencies=test_dependencies,
                 current_inputs=acceptance_inputs, base=index_path.parent))
         result = verifier(receipt, target, **extra, **run_inputs)
-        if (result['profile'] != cell[1] or result['backend'] != cell[2]
-                or result['scenarios'] != requirement['entrypoints']
-                or result.get('startupMode') != requirement['startupMode']):
-            raise EvidenceError('Saved run differs from required configuration: ' + str(cell))
-        if result.get('externalLibrary', False) != requirement.get('externalLibrary', False):
-            raise EvidenceError('Separate library installation differs from the required configuration')
+        _verify_required_configuration(result, cell, requirement)
         results.append(dict(result, suite=cell[0]))
     if metadata_path is None:
         metadata_path = ROOT / read_json(contract_path)['ordinaryMetadata']

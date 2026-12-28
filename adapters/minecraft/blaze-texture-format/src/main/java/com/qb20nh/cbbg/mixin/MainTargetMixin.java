@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MainTarget.class)
 public abstract class MainTargetMixin {
-  @Inject(method = "<init>", at = @At("RETURN"))
+  @Inject(method = "createFrameBuffer", at = @At("RETURN"))
   private void cbbg$track(CallbackInfo info) {
     MainTargets.track((MainTarget) (Object) this);
   }
@@ -31,7 +31,6 @@ public abstract class MainTargetMixin {
               value = "INVOKE",
               target =
                   "Lcom/mojang/blaze3d/systems/GpuDevice;createTexture(Ljava/util/function/Supplier;ILcom/mojang/blaze3d/textures/TextureFormat;IIII)Lcom/mojang/blaze3d/textures/GpuTexture;"))
-  @SuppressWarnings("UnusedMethod") // Called through MixinExtras during attachment allocation.
   private GpuTexture cbbg$allocate(
       GpuDevice device,
       @Nullable Supplier<String> label,

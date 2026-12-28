@@ -141,9 +141,9 @@
     "libraries/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c",
     "libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb",
     "libraries/org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar": "0818930dc8d7debb403204611691da58e49d42c50b6ffcfdce02dadb7c3c2b6c",
-    "versions/1.21.1/1.21.1.json": "ed3202642cdaf1a18b50ccf0bded72fc7568d8e03ab416fbcc3cbb32c87704e2",
+    "versions/1.21.1/1.21.1.json": "bb0a1413744530df54451e4f973bac81b1e27477999e79cfe7e66aaf6d4db6e6",
     "versions/fabric-loader-0.19.5-1.21.1/fabric-loader-0.19.5-1.21.1.jar": "499f6897d1837516680f3114072d8106e11c9adcd933fe5cf051b551089b0c99",
-    "versions/fabric-loader-0.19.5-1.21.1/fabric-loader-0.19.5-1.21.1.json": "af35bc80df2d8b6ff34c900322118ccf2a464095e27dd88f734754b7287e1854"
+    "versions/fabric-loader-0.19.5-1.21.1/fabric-loader-0.19.5-1.21.1.json": "a9588768632fea2503edffeda4bc0a138fe07f45af6049fecc7d7b8652e21522"
   },
   "profileTimestampFieldsExcluded": [
     "time",

@@ -16,6 +16,6 @@ public abstract class IrisPipelineManagerMixin {
   private void cbbg$refreshShaderTransition(CallbackInfoReturnable<Object> cir) {
     // On world entry Iris creates its pipeline after Minecraft's frame-start
     // hook. Refresh formats before its first draw, not on the following frame.
-    DitherController.beginFrame();
+    DitherController.refreshSettings();
   }
 }

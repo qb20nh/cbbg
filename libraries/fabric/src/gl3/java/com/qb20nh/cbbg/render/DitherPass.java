@@ -12,11 +12,13 @@ import java.nio.ByteBuffer;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL33;
 
 /** Independent GPU pass. Input and noise textures remain owned by the caller. */
 @NullMarked
@@ -34,6 +36,11 @@ public final class DitherPass implements AutoCloseable {
     if (inputTexture <= 0 || noiseTexture <= 0 || width <= 0 || height <= 0) {
       throw new IllegalArgumentException("Input and noise textures and dimensions must be valid");
     }
+    if (output != null
+        && (inputTexture == output.getColorTextureId()
+            || noiseTexture == output.getColorTextureId())) {
+      throw new IllegalArgumentException("The pass output cannot be sampled by the same pass");
+    }
     var shader = CbbgShaders.get(options.demo());
     if (shader == null) throw new IllegalStateException("CBBG shaders have not loaded");
     try (@SuppressWarnings("PMD.UnusedLocalVariable")
@@ -42,6 +49,7 @@ public final class DitherPass implements AutoCloseable {
         close();
         output = createTarget(width, height);
       }
+      state.configureNoise(noiseTexture);
       shader.setSampler("InSampler", inputTexture);
       shader.setSampler("NoiseSampler", noiseTexture);
       shader.safeGetUniform("Strength").set(options.strength());
@@ -119,6 +127,29 @@ public final class DitherPass implements AutoCloseable {
     private final byte[] colorMask = new byte[4];
     private final int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
     private final int[] textures = new int[2];
+    private static final int[] PARAMETERS = {
+      GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_TEXTURE_MAG_FILTER,
+      GL11.GL_TEXTURE_WRAP_S, GL11.GL_TEXTURE_WRAP_T
+    };
+    private final int[] noiseParameters = new int[PARAMETERS.length];
+    private int noise;
+    private int sampler;
+
+    void configureNoise(int texture) {
+      noise = texture;
+      GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+      GlStateManager._bindTexture(texture);
+      if (GL.getCapabilities().GL_ARB_sampler_objects || GL.getCapabilities().OpenGL33) {
+        sampler = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
+        if (sampler != 0) GL33.glBindSampler(1, 0);
+      }
+      for (int i = 0; i < PARAMETERS.length; i++) {
+        noiseParameters[i] = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, PARAMETERS[i]);
+        GL11.glTexParameteri(
+            GL11.GL_TEXTURE_2D, PARAMETERS[i], i < 2 ? GL11.GL_NEAREST : GL11.GL_REPEAT);
+      }
+      GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+    }
 
     GlState() {
       GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
@@ -134,6 +165,14 @@ public final class DitherPass implements AutoCloseable {
 
     @Override
     public void close() {
+      if (noise != 0) {
+        GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+        GlStateManager._bindTexture(noise);
+        for (int i = 0; i < PARAMETERS.length; i++) {
+          GL11.glTexParameteri(GL11.GL_TEXTURE_2D, PARAMETERS[i], noiseParameters[i]);
+        }
+        if (sampler != 0) GL33.glBindSampler(1, sampler);
+      }
       BufferUploader.invalidate();
       GlStateManager._glBindVertexArray(vertexArray);
       GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer);

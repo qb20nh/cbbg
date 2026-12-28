@@ -18,6 +18,11 @@ Root commands default to the development targets listed in `targets.json`.
 Use `-Ptarget=id` or `-Ptargets=id,id` for another selection. Runtime Java
 requirements can differ from the JDK used to run Gradle.
 
+For installed Forge tests on Java 8, use MixinBooter 11.17 on 1.12.2 and
+UniMixins 0.3.2 on 1.7.10. Keep the upstream filename
+`+unimixins-all-1.7.10-0.3.2.jar` so Forge loads it before CBBG. Renaming it
+to the Gradle cache filename can cause a missing `IEarlyMixinLoader` at startup.
+
 Keep changes focused and readable. Run checks for the affected code; run local
 game tests when rendering or game behavior changes. CI compiles, runs unit
 tests and checks packages. It never launches Minecraft clients.
@@ -56,7 +61,7 @@ APIs. Discuss new ports before adding a profile.
 CBBG and CBBG Lib have independent release versions. Set CBBG
 `mod_version=X.Y.Z` or `X.Y.Z-rc.1` in root `gradle.properties` (currently
 `1.5.0`). Set `library_version` in `libraries/utilities/gradle.properties`
-(currently `1.0.0-beta.1`); `-Plibrary_version=...` overrides it for a build. Both
+(currently `1.0.0`); `-Plibrary_version=...` overrides it for a build. Both
 products use `<version>+mc<minecraft_version>-<loader>` artifact versions.
 Tag CBBG releases `vX.Y.Z` and library releases `lib/vX.Y.Z`. Append
 `+mc<minecraft_version>-<loader>` for a single-target release.
@@ -144,7 +149,7 @@ Extract the selected entry with Gradle:
 
 ```sh
 ./gradlew releaseNotes -Prelease=v1.4.1 -Ptarget=26.3-fabric -Poutput=build/release-notes.md
-./gradlew releaseNotes -Prelease=lib/v1.0.0-beta.1 -Ptarget=26.3-fabric -Poutput=build/library-release-notes.md
+./gradlew releaseNotes -Prelease=lib/v1.0.0 -Ptarget=26.3-fabric -Poutput=build/library-release-notes.md
 # For a shared release, use -Ptargets=id,id instead of -Ptarget=id.
 ```
 

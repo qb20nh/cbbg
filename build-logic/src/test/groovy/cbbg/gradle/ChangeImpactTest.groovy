@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir
 import static org.junit.jupiter.api.Assertions.*
 
 class ChangeImpactTest {
+    private static final List<String> DEFAULT_MODERN_LOADERS = ['26.3-forge', '26.3-neoforge']
+
     @TempDir File root
 
     private static Map target(String loader, String group, String owner = null) {
@@ -68,17 +70,71 @@ class ChangeImpactTest {
     }
 
     @Test
-    void selectsOnlyCiBuildsConsumingVersionSpecificSources() {
+    void selectsVersionSpecificBuildsIncludingNonDefaultLoaders() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
-        assertEquals(['26.3-fabric'], ChangeImpact.ci(catalog,
+        assertEquals(['26.3-fabric', '26.3-forge', '26.3-neoforge'], ChangeImpact.ci(catalog,
                 ChangeImpact.select(catalog, ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java'], true))
                 .matrix.include*.id)
-        assertEquals(['26.2-fabric'], ChangeImpact.ci(catalog,
-                ChangeImpact.select(catalog, ['adapters/fabric/26.2/src/main/java/com/qb20nh/cbbg/mixin/ScreenshotMixin.java'], true))
-                .matrix.include*.id)
-        assertEquals(['26.1-fabric'], ChangeImpact.ci(catalog,
-                ChangeImpact.select(catalog, ['adapters/minecraft/26.1/src/main/java/com/qb20nh/cbbg/mixin/ScreenshotMixin.java'], true))
-                .matrix.include*.id)
+        for (String version : ['26.2', '26.1']) {
+            String adapter = version == '26.2' ? 'fabric' : 'minecraft'
+            String path = "adapters/${adapter}/${version}/src/main/java/com/qb20nh/cbbg/mixin/ScreenshotMixin.java"
+            List owners = ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id
+            assertTrue(owners.contains(version + '-fabric'), path)
+            assertFalse(owners.any { it.startsWith('26.3-') }, path)
+        }
+        // Exercise an implemented loader even when it is outside the representative matrix.
+        catalog.data.ciTargets.remove('26.3-neoforge')
+        [
+            'runtime-locks/26.3-neoforge-mods.json': '26.3-neoforge',
+            'adapters/neoforge/26.3/src/packagedSmoke/java/com/qb20nh/cbbg/parity/neoforge/DebugProfiles.java': '26.3-neoforge',
+            'adapters/neoforge/26.3/src/main/resources/META-INF/neoforge.mods.toml': '26.3-neoforge',
+            'adapters/forge/26.3/src/main/resources/META-INF/mods.toml': '26.3-forge'
+        ].each { String path, String id ->
+            Map plan = ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true))
+            assertTrue(id in plan.matrix.include*.id, path)
+            assertFalse(plan.matrix.include.any { it.id.endsWith('-fabric') }, path)
+            assertFalse(plan.core, path)
+        }
+    }
+
+    @Test
+    void directSelectionIncludesRuntimeAliasesWithoutBuildingTwice() {
+        TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
+        catalog.data.targets.findAll { it.id in ['1.18.2-fabric', '1.18.2-quilt'] }.each { it.implemented = true }
+        String path = 'build-config/fabric-classic/src/1.18.2/java/com/qb20nh/cbbg/parity/FabricSmokePlatform.java'
+        List rows = ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include
+        assertEquals(['1.18.2-fabric'], rows*.id)
+        assertEquals(['1.18.2-fabric', '1.18.2-quilt'], rows.first().runtimeTargets)
+    }
+
+    @Test
+    void promotionAndRenameIncludeBothOwnersEvenWhenNotDefaults() {
+        git('init')
+        Map data = catalogData()
+        write('targets.json', JsonOutput.toJson(data))
+        write('adapters/forge/F.java', 'old')
+        git('add', '.')
+        git('commit', '-m', 'base')
+        String base = git('rev-parse', 'HEAD')
+        data.targets.find { it.id == '1-forge' }.implemented = true
+        write('targets.json', JsonOutput.toJson(data))
+        write('build-logic/src/main/groovy/cbbg/gradle/FabricCandidateAcceptance.groovy', 'tooling')
+        git('add', '.')
+        git('commit', '-m', 'promote')
+        TargetCatalog catalog = new TargetCatalog(data)
+        Map plan = ChangeImpact.ci(catalog, ChangeImpact.compare(root, base, 'HEAD', true))
+        assertEquals(['1-forge'], plan.matrix.include*.id)
+        assertTrue(plan.tooling)
+        assertFalse(plan.core)
+        base = git('rev-parse', 'HEAD')
+        write('adapters/fabric/F.java', 'old')
+        git('rm', 'adapters/forge/F.java')
+        git('add', '.')
+        git('commit', '-m', 'rename')
+        plan = ChangeImpact.ci(catalog, ChangeImpact.compare(root, base, 'HEAD', true))
+        assertEquals(['1-fabric', '1-forge'], plan.matrix.include*.id)
+        assertEquals(['1-fabric'], ChangeImpact.ci(catalog, ChangeImpact.select(catalog,
+                ['unknown/path'], true)).matrix.include*.id)
     }
 
     @Test
@@ -88,36 +144,50 @@ class ChangeImpactTest {
                 'renderers/renderpearl/src/gametest/java/com/qb20nh/cbbg/gametest/mixin/ScenarioProgressMixin.java':
                         ['1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'],
                 'renderers/modern/src/main/java/com/qb20nh/cbbg/render/Rgba8Capture.java':
-                        ['26.2-fabric', '26.3-fabric'],
+                        ['26.2-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS,
                 'adapters/fabric/shared/src/main/java/com/qb20nh/cbbg/render/stbn/STBNLoader.java':
-                        ['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'],
+                        ['1.20.1-fabric', '1.20.1-forge', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS,
                 'adapters/fabric/shared/src/gametest/java/com/qb20nh/cbbg/gametest/ClientTestAccess.java': [],
-                'src/main/resources/assets/cbbg/icon.png': ['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'],
+                'src/main/resources/assets/cbbg/icon.png': ['1.20.1-fabric', '1.20.1-forge', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS,
+                'renderers/renderpearl/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseLifecycleGameTest.java':
+                        ['26.3-fabric'],
+                'renderers/renderpearl/src/processedGametest/java/com/qb20nh/cbbg/gametest/PackagedShaderFailure.java':
+                        ['26.3-fabric', '26.3-neoforge'],
+                'renderers/renderpearl/src/processedGametest/java/com/qb20nh/cbbg/gametest/PackagedReadback.java':
+                        ['26.3-fabric'] + DEFAULT_MODERN_LOADERS,
                 'libraries/fabric/src/gpu/resources/assets/cbbg/shaders/core/cbbg_dither.fsh': ['1.21.11-fabric', '26.1-fabric'],
-                'libraries/fabric/src/blaze-gpu-format/resources/assets/cbbg/shaders/core/cbbg_dither.fsh': ['26.2-fabric', '26.3-fabric']
+                'libraries/fabric/src/blaze-gpu-format/resources/assets/cbbg/shaders/core/cbbg_dither.fsh': ['26.2-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS
         ]
         cases.each { String path, List<String> ids ->
-            assertEquals(ids, ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
+            assertEquals(ids,
+                    ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
         }
-        assertEquals(['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'], ChangeImpact.ci(catalog,
-                ChangeImpact.select(catalog, ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java']))
-                .matrix.include*.id)
+        assertEquals(['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS,
+                ChangeImpact.ci(catalog, ChangeImpact.select(catalog,
+                        ['renderers/renderpearl/src/main/java/com/qb20nh/cbbg/render/FloatAttachments.java'])).matrix.include*.id)
     }
 
     @Test
     void developmentToolingSkipsTargetBuildsWithoutNarrowingReleaseChecks() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
         for (String path : ['scripts/fabric_dependency_lock.py', 'runtime-locks/26.2-fabric-mods.json',
-                '.github/workflows/codeql.yml', 'build-logic/src/test/groovy/cbbg/gradle/ChangeImpactTest.groovy']) {
+                '.github/workflows/codeql.yml', '.github/workflows/actions.lock',
+                '.github/workflows/dependabot-major-batch.yml', '.github/workflows/dependabot-major-batch-signal.yml',
+                '.github/workflows/verify-actions-lock.yml', 'build-logic/src/test/groovy/cbbg/gradle/ChangeImpactTest.groovy']) {
             Map report = ChangeImpact.select(catalog, [path], true)
             assertFalse(ChangeImpact.ci(catalog, report).build, path)
             assertFalse(ChangeImpact.ci(catalog, report).core, path)
             assertTrue(ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path])).build, path)
         }
+        Map mixed = ChangeImpact.ci(catalog, ChangeImpact.select(catalog,
+                ['.github/workflows/actions.lock', 'gradle.properties'], true))
+        assertTrue(mixed.build)
+        assertTrue(mixed.tooling)
         for (String path : ['.github/workflows/gradle.yml', 'gradle.properties', 'build-config/shared-code.gradle',
                 'build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy', 'unknown/file',
                 '.github/new-build-config.gradle', 'scripts/generated-shader.py']) {
-            assertEquals(['1.21.1-fabric', '1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'],
+            assertEquals(['1.20.1-fabric', '1.20.1-forge', '1.21.1-fabric', '1.21.11-fabric', '26.1-fabric',
+                          '26.2-fabric', '26.3-fabric'] + DEFAULT_MODERN_LOADERS,
                     ChangeImpact.ci(catalog, ChangeImpact.select(catalog, [path], true)).matrix.include*.id, path)
         }
     }

@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.qb20nh.cbbg.Cbbg;
 import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import com.qb20nh.cbbg.render.stbn.STBNGenerator;
 import com.qb20nh.cbbg.render.stbn.STBNLoader;
 import java.util.Objects;
@@ -74,7 +75,21 @@ public final class DitherController {
     GenerationNotifications.follow(generation);
   }
 
+  private static void installFrames(NativeImage @Nullable [] generated) {
+    frames = generated;
+    loading = null;
+    if (frames == null || frames.length == 0) {
+      throw new IllegalStateException("Noise generation produced no frames");
+    }
+    DitherPresentation.allocate(Objects.requireNonNull(key).size);
+  }
+
   public static void beginFrame() {
+    FrameDitheringState.beginFrame();
+    refreshSettings();
+  }
+
+  public static void refreshSettings() {
     CbbgConfig settings = CbbgConfig.get();
     CbbgConfig.Mode mode = CbbgClient.getEffectiveMode();
     if (previousSettings != null
@@ -105,6 +120,7 @@ public final class DitherController {
   }
 
   static <T> @Nullable T renderFrame(boolean advance, Supplier<T> draw) {
+    if (advance && FrameDitheringState.isAlreadyQuantized()) return null;
     if (failed || !CbbgClient.isEnabled() || DitherPresentation.hasOverlay()) {
       return null;
     }
@@ -113,12 +129,7 @@ public final class DitherController {
         if (!loading.isDone()) {
           return null;
         }
-        frames = loading.join();
-        loading = null;
-        if (frames == null || frames.length == 0) {
-          throw new IllegalStateException("Noise generation produced no frames");
-        }
-        DitherPresentation.allocate(Objects.requireNonNull(key).size);
+        installFrames(loading.join());
       }
       if (frames == null || !DitherPresentation.isReady()) {
         return null;

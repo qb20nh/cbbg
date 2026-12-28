@@ -2,11 +2,67 @@ package com.qb20nh.cbbg.api;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import java.util.Arrays;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.Test;
 
 class UtilitiesTest {
+  @Test
+  void frameApiOnlyExposesTheMarker() throws NoSuchMethodException {
+    assertEquals(
+        Arrays.asList(FrameDithering.class.getMethod("markAlreadyQuantized")),
+        Arrays.stream(FrameDithering.class.getDeclaredMethods())
+            .filter(method -> java.lang.reflect.Modifier.isPublic(method.getModifiers()))
+            .collect(java.util.stream.Collectors.toList()));
+  }
+
+  @Test
+  void quantizationIsLocalToOneFrameAndThread() throws Exception {
+    FrameDitheringState.beginFrame();
+    assertFalse(FrameDitheringState.isAlreadyQuantized());
+    FrameDithering.markAlreadyQuantized();
+    FrameDithering.markAlreadyQuantized();
+    assertFalse(
+        java.util.concurrent.CompletableFuture.supplyAsync(FrameDitheringState::isAlreadyQuantized)
+            .get());
+    assertTrue(FrameDitheringState.isAlreadyQuantized());
+    FrameDitheringState.beginFrame();
+    assertFalse(FrameDitheringState.isAlreadyQuantized());
+  }
+
+  @Test
+  void matchesShaderWhenScaledPixelCenterRoundsUp() {
+    NoiseVolume noise = NoiseVolume.generate(4, 4, 2, 42);
+    float[] source = new float[19 * 4];
+    Arrays.fill(source, 127f / 255);
+    byte[] horizontal =
+        Dithering.rgba8(source, 19, 1, noise, 1, new DitherOptions(4, 6f / 19, 1, false));
+    byte[] vertical =
+        Dithering.rgba8(source, 1, 19, noise, 1, new DitherOptions(4, 1, 6f / 19, false));
+    DitherOptions unit = new DitherOptions(4, 1, 1, false);
+    assertArrayEquals(
+        Arrays.copyOfRange(Dithering.rgba8(source, 19, 1, noise, 1, unit), 12, 16),
+        Arrays.copyOfRange(horizontal, 36, 40));
+    assertArrayEquals(
+        Arrays.copyOfRange(Dithering.rgba8(source, 1, 19, noise, 1, unit), 12, 16),
+        Arrays.copyOfRange(vertical, 36, 40));
+  }
+
+  @Test
+  void roundsRgbInShaderPrecision() {
+    float v = 128.5f / 255;
+    byte[] pixel =
+        Dithering.rgba8(
+            new float[] {v, v, v, 0.25f},
+            1,
+            1,
+            NoiseVolume.generate(2, 2, 1, 42),
+            0,
+            new DitherOptions(0, 1, 1, false));
+    assertArrayEquals(new byte[] {-127, -127, -127, 64}, pixel);
+  }
+
   @Test
   void generatesVersionedNoiseAndWrapsCoordinates() {
     NoiseVolume noise = NoiseVolume.generate(4, 2, 2, 42);
@@ -108,7 +164,7 @@ class UtilitiesTest {
     NoiseVolume noise = NoiseVolume.generate(2, 2, 1, 0);
     float[] source = {-2, 2, 0.4f, -1, 0.6f, 0.7f, 0.8f, 2};
     byte[] result = Dithering.rgba8(source, 2, 1, noise, 0, new DitherOptions(0, 1, 1, true));
-    assertArrayEquals(new byte[] {0, (byte) 255, 102, 0, 102, 77, 51, (byte) 255}, result);
+    assertArrayEquals(new byte[] {0, (byte) 255, 102, 0, 102, 76, 51, (byte) 255}, result);
     assertThrows(IllegalArgumentException.class, () -> new DitherOptions(Float.NaN, 1, 1, false));
     assertThrows(IllegalArgumentException.class, () -> new DitherOptions(1, 0, 1, false));
     assertThrows(

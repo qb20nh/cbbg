@@ -27,6 +27,21 @@ class FabricSources {
         names.collect { PACKAGE + it + '.java' }
     }
 
+    static Map classicShared(Map target) {
+        String path = 'adapters/fabric/shared/src/main/java'
+        boolean legacy = target.minecraft == '1.18.2'
+        if (target.loader == 'fabric') {
+            List excluded = [PACKAGE + 'compat/sodium/**'] +
+                    classes(MAIN_TARGETS, 'config/gui/WidgetPlatform', 'render/stbn/StbnImagePixels')
+            if (legacy) excluded += classes('platform/Text', 'command/CommandPlatform')
+            return tree(path, [], excluded)
+        }
+        tree(path, classes('Cbbg', 'command/CbbgClientCommands', 'compat/iris/IrisCompat',
+                'compat/renderscale/RenderScaleCompat', 'config/gui/CbbgConfigWidgets', 'platform/Text',
+                'render/stbn/STBNCache', 'render/stbn/STBNGenerator', 'render/stbn/STBNLoader'),
+                legacy ? classes('platform/Text') : [])
+    }
+
     static Map layout(Map target, Map owner) {
         if (!(owner.buildProfile in ['fabric-modern', FABRIC_UPSTREAM])) {
             return null
@@ -39,12 +54,14 @@ class FabricSources {
         result.libraryInputs = [tree('libraries/utilities/src/main'), tree('libraries/fabric/src/main'),
                                 tree("libraries/fabric/src/${owner.renderer}/java"),
                                 tree("libraries/fabric/src/${owner.renderer}/resources")]
+        boolean usesSubpasses = TargetCatalog.usesRenderSubpasses(owner)
         if (owner.renderer == TEXTURE_FORMAT_RENDERER) {
             result.libraryInputs += [tree("libraries/fabric/src/${owner.minecraft}/java"),
                                      tree('libraries/fabric/src/gpu/resources')]
         } else if (owner.renderer == RENDERPEARL_RENDERER) {
-            result.test.java << tree('renderers/renderpearl/src/test/java')
+            result.test.java << tree("renderers/${usesSubpasses ? 'renderpearl-subpass' : 'renderpearl'}/src/test/java")
             result.libraryInputs << tree('libraries/fabric/src/blaze-gpu-format/resources')
+            result.libraryInputs << tree("libraries/fabric/src/${TargetCatalog.renderPearlPipelineSources(owner)}/java")
         }
         List<Map> processed = result.processedGametest.java
         List<String> progress = classes('gametest/mixin/ScenarioProgressMixin',
@@ -64,7 +81,9 @@ class FabricSources {
                     'render/Rgba8Capture', 'render/DitherController',
                     'render/GenerationNotifications', 'render/NotificationPlatform'))
             List<String> compatibility = classes('platform/LoaderPlatform', 'compat/sulkan/SulkanCompat',
-                    'platform/Text', MAIN_TARGETS, 'compat/sodium/CbbgSodiumConfig')
+                    'platform/Text', MAIN_TARGETS, 'compat/sodium/CbbgSodiumConfig',
+                    'command/CbbgClientCommands', 'command/CommandPlatform',
+                    'config/gui/CbbgConfigWidgets', 'config/gui/WidgetPlatform')
             result.main.java << tree('adapters/fabric/shared/src/main/java', compatibility)
             result.main.java << tree('adapters/fabric/modern/src/main/java', compatibility)
             processed << tree(adapter + 'processedGametest/java')
@@ -74,7 +93,7 @@ class FabricSources {
             boolean gl3 = target.renderer == 'gl3'
             boolean sharedLifecycle = textureFormat || gl3
             List<String> groups = (["renderers/${target.renderer}", "adapters/minecraft/${owner.minecraft}",
-                    "adapters/fabric/${owner.minecraft}"] + (target.sourceGroups ?: [])).unique()
+                    "adapters/fabric/${owner.minecraft}"] + (owner.sourceGroups ?: [])).unique()
             if (textureFormat) {
                 groups << 'adapters/minecraft/blaze-texture-format'
             }
@@ -82,11 +101,28 @@ class FabricSources {
                 groups << 'adapters/minecraft/gui-graphics'
             }
             for (String group : groups) {
-                result.main.java << tree(group + '/src/main/java')
-                result.main.resources << tree(group + '/src/main/resources')
-                result.gametest.java << tree(group + '/src/gametest/java')
-                result.gametest.java << tree(group + '/src/parity/java')
-                result.gametest.resources << tree(group + '/src/gametest/resources')
+                List<String> excluded = []
+                List<String> excludedResources = []
+                if (usesSubpasses && group == 'renderers/renderpearl') {
+                    excluded = classes('render/WindowDitherPresentation', 'render/FloatPipelines',
+                            'render/PipelineFormats', 'render/RenderPearlCommands',
+                            'render/VulkanWindowPresentation', 'render/NeutralVignette',
+                            'debug/DebugScreenLine', 'mixin/DebugScreenEntriesMixin',
+                            'mixin/FrontendGpuSurfaceAccessor',
+                            'mixin/FrontendGpuSurfaceMixin', 'mixin/FrontendRenderPassMixin',
+                            'mixin/FrontendPipelineSourceMixin', 'mixin/GlCommandEncoderMixin',
+                            'mixin/HudVignetteMixin', 'mixin/MinecraftMixin', 'mixin/PipelineCacheMixin',
+                            'mixin/RenderSystemPipelineCacheAccessor', 'mixin/VulkanCommandEncoderAccessor',
+                            'mixin/VulkanGpuSurfaceMixin', 'mixin/VulkanRenderPipelineMixin')
+                    excludedResources = ['cbbg.renderpearl.mixins.json', 'cbbg.window.accesswidener']
+                }
+                result.main.java << tree(group + '/src/main/java', [], excluded)
+                result.main.resources << tree(group + '/src/main/resources', [], excludedResources)
+                if (!usesSubpasses || group == 'renderers/renderpearl-subpass') {
+                    result.gametest.java << tree(group + '/src/gametest/java')
+                    result.gametest.java << tree(group + '/src/parity/java')
+                    result.gametest.resources << tree(group + '/src/gametest/resources')
+                }
             }
             result.test.java << tree('adapters/fabric/modern/src/test/java')
             result.test.resources << tree('build-config/fabric-modern/src/test/resources')
@@ -100,9 +136,11 @@ class FabricSources {
                     'render/stbn/StbnImagePixels', 'render/stbn/STBNCache', MAIN_TARGETS),
                     gl3 ? classes(MAIN_TARGETS, 'render/stbn/StbnImagePixels',
                             'config/gui/WidgetPlatform') : [])
-            result.gametest.java << tree('adapters/fabric/shared/src/gametest/java',
-                    sharedLifecycle ? [] : classes('gametest/CbbgConfigScreenGameTest'),
-                    sharedLifecycle ? classes('gametest/ClientTestAccess') : [])
+            if (!usesSubpasses) {
+                result.gametest.java << tree('adapters/fabric/shared/src/gametest/java',
+                        sharedLifecycle ? [] : classes('gametest/CbbgConfigScreenGameTest'),
+                        sharedLifecycle ? classes('gametest/ClientTestAccess') : [])
+            }
             if (sharedLifecycle) {
                 result.main.java << tree('adapters/fabric/modern/src/main/java', classes(
                         'CbbgClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter'),
@@ -131,6 +169,17 @@ class FabricSources {
                 processed << tree("adapters/minecraft/${owner.minecraft}/src/processedGametest/java")
                 result.processedGametest.resources << tree("renderers/${owner.renderer}/src/processedGametest/resources")
                 result.copies.gametest << irisResources
+            } else if (usesSubpasses) {
+                processed << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/java")
+                result.processedGametest.resources << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/resources")
+                processed << tree('renderers/renderpearl-subpass/src/processedGametest/java')
+                processed << tree('renderers/renderpearl/src/processedGametest/java',
+                        classes('gametest/ReleaseBackend', 'gametest/UtilitiesBackend', 'gametest/PackagedReadback'))
+                processed << tree('renderers/renderpearl/src/gametest/java', classes('gametest/mixin/ScenarioProgressMixin'))
+                processed << tree('adapters/fabric/shared/src/processedGametest/java',
+                        classes('gametest/ReleaseMapping', 'gametest/ReleaseGraphics',
+                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                                'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels'))
             } else if (target.id == '26.3-fabric') {
                 processed << tree('renderers/renderpearl/src/processedGametest/java')
                 List<String> shared = classes('gametest/mixin/ScenarioProgressMixin', 'reference/DitherReference',
@@ -164,7 +213,8 @@ class FabricSources {
                     owner.renderer == 'gl3' ? classes('gametest/ReleaseCacheGameTest',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
-                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseControlsGameTest',
+                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseControlsGameTest',
                             'gametest/ReleaseModMenuGameTest', 'gametest/ReleaseIrisGameTest',
                             'gametest/ReleaseGenerationGameTest', 'gametest/ReleaseNotificationsGameTest',
                             'gametest/ReleaseEarlyStartupGameTest', 'gametest/ReleaseStartupPreLaunch',
@@ -189,7 +239,7 @@ class FabricSources {
                     owner.minecraft == MC_1_21_11 ? classes('gametest/mixin/ReleaseNoiseWriteMixin') : [])
         }
         if (owner.buildProfile == FABRIC_UPSTREAM || owner.renderer == RENDERPEARL_RENDERER) {
-            result.main.java << tree('renderers/vulkan/src/main/java')
+            if (!usesSubpasses) result.main.java << tree('renderers/vulkan/src/main/java')
             result.libraryInputs << tree('libraries/fabric/src/vulkan/resources')
             result.main.java << tree('renderers/blaze-texture-format/src/main/java',
                     classes('render/WindowFramebuffer'))
@@ -197,9 +247,11 @@ class FabricSources {
         result.copies.processedGametest << irisResources
         if (owner.renderer == RENDERPEARL_RENDERER) {
             result.main.java << tree('adapters/minecraft/26.1/src/main/java',
-                    classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform'))
-            processed << tree('adapters/fabric/shared/src/processedGametest/java',
-                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                    classes('config/gui/GuiExtractorConfigCanvas') + (usesSubpasses ? [] :
+                            classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform')))
+            if (!usesSubpasses) processed << tree('adapters/fabric/shared/src/processedGametest/java',
+                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseGuiInput',

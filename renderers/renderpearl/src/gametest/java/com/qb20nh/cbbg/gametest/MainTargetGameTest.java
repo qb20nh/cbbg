@@ -25,8 +25,7 @@ public final class MainTargetGameTest implements FabricClientGameTest {
     try (var world = context.worldBuilder().create()) {
       world.getConnection().waitForChunksRender();
       checkFormat(context, GpuFormat.RGBA16_FLOAT);
-      recreate(context, Mode.ENABLED, PixelFormat.RGBA32F, GpuFormat.RGBA32_FLOAT);
-      recreate(context, Mode.DISABLED, PixelFormat.RGBA32F, GpuFormat.RGBA8_UNORM);
+      recreate(context, Mode.DISABLED, PixelFormat.RGBA16F, GpuFormat.RGBA8_UNORM);
       recreate(context, Mode.ENABLED, PixelFormat.RGBA16F, GpuFormat.RGBA16_FLOAT);
       Path screenshot = context.takeScreenshot("cbbg-float-world");
       Path evidence =

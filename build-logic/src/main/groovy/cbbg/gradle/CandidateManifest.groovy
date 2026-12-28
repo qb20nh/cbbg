@@ -3,6 +3,7 @@ package cbbg.gradle
 import org.gradle.api.GradleException
 
 class CandidateManifest {
+    static final Set<String> FORGE_LOADERS = ['forge', 'early-neoforge'].toSet().asImmutable()
     private static final String LIBRARY_SOURCES = 'library_sources'
     private static final String LIBRARY = 'library'
     private static final String LIBRARY_PROVENANCE = 'library_provenance'
@@ -54,6 +55,9 @@ class CandidateManifest {
                 throw new GradleException('Candidate catalog or target selection differs')
             }
             expected = selected
+            if (usesClassicForgeLocks(selected[id]) != record.client_tests.containsKey('runtime_locks')) {
+                throw new GradleException('Candidate runtime locks differ from target loader: ' + id)
+            }
             references(record).each { CandidateFiles.checked(this.file.parentFile, it) }
             Map contract = CandidateFiles.read(CandidateFiles.checked(this.file.parentFile, record.client_tests.contract)) as Map
             if ((contract.product ?: 'cbbg') != identity.product) {
@@ -67,6 +71,14 @@ class CandidateManifest {
                 verifySharedArtifacts(id, records[id], records[specification.artifactOf], data.schema == 3)
             }
         }
+    }
+
+    static Set<String> forgeLoaders(String targetId) {
+        targetId in ['1.7.10-forge', '1.12.2-forge', '1.16.5-forge', '1.18.2-forge', '1.19.2-forge'] ? Collections.singleton('forge') : FORGE_LOADERS
+    }
+
+    static boolean usesClassicForgeLocks(Map target) {
+        target.loader == 'forge' && target.buildProfile != 'forge-modern'
     }
 
     private static void verifySharedArtifacts(String id, Map record, Map owner, boolean processed) {
@@ -113,9 +125,20 @@ class CandidateManifest {
                 (target.containsKey(LIBRARY) ? [LIBRARY, LIBRARY_SOURCES] : []) +
                 (target.containsKey(LIBRARY_PROVENANCE) ? [LIBRARY_PROVENANCE] : []) +
                 (target.containsKey('sbom') ? ['sbom'] : [])).collect { target[it] as Map } +
-                ['catalog', 'contract', 'ordinary_metadata', 'runtime_lock', 'dependency_lock'].collect { tests[it] as Map } +
+                testInputs(tests, target.id as String) +
                 tests.drivers.values().collect { it as Map } +
                 (tests.containsKey('test_dependencies') ? [tests.test_dependencies as Map] : [])
+    }
+    private static List<Map> testInputs(Map tests, String targetId) {
+        List<Map> common = [tests.catalog as Map, tests.contract as Map]
+        if (!tests.containsKey('runtime_locks')) {
+            return common + ['ordinary_metadata', 'runtime_lock', 'dependency_lock'].collect { tests[it] as Map }
+        }
+        if (!(tests.runtime_locks instanceof Map) || tests.runtime_locks.keySet() != forgeLoaders(targetId) ||
+                ['ordinary_metadata', 'runtime_lock', 'dependency_lock'].any { tests.containsKey(it) }) {
+            throw new GradleException('Candidate requires the exact runtime locks for ' + targetId)
+        }
+        common + tests.runtime_locks.values().collect { it as Map }
     }
 
     Map verifyPackages(File sourceRoot) {

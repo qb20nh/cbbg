@@ -41,46 +41,38 @@ public final class MainTargetsGameTest implements FabricClientGameTest {
             });
     try {
       for (var mode : new CbbgConfig.Mode[] {CbbgConfig.Mode.ENABLED, CbbgConfig.Mode.DISABLED}) {
-        for (var precision :
-            new CbbgConfig.PixelFormat[] {
-              CbbgConfig.PixelFormat.RGBA32F, CbbgConfig.PixelFormat.RGBA16F
-            }) {
-          var previous = context.computeOnClient(client -> live.getColorTexture());
-          LoggerFactory.getLogger("cbbg-test")
-              .info("MainTargets transition mode={} precision={}", mode, precision);
-          context.runOnClient(
-              client -> {
-                CbbgConfig.setMode(mode);
-                CbbgConfig.setPixelFormat(precision);
-              });
-          context.waitTicks(3);
-          context.runOnClient(
-              client -> {
-                GpuFormat expected =
-                    !mode.isActive()
-                        ? GpuFormat.RGBA8_UNORM
-                        : precision == CbbgConfig.PixelFormat.RGBA32F
-                            ? GpuFormat.RGBA32_FLOAT
-                            : GpuFormat.RGBA16_FLOAT;
-                if (Objects.requireNonNull(live.getColorTexture()).getFormat() != expected
-                    || !Objects.requireNonNull(previous).isClosed()
-                    || live.width != 16
-                    || live.height != 8) {
-                  throw new AssertionError(
-                      "Secondary main target did not follow the precision policy");
-                }
-                if (closed.getColorTexture() != null) {
-                  throw new AssertionError("Precision change resurrected a destroyed target");
-                }
-                if (custom.getColorTexture() != customColor
-                    || custom.getDepthTexture() != customDepth
-                    || Objects.requireNonNull(customColor).getFormat() != GpuFormat.RGBA8_UNORM) {
-                  throw new AssertionError("Precision change mutated a mod-owned framebuffer");
-                }
-              });
-          LoggerFactory.getLogger("cbbg-test")
-              .info("MainTargets transition verified mode={} precision={}", mode, precision);
-        }
+        var precision = CbbgConfig.PixelFormat.RGBA16F;
+        var previous = context.computeOnClient(client -> live.getColorTexture());
+        LoggerFactory.getLogger("cbbg-test")
+            .info("MainTargets transition mode={} precision={}", mode, precision);
+        context.runOnClient(
+            client -> {
+              CbbgConfig.setMode(mode);
+              CbbgConfig.setPixelFormat(precision);
+            });
+        context.waitTicks(3);
+        context.runOnClient(
+            client -> {
+              GpuFormat expected =
+                  !mode.isActive() ? GpuFormat.RGBA8_UNORM : GpuFormat.RGBA16_FLOAT;
+              if (Objects.requireNonNull(live.getColorTexture()).getFormat() != expected
+                  || !Objects.requireNonNull(previous).isClosed()
+                  || live.width != 16
+                  || live.height != 8) {
+                throw new AssertionError(
+                    "Secondary main target did not follow the precision policy");
+              }
+              if (closed.getColorTexture() != null) {
+                throw new AssertionError("Precision change resurrected a destroyed target");
+              }
+              if (custom.getColorTexture() != customColor
+                  || custom.getDepthTexture() != customDepth
+                  || Objects.requireNonNull(customColor).getFormat() != GpuFormat.RGBA8_UNORM) {
+                throw new AssertionError("Precision change mutated a mod-owned framebuffer");
+              }
+            });
+        LoggerFactory.getLogger("cbbg-test")
+            .info("MainTargets transition verified mode={} precision={}", mode, precision);
       }
       context.runOnClient(
           client -> {

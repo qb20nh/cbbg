@@ -65,5 +65,9 @@ class DitherReferenceTest {
     assertEquals(96, DitherReference.channel(storedHalfFloat, 247, 2, 0, 960, false));
     assertEquals(97, DitherReference.shaderChannel(storedHalfFloat, 247, 2, 0, 960, false));
     assertEquals(158, DitherReference.shaderChannel(storedHalfFloat, 247, 2, 480, 960, true));
+
+    // The unblurred menu screenshot reaches 127.5 in the shader at noise byte 191.
+    assertEquals(127, DitherReference.channel(511f / 1024, 191, 1, 13, 960, false));
+    assertEquals(128, DitherReference.shaderChannel(511f / 1024, 191, 1, 13, 960, false));
   }
 }

@@ -199,6 +199,42 @@ class FabricCompatibilityProbeTest {
         assertEquals(2, runs)
     }
 
+    @Test void runsTheLegacyDriverOnAnExistingXDisplay() {
+        File api = new File(directory, 'legacy-api.jar')
+        api.text = 'locked API'
+        File runtime = new File(directory, 'runtime')
+        File lock = new File(directory, 'dependencies.json')
+        File xdgRuntime = new File(directory, 'xdg')
+        assertTrue(xdgRuntime.mkdir())
+        Map spec = [root: directory, output: directory,
+                    target: [id: '1.7.10-legacy-fabric', loader: 'legacy-fabric'],
+                    runtime: [directory: runtime, lock: new File(directory, 'runtime.json')],
+                    python: new File(directory, 'python'), java: new File(directory, 'java8'),
+                    candidate: new File(directory, 'cbbg.jar'), driver: new File(directory, 'legacy-driver.jar'),
+                    api: api, dependencyLock: lock, optionalMods: [:], profile: 'none',
+                    backend: 'opengl', strict: true, manageDisplay: false,
+                    displayDirectory: xdgRuntime, xDisplay: ':7']
+        Map result = FabricCompatibilityProbe.execute(spec) { List args, File log ->
+            assertEquals(':7', args[args.indexOf('--x-display') + 1])
+            assertEquals(xdgRuntime, args[args.indexOf('--xdg-runtime-dir') + 1])
+            assertEquals(spec.java, args[args.indexOf('--java') + 1])
+            assertEquals(spec.driver, args[args.indexOf('--driver') + 1])
+            assertEquals(lock, args[args.indexOf('--dependency-lock') + 1])
+            assertFalse(args.any { it in ['--wayland-display', '--classic-scenario', '--gametest-api',
+                                          '--loader-version', '--fabric-api-version', '--test-dependency-minimums'] })
+            File game = args[args.indexOf('--game-dir') + 1] as File
+            assertTrue(game.mkdirs())
+            new File(game, 'probe.json').text = JsonOutput.toJson([exitCode: 0, scenarios: [ok: true]])
+            log.text = 'Legacy Fabric probe completed'
+            0
+        }
+        assertEquals('passed', result.status)
+        assertTrue(xdgRuntime.isDirectory())
+        assertThrows(GradleException) {
+            FabricCompatibilityProbe.launcherCommand(spec + [strict: false], directory, lock, xdgRuntime, ':7', true)
+        }
+    }
+
     @Test void executesThePinnedRuntimeCommandAndClassifiesReceipts() {
         File api = new File(directory, 'api.jar')
         File gametest = new File(directory, 'gametest.jar')

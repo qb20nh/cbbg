@@ -19,6 +19,16 @@ class TargetCatalog {
         target.renderer == 'renderpearl' ? '#include' : '#moj_import'
     }
 
+    static boolean usesRenderSubpasses(Map target) {
+        target.renderer == 'renderpearl' &&
+                (target.minecraft == '26.4' || target.minecraft.startsWith('26.4.') ||
+                        target.minecraft.startsWith('26.4-'))
+    }
+
+    static String renderPearlPipelineSources(Map target) {
+        usesRenderSubpasses(target) ? 'renderpearl-subpass' : 'renderpearl-single-pass'
+    }
+
     static TargetCatalog read(File file) {
         Object parsed = CandidateFiles.read(file)
         if (!(parsed instanceof Map)) {
@@ -100,9 +110,17 @@ class TargetCatalog {
                 for (Object item : profiles.entrySet()) {
                     Map.Entry profile = (Map.Entry) item
                     Object supported = profile.value
+                    List available = backends
+                    if (profile.key == 'vulkanmod') {
+                        if (target.buildProfile != 'fabric-classic' || !target.dependencies?.vulkanMod ||
+                                !(target.dependencies?.vulkanModSha512 ==~ /[0-9a-f]{128}/)) {
+                            throw new IllegalArgumentException('VulkanMod compatibility requires a pinned classic Fabric adapter: ' + id)
+                        }
+                        available = ['vulkan']
+                    }
                     if (!(profile.key instanceof String) || !profile.key ||
                             !(supported instanceof List) || supported.isEmpty() ||
-                            supported.any { !(it instanceof String) || !backends.contains(it) } ||
+                            supported.any { !(it instanceof String) || !available.contains(it) } ||
                             supported.size() != supported.toSet().size()) {
                         throw new IllegalArgumentException('Invalid compatibility backends: ' + id)
                     }
@@ -131,9 +149,12 @@ class TargetCatalog {
             it.containsKey('compatibleMinecraft') || it.containsKey('minecraftDependency')
         }) {
             if (!owner.containsKey('compatibleMinecraft')) {
+                def preview = owner.minecraft =~ /^([0-9]+\.[0-9]+)-(snapshot|pre)-([0-9]+)$/
+                boolean exactPreview = !owner.implemented && preview.matches() &&
+                        owner.minecraftDependency == "${preview[0][1]}-${preview[0][2] == 'snapshot' ? 'alpha' : 'pre'}.${preview[0][3]}"
+                boolean minorRange = owner.minecraft ==~ /[0-9]+\.[0-9]+/
                 if (owner.loader != FABRIC || owner.artifactOf != null ||
-                        !(owner.minecraft ==~ /[0-9]+\.[0-9]+/) ||
-                        owner.minecraftDependency != '~' + owner.minecraft) {
+                        !(exactPreview || (minorRange && owner.minecraftDependency == '~' + owner.minecraft))) {
                     throw new IllegalArgumentException('Invalid Minecraft dependency: ' + owner.id)
                 }
                 continue

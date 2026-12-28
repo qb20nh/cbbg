@@ -32,10 +32,9 @@ class LegacyCommandCompletionTest {
 
   @Test
   void precisionCompletionExcludesFallbackFormatAndFiltersPrefix() {
-    assertFalse(
-        Objects.requireNonNull(LegacyCommandGrammar.suggest("/cbbg format set ", true))
-            .contains("rgba8"));
+    assertEquals(Arrays.asList("rgba16f"), LegacyCommandGrammar.suggest("/cbbg format set ", true));
     assertEquals(
-        Arrays.asList("rgba32f"), LegacyCommandGrammar.suggest("/cbbg format set RGBA3", true));
+        java.util.Collections.emptyList(),
+        LegacyCommandGrammar.suggest("/cbbg format set RGBA3", true));
   }
 }

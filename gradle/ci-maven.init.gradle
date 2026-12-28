@@ -1,0 +1,26 @@
+// Installed only on CI runners. Keep other repositories in their declared order.
+// These Gradle plugins are published on the Plugin Portal only. A Central 429
+// would otherwise abort resolution before Gradle reaches the portal.
+def excludePortalPlugins = {
+    excludeModule('net.ltgt.gradle', 'gradle-errorprone-plugin')
+    excludeModule('org.cyclonedx', 'cyclonedx-gradle-plugin')
+}
+def mirrorCentral = { repositories ->
+    repositories.withType(MavenArtifactRepository).whenObjectAdded { repo ->
+        if (repo.name == 'MavenRepo' && repo.url.toString() == 'https://repo.maven.apache.org/maven2/') {
+            repo.content(excludePortalPlugins)
+            def central = repo.url
+            repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            // Gradle normally looks for jars only where it found the metadata.
+            repo.artifactUrls central
+            repositories.maven {
+                name = 'MavenCentralFallback'
+                url = central
+                content(excludePortalPlugins)
+            }
+        }
+    }
+}
+
+beforeSettings { settings -> mirrorCentral(settings.pluginManagement.repositories) }
+beforeProject { project -> mirrorCentral(project.repositories) }

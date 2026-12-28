@@ -30,6 +30,7 @@ dependencies {
     add(remappedGame ? 'modImplementation' : 'implementation', "net.fabricmc:fabric-loader:${target.dependencies.loader}")
     implementation "com.qb20nh:cbbg-utilities:${libraryVersion}"
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
+    if (target.renderer in ['gl3', 'blaze-gpu-format']) compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly 'org.jspecify:jspecify:1.0.1'
 }
 java {
@@ -40,6 +41,13 @@ tasks.withType(JavaCompile).configureEach { options.release = target.java as int
 tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
 sourceSets.main.java.srcDirs = ["src/${target.renderer}/java"]
 if (target.renderer == 'blaze-texture-format') sourceSets.main.java.srcDir "src/${target.minecraft}/java"
+if (target.renderer == 'renderpearl') {
+    sourceSets.main.java.srcDir "src/${cbbg.gradle.TargetCatalog.renderPearlPipelineSources(target)}/java"
+}
+tasks.withType(Javadoc).configureEach {
+    exclude 'com/qb20nh/cbbg/render/CbbgShaders.java', 'com/qb20nh/cbbg/render/DitherPipelines.java'
+}
+
 sourceSets.main.resources.srcDirs = ['src/main/resources', "src/${target.renderer}/resources"]
 if (target.renderer in ['blaze-gpu-format', 'renderpearl']) sourceSets.main.resources.srcDir 'src/vulkan/resources'
 tasks.named('processResources') {
@@ -124,8 +132,20 @@ if (remappedGame) {
     }
     releaseOptimization.outputJar.set(remapped.flatMap { it.archiveFile })
 }
+def developmentJar = tasks.named(remappedGame ? 'remapJar' : 'jar')
 tasks.register('developmentRuntimeJar') {
-    dependsOn tasks.named(remappedGame ? 'remapJar' : 'jar')
+    dependsOn developmentJar
+}
+tasks.register('libraryDev', Sync) {
+    group = 'build'
+    dependsOn tasks.named('check')
+    into layout.buildDirectory.dir('dev')
+    from(developmentJar.flatMap { it.archiveFile }) {
+        rename { "cbbg-lib-${project.version}-dev.jar" }
+    }
+    from(tasks.named('sourcesJar', Jar).flatMap { it.archiveFile }) {
+        rename { "cbbg-lib-${project.version}-dev-sources.jar" }
+    }
 }
 configurations.create('releaseElements') {
     canBeResolved = false

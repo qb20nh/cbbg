@@ -1,0 +1,22 @@
+pluginManagement {
+    includeBuild('../../build-logic')
+    repositories {
+        mavenCentral()
+        maven {
+            url = 'https://maven.minecraftforge.net/'
+            content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
+        }
+        maven {
+            url = 'https://repo.spongepowered.org/repository/maven-public/'
+            content { includeGroupByRegex 'org\\.spongepowered(\\..*)?' }
+        }
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'cbbg-forge-classic'
+includeBuild('../../libraries/utilities') { name = 'cbbg-utilities' }
+include 'core', 'core:rendering', 'core:legacy'
+project(':core').projectDir = file('../../core')
+project(':core:rendering').projectDir = file('../../core/rendering')
+project(':core:legacy').projectDir = file('../../core/legacy')

@@ -21,10 +21,10 @@ class CbbgConfigScreenTest {
 
   @Test
   void seedInput_acceptsSignedLongsAndEmptyDefault() {
-    Assertions.assertEquals(0L, CbbgConfigScreen.parseSeed(""));
-    Assertions.assertEquals(-123L, CbbgConfigScreen.parseSeed("-123"));
-    Assertions.assertEquals(Long.MIN_VALUE, CbbgConfigScreen.parseSeed("-9223372036854775808"));
-    Assertions.assertEquals(Long.MAX_VALUE, CbbgConfigScreen.parseSeed("9223372036854775807"));
+    Assertions.assertEquals(0L, CbbgConfigWidgets.parseSeed(""));
+    Assertions.assertEquals(-123L, CbbgConfigWidgets.parseSeed("-123"));
+    Assertions.assertEquals(Long.MIN_VALUE, CbbgConfigWidgets.parseSeed("-9223372036854775808"));
+    Assertions.assertEquals(Long.MAX_VALUE, CbbgConfigWidgets.parseSeed("9223372036854775807"));
   }
 
   @Test
@@ -34,14 +34,14 @@ class CbbgConfigScreenTest {
           "abc", "1-2", "--1", "-", "+1", " 1", "1.5", "9223372036854775808", "-9223372036854775809"
         }) {
       Assertions.assertThrows(
-          NumberFormatException.class, () -> CbbgConfigScreen.parseSeed(text), text);
+          NumberFormatException.class, () -> CbbgConfigWidgets.parseSeed(text), text);
     }
   }
 
   @Test
   void powerOfTwoSlider_mapsToPowersOfTwo() throws Exception {
     Class<?> sliderClass =
-        Class.forName("com.qb20nh.cbbg.config.gui.CbbgConfigScreen$PowerOfTwoSlider");
+        Class.forName("com.qb20nh.cbbg.config.gui.CbbgConfigWidgets$PowerOfTwoSlider");
     Constructor<?> ctor =
         sliderClass.getDeclaredConstructor(
             int.class,
@@ -71,7 +71,8 @@ class CbbgConfigScreenTest {
 
   @Test
   void floatSlider_clampsInputAndFormatsTwoDecimals() throws Exception {
-    Class<?> sliderClass = Class.forName("com.qb20nh.cbbg.config.gui.CbbgConfigScreen$FloatSlider");
+    Class<?> sliderClass =
+        Class.forName("com.qb20nh.cbbg.config.gui.CbbgConfigWidgets$FloatSlider");
     Constructor<?> ctor =
         sliderClass.getDeclaredConstructor(
             int.class,

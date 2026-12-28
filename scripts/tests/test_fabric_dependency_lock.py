@@ -84,12 +84,14 @@ class DependencyLockTests(unittest.TestCase):
             verify_dependencies(self.target, 'sodium', paths, self.lock)
         verify_dependencies(self.target, 'iris+renderscale', self.paths, self.lock)
 
-    def test_committed_release_locks_cover_every_declared_profile(self):
+    def test_committed_dependency_locks_cover_every_declared_profile(self):
         root = Path(__file__).resolve().parents[2]
         catalog = json.loads((root / 'targets.json').read_text())
         for target in catalog['targets']:
             path = root / 'runtime-locks' / (target['id'] + '-mods.json')
-            if not target.get('implemented') or target['loader'] != 'fabric':
+            if target['loader'] != 'fabric':
+                continue
+            if not target.get('implemented') and target['id'] != '1.20.1-fabric':
                 continue
             lock = json.loads(path.read_text())
             for profile in target['compatibilityProfiles']:
@@ -109,7 +111,14 @@ class DependencyLockTests(unittest.TestCase):
                 self.assertEqual(set(entries), {'fabricApi', 'sodium', 'immediatelyFast'})
                 self.assertEqual(target['compatibilityProfiles']['sodium+immediatelyfast'], ['opengl'])
 
-    def test_chatpatches_requires_yacl(self):
+    def test_chatpatches_without_a_yacl_pin(self):
+        self.target['dependencies']['chatPatches'] = 'pin'
+        self.target['compatibilityProfiles']['chatpatches'] = ['opengl']
+        self.lock['dependencies']['chatPatches'] = dict(self.lock['dependencies']['fabricApi'])
+        paths = dict.fromkeys(('fabricApi', 'chatPatches'), self.jar)
+        verify_dependencies(self.target, 'chatpatches', paths, self.lock)
+
+    def test_chatpatches_requires_pinned_yacl(self):
         self.target['dependencies'].update(chatPatches='pin', yacl='pin')
         self.target['compatibilityProfiles']['chatpatches'] = ['opengl']
         for name in ('chatPatches', 'yacl'):

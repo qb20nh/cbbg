@@ -123,7 +123,10 @@ class ReleasePlugin implements Plugin<Project> {
         }
         task('packageReleaseEvidence', 'Package SBOM, mappings and GitHub build provenance.') {
             File manifest = input(CANDIDATE_PROPERTY)
-            ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            Map report = ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            if (project.providers.gradleProperty(OUTPUT_PROPERTY).isPresent()) {
+                CandidateFiles.writeNew(input(OUTPUT_PROPERTY), report)
+            }
             CandidateManifest candidate = new CandidateManifest(manifest)
             candidate.records.keySet().each { ReleaseEvidence.assemble(candidate, it) }
         }
@@ -148,9 +151,8 @@ class ReleasePlugin implements Plugin<Project> {
                 }
                 File weston = System.getenv('PATH').tokenize(File.pathSeparator)
                         .collect { new File(it, 'weston') }.find { it.canExecute() }
-                if (weston == null) {
-                    throw new GradleException('Fresh candidate acceptance displays require Weston')
-                }
+                String xDisplay = project.providers.gradleProperty('acceptanceXDisplay').orNull
+                String xdgRuntime = System.getenv('XDG_RUNTIME_DIR')
                 String selection = project.providers.gradleProperty(TARGETS_PROPERTY).orElse(project.providers.gradleProperty(TARGET_PROPERTY)).orNull
                 if (project.providers.gradleProperty(TARGETS_PROPERTY).isPresent() && project.providers.gradleProperty(TARGET_PROPERTY).isPresent()) {
                     throw new GradleException('Use either -Ptarget or -Ptargets')
@@ -158,8 +160,11 @@ class ReleasePlugin implements Plugin<Project> {
                 Map options = [root: source(), candidate: manifest, output: output,
                                reuse: ([optional('acceptanceReuse')] + paths('acceptanceReuse').values()).findAll { it != null },
                                python: project.file(required('acceptancePython')).absoluteFile,
-                               java21: input('acceptanceJava21'), java25: input('acceptanceJava25'),
+                               java8: optional('acceptanceJava8'), java17: optional('acceptanceJava17'),
+                               java21: optional('acceptanceJava21'),
+                               java25: optional('acceptanceJava25'),
                                weston: weston, eglVendor: optional('acceptanceEglVendorFile'),
+                               xDisplay: xDisplay, displayDirectory: xdgRuntime ? new File(xdgRuntime) : null,
                                sharedRuntime: optional('acceptanceSharedRuntime'), runtimes: paths('acceptanceRuntime'),
                                gametestApis: paths('acceptanceGametestApi'), seedCaches: paths('acceptanceSeedZeroCache'),
                                workers: project.providers.gradleProperty('acceptanceWorkers').getOrElse('1').toInteger()]
@@ -171,8 +176,8 @@ class ReleasePlugin implements Plugin<Project> {
                     options.targets = selection.split(',', -1).toList()
                 }
                 FabricCandidateAcceptance.execute(options, run) { Map spec ->
-                    project.logger.lifecycle('Candidate acceptance: {} {} {} (startup={}, restart={})',
-                            spec.target.id, spec.profile, spec.backend, spec.startupMode, spec.restart)
+                    project.logger.lifecycle('Candidate acceptance: {} {} {} (scenario={}, startup={}, restart={})',
+                            spec.target.id, spec.profile, spec.backend, spec.classicScenario, spec.startupMode, spec.restart)
                     FabricCompatibilityProbe.execute(spec) { List command, File log ->
                         def stdout = new ByteArrayOutputStream()
                         def stderr = new ByteArrayOutputStream()
@@ -215,16 +220,25 @@ class ReleasePlugin implements Plugin<Project> {
             }
             def arguments = [tag, required('repo'), source(), input(ASSETS_KEY), input(OUTPUT_PROPERTY),
                              input(GITHUB_OUTPUT_PROPERTY), project.providers.gradleProperty('services').getOrElse('both'), run]
+            Map selection = [:]
+            if (project.providers.gradleProperty('publicationTarget').present || project.providers.gradleProperty('preflightDigest').present) {
+                selection = [target: required('publicationTarget'), digest: required('preflightDigest')]
+            }
             if (tag.contains('+mc') && !CandidateFiles.targetedRelease(tag)) {
-                ReleaseChecks.prepareLegacyPublication(*arguments)
+                ReleaseChecks.prepareLegacyPublication(*(arguments + [null, selection]))
             } else {
-                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true']))
+                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true', selection]))
             }
         }
         task('selectPublication', 'Recheck release files and select one artifact for upload.') {
             ReleaseChecks.selectPublication(required(RELEASE), required('repo'), source(), input(ASSETS_KEY),
                     input(PUBLICATION_METADATA_PROPERTY), required(TARGET_PROPERTY), input(GITHUB_OUTPUT_PROPERTY), run,
                     null, project.providers.gradleProperty('services').getOrElse('both'))
+        }
+        task('planModrinthUploads', 'Check every Modrinth retry plan without uploading.') {
+            Publication.planAll(input(ASSETS_KEY), input(PUBLICATION_METADATA_PROPERTY), source()).each { plan ->
+                project.logger.lifecycle('Modrinth {}: {} {}', plan.target, plan.action, plan.version_number)
+            }
         }
         task('planCurseForgeUploads', 'Check saved receipts and select one complete CurseForge upload family.') {
             File metadataFile = input(PUBLICATION_METADATA_PROPERTY)

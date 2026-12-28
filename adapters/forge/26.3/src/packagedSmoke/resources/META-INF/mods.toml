@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[66,)"
+license="MIT"
+
+[[mods]]
+modId="cbbg_smoke"
+version="0.0.0"
+displayName="CBBG local Forge smoke fixture"
+
+[[dependencies.cbbg_smoke]]
+modId="cbbg"
+mandatory=true
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"

@@ -24,7 +24,7 @@ final class ReleaseNoiseInput {
                     null,
                     "java.lang.ThreadLocal FORCED"));
     Integer previous = format.get();
-    format.set(GL30.GL_RGBA32F);
+    format.set(GL30.GL_RGBA16F);
     try {
       return RenderSystem.getDevice()
           .createTexture(
@@ -60,8 +60,8 @@ final class ReleaseNoiseInput {
       try {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, gl.glId());
         if (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
-            != GL30.GL_RGBA32F)
-          throw new AssertionError("Noise input was not allocated as RGBA32F");
+            != GL30.GL_RGBA16F)
+          throw new AssertionError("Noise input was not allocated as RGBA16F");
       } finally {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, binding);
       }

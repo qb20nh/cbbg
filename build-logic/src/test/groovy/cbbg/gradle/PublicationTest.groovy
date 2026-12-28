@@ -65,6 +65,21 @@ class PublicationTest {
         assertEquals('fabric-api:requiredDependency', record.curseforge.relations)
         assertEquals('release', record.modrinth.version_type)
     }
+    @Test
+    void publishesLegacyFabricWithTheLegacyApiAndPlatformLoaderNames() {
+        for (String minecraft : ['1.7.10', '1.12.2']) {
+            fixture = CandidateFixture.create(new File(directory, minecraft), true, false,
+                    minecraft, null, 'legacy-fabric')
+            Map record = metadata().records[0]
+            assertEquals([minecraft + '-legacy-fabric'], record.targets)
+            assertEquals([minecraft], record.modrinth.game_versions)
+            assertEquals(['legacy-fabric'], record.modrinth.loaders)
+            assertEquals('1.4.0+mc' + minecraft + '-legacy-fabric', record.modrinth.version_number)
+            assertEquals(['legacy-fabric-api'], record.modrinth.required_projects)
+            assertEquals([minecraft, 'Java 8', 'Fabric', 'Environment:Client'], record.curseforge.version_labels)
+            assertEquals('legacy-fabric-api:requiredDependency', record.curseforge.relations)
+        }
+    }
 
     @Test
     void targetReleaseKeepsStableChannelAndArtifactVersion() {
@@ -397,6 +412,31 @@ class PublicationTest {
             }
             return [id: 'UBlXUQbC', slug: 'cbbg']
         }
+    }
+
+    @Test
+    void preflightChecksAllOwnersAgainstOneFreshProjectAndVersionList() {
+        fixture = SharedPublicationFixture.multiple(new File(directory, 'batch'))
+        Map value = metadata()
+        writeMetadata(value)
+        List<String> urls = []
+        List plans = Publication.planAll(fixture.bundle, publication, fixture.root, fetch([], urls))
+        assertEquals(['26.3-fabric', '26.2-fabric'], plans*.target)
+        assertEquals(['upload', 'upload'], plans*.action)
+        assertEquals(2, urls.size())
+        assertEquals(1, urls.count { it.endsWith('/version') })
+        // The next invocation must see a conflict on the second owner.
+        Map old = [version_number: value.records[1].modrinth.version_number, name: 'different']
+        fails('different metadata') {
+            Publication.planAll(fixture.bundle, publication, fixture.root, fetch([old], urls))
+        }
+        assertEquals(4, urls.size())
+        value.records[1].modrinth.version_name = 'tampered'
+        writeMetadata(value)
+        fails('checked candidate') {
+            Publication.planAll(fixture.bundle, publication, fixture.root, fetch([], urls))
+        }
+        assertEquals(4, urls.size())
     }
 
     @Test
@@ -785,6 +825,7 @@ curseforge_project_id=1408371
         assertEquals('upload', result.action)
         assertEquals('1.4.0+mc26.2', result.version_number)
         assertFalse(result.containsKey('manifest_sha256'))
+        assertEquals([result], Publication.planAll(assets, legacyMetadata, root, fetch([], [])))
         fails('selected target') {
             Publication.plan(null, legacyMetadata, 'wrong', root, fetch([], []), assets)
         }
