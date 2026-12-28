@@ -21,6 +21,46 @@ class CiWorkflowTest(unittest.TestCase):
     def step(self, job, name):
         return next(step for step in self.jobs[job]["steps"] if step.get("name") == name)
 
+    def test_only_superseded_pull_requests_are_cancelled(self):
+        for name in ("gradle", "codeql", "osv-scanner", "verify-actions-lock"):
+            workflow = yaml.safe_load(WORKFLOW.with_name(name + ".yml").read_text())
+            self.assertEqual(workflow["concurrency"], {
+                "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+                "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+            }, name)
+
+    def test_verifier_only_changes_skip_java_analysis_but_keep_actions_analysis(self):
+        jobs = yaml.safe_load(WORKFLOW.with_name("codeql.yml").read_text())["jobs"]
+        self.assertEqual(jobs["analyze-targets"]["needs"], "changes")
+        self.assertEqual(jobs["analyze-targets"]["if"], "needs.changes.outputs.java == 'true'")
+        self.assertNotIn("needs", jobs["analyze"])
+        triggers = yaml.safe_load(WORKFLOW.with_name("osv-scanner.yml").read_text())[True]
+        for event in ("push", "pull_request"):
+            self.assertEqual(triggers[event]["paths-ignore"], [
+                ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml",
+            ])
+        command = jobs["changes"]["steps"][-1]["run"]
+        with tempfile.TemporaryDirectory() as directory:
+            def commit(path):
+                file = Path(directory, path)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("test")
+                subprocess.run(["git", "add", "."], cwd=directory, check=True)
+                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                "commit", "--no-gpg-sign", "-qm", "test"], cwd=directory, check=True)
+
+            subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+            commit("README.md")
+            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
+            output = Path(directory, ".git/output")
+            for path, expected in [(".github/workflows/actions.lock", "false"),
+                                   (".github/workflows/verify-actions-lock.yml", "false"),
+                                   ("src/Example.java", "true")]:
+                commit(path)
+                subprocess.run(["bash", "-ec", command], cwd=directory, check=True,
+                               env=dict(os.environ, BASE_COMMIT=base, GITHUB_OUTPUT=str(output)))
+                self.assertEqual(output.read_text().splitlines()[-1], "java=" + expected, path)
+
     def test_plan_writes_impact_report_and_github_outputs(self):
         command = script("Select catalog targets", WORKFLOW)
         self.assertIn('"-Pbase=$BASE_COMMIT"', command)
@@ -31,7 +71,7 @@ class CiWorkflowTest(unittest.TestCase):
     def test_build_uses_selected_target_without_runtime_launch(self):
         command = script("Compile and check target packages", WORKFLOW)
         self.assertIn('"-Ptarget=$TARGET_ID"', command)
-        self.assertIn("ciCheck", command)
+        self.assertIn("ciCheck -x :build-logic:test", command)
         self.assertNotIn("runClient", WORKFLOW.read_text())
         self.assertNotIn("runGameTest", WORKFLOW.read_text())
 

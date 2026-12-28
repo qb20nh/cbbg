@@ -84,7 +84,7 @@ class WorkflowRoutingTest(unittest.TestCase):
     def test_codeql_has_one_java_job_and_keeps_historical_coverage(self):
         workflow = yaml.safe_load((WORKFLOWS / "codeql.yml").read_text())
         jobs = workflow["jobs"]
-        self.assertEqual(set(jobs), {"analyze-targets", "analyze"})
+        self.assertEqual(set(jobs), {"changes", "analyze-targets", "analyze"})
         java = jobs["analyze-targets"]
         self.assertNotIn("strategy", java)
         steps = java["steps"]

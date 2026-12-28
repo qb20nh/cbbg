@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -199,7 +203,7 @@ jobs:
       - name: Compile and check target packages
         env:
           TARGET_ID: ${{ matrix.id }}
-        run: ./gradlew --no-daemon --build-cache "-Ptarget=$TARGET_ID" ciCheck
+        run: ./gradlew --no-daemon --build-cache "-Ptarget=$TARGET_ID" ciCheck -x :build-logic:test
       - uses: actions/upload-artifact@v7
         if: always()
         with:

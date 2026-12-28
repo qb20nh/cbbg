@@ -3,12 +3,18 @@ name: OSV-Scanner
 on:
   pull_request:
     branches: [main]
+    paths-ignore: [.github/workflows/actions.lock, .github/workflows/verify-actions-lock.yml]
   merge_group:
     branches: [main]
   schedule:
     - cron: '22 13 * * 4'
   push:
     branches: [main]
+    paths-ignore: [.github/workflows/actions.lock, .github/workflows/verify-actions-lock.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

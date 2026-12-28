@@ -8,11 +8,37 @@ on:
   schedule:
     - cron: '18 12 * * 1'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      java: ${{ steps.scope.outputs.java }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_COMMIT" ]] && git diff --quiet --no-renames "$BASE_COMMIT" HEAD -- . \
+              ':(exclude).github/workflows/actions.lock' ':(exclude).github/workflows/verify-actions-lock.yml'; then
+            echo 'java=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'java=true' >> "$GITHUB_OUTPUT"
+          fi
+
   analyze-targets:
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
     name: Analyze (java-kotlin)
     runs-on: ubuntu-latest
     permissions:
