@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "Réduction de la profondeur de couleur avec tramage STBN.",
   "cbbg.config.notify.chat": "Notif chat",
   "cbbg.config.notify.toast": "Notif toast",
+  "cbbg.config.preload_pipelines": "Préchargement GPU",
+  "cbbg.config.tooltip.preload_pipelines": "Prépare les pipelines de rendu pendant le chargement pour limiter les saccades en jeu. Peut allonger le chargement et utiliser plus de mémoire vidéo. Prend effet au prochain rechargement des ressources ou redémarrage.",
   "cbbg.config.seed.label": "Graine",
   "cbbg.config.size.label": "Taille",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg désactivé suite à une erreur de rendu (voir le journal)",

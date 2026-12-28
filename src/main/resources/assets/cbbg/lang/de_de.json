@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "Farbbittiefen-Reduktion mit STBN-Dithering.",
   "cbbg.config.notify.chat": "Chat-Hinweis",
   "cbbg.config.notify.toast": "Toast-Hinweis",
+  "cbbg.config.preload_pipelines": "Pipelines vorladen",
+  "cbbg.config.tooltip.preload_pipelines": "Bereitet Render-Pipelines beim Laden vor, um Ruckler im Spiel zu verringern. Kann die Ladezeit und den Grafikspeicherbedarf erhöhen. Gilt ab dem nächsten Neuladen der Ressourcen oder Neustart.",
   "cbbg.config.seed.label": "Seed",
   "cbbg.config.size.label": "Größe",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg wegen Renderfehler deaktiviert (siehe Log)",

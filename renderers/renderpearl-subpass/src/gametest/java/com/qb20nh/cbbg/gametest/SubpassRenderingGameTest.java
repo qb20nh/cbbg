@@ -17,8 +17,12 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.core.registries.BuiltInClientRegistries;
 import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import org.jspecify.annotations.NullMarked;
@@ -103,6 +107,29 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
       context.takeScreenshot("cbbg-subpass-settings");
       context.runOnClient(
           client -> {
+            var screen = Objects.requireNonNull(client.gui.screen());
+            String label = Component.translatable("cbbg.config.preload_pipelines").getString();
+            var toggle =
+                screen.children().stream()
+                    .filter(
+                        child ->
+                            child instanceof CycleButton<?> button
+                                && button.getMessage().getString().contains(label))
+                    .findFirst()
+                    .orElseThrow();
+            var button = (CycleButton<?>) toggle;
+            boolean before = CbbgConfig.get().preloadPipelines();
+            var click =
+                new MouseButtonEvent(
+                    button.getX() + 2, button.getY() + 2, new MouseButtonInfo(0, 0));
+            button.onClick(click, false);
+            if (CbbgConfig.get().preloadPipelines() == before) {
+              throw new AssertionError("Pipeline preload toggle did not change");
+            }
+            button.onClick(click, false);
+            if (CbbgConfig.get().preloadPipelines() != before) {
+              throw new AssertionError("Pipeline preload toggle did not restore the setting");
+            }
             client.gui.setScreen(null);
             CbbgConfig.setMode(CbbgConfig.Mode.DISABLED);
           });
@@ -114,6 +141,7 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
     } finally {
       context.runOnClient(
           client -> {
+            CbbgConfig.setPreloadPipelines(original.preloadPipelines());
             CbbgConfig.setMode(original.mode());
             CbbgConfig.setPixelFormat(original.pixelFormat());
           });

@@ -4,7 +4,9 @@
   "package": "com.qb20nh.cbbg.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "PipelineCacheAccessor",
     "PipelineCacheMixin",
+    "ShaderManagerMixin",
     "FrontendRenderPassMixin",
     "FrontendCommandEncoderMixin",
     "RenderPassDescriptorBuilderMixin",

@@ -17,6 +17,15 @@ class CbbgConfigLifecycleTest {
     assertThrows(IllegalStateException.class, CbbgConfig::get);
     Path path = directory.resolve("cbbg.json");
     CbbgConfig.configure(path, (message, error) -> fail(message));
+    CbbgConfig initial = CbbgConfig.get();
+    assertFalse(initial.preloadPipelines());
+    CbbgConfig.setPreloadPipelines(true);
+    CbbgConfig enabled = CbbgConfig.get();
+    assertFalse(initial.preloadPipelines());
+    assertTrue(enabled.preloadPipelines());
+    CbbgConfig.setPreloadPipelines(true);
+    assertSame(enabled, CbbgConfig.get());
+    CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA16F);
     CbbgConfig.setMode(CbbgConfig.Mode.DEMO);
     CbbgConfig before = CbbgConfig.get();
     java.nio.file.Files.delete(path);
@@ -28,10 +37,18 @@ class CbbgConfigLifecycleTest {
     CbbgConfig.setStbnSeed(12345);
     CbbgConfig.setStrength(2);
     CbbgConfig.setNotifyChat(false);
+    assertFalse(CbbgConfig.get().notifyChat());
+    assertTrue(CbbgConfig.get().notifyToast());
     CbbgConfig.setNotifyToast(false);
+    assertTrue(enabled.notifyChat());
+    assertTrue(enabled.notifyToast());
     CbbgConfig.configure(path, (message, error) -> fail(message));
     CbbgConfig.setMode(null);
     CbbgConfig.setPixelFormat(null);
+    assertTrue(CbbgConfig.get().preloadPipelines());
+    assertEquals(CbbgConfig.get(), CbbgConfig.load(path, (message, error) -> fail(message)));
+    CbbgConfig.setPreloadPipelines(false);
+    assertFalse(CbbgConfig.load(path, (message, error) -> fail(message)).preloadPipelines());
     CbbgConfig expected =
         new CbbgConfig(
             CbbgConfig.Mode.DEMO, CbbgConfig.PixelFormat.RGBA16F, 64, 32, 12345, 2, false, false);

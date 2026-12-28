@@ -21,8 +21,20 @@ public final class CbbgConfig {
   private final int stbnDepth;
   private final long stbnSeed;
   private final float strength;
-  private final boolean notifyChat;
-  private final boolean notifyToast;
+  private final Toggles toggles;
+
+  // Setters publish a new snapshot via the volatile instance. Readers never mutate a snapshot.
+  private static final class Toggles {
+    final boolean notifyChat;
+    final boolean notifyToast;
+    final boolean preloadPipelines;
+
+    Toggles(boolean notifyChat, boolean notifyToast, boolean preloadPipelines) {
+      this.notifyChat = notifyChat;
+      this.notifyToast = notifyToast;
+      this.preloadPipelines = preloadPipelines;
+    }
+  }
 
   public enum Mode {
     ENABLED("enabled"),
@@ -117,8 +129,7 @@ public final class CbbgConfig {
             current.stbnDepth,
             current.stbnSeed,
             current.strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
@@ -145,8 +156,7 @@ public final class CbbgConfig {
             current.stbnDepth,
             current.stbnSeed,
             current.strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
@@ -161,8 +171,7 @@ public final class CbbgConfig {
             current.stbnDepth,
             current.stbnSeed,
             current.strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
@@ -177,8 +186,7 @@ public final class CbbgConfig {
             depth,
             current.stbnSeed,
             current.strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
@@ -193,8 +201,7 @@ public final class CbbgConfig {
             current.stbnDepth,
             seed,
             current.strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
@@ -209,30 +216,28 @@ public final class CbbgConfig {
             current.stbnDepth,
             current.stbnSeed,
             strength,
-            current.notifyChat,
-            current.notifyToast);
+            current.toggles);
     instance = next;
     save(next);
   }
 
   public static synchronized void setNotifyChat(boolean notify) {
     CbbgConfig current = get();
-    CbbgConfig next =
-        new CbbgConfig(
-            current.mode,
-            current.pixelFormat,
-            current.stbnSize,
-            current.stbnDepth,
-            current.stbnSeed,
-            current.strength,
-            notify,
-            current.notifyToast);
-    instance = next;
-    save(next);
+    saveToggles(current, new Toggles(notify, current.notifyToast(), current.preloadPipelines()));
   }
 
   public static synchronized void setNotifyToast(boolean notify) {
     CbbgConfig current = get();
+    saveToggles(current, new Toggles(current.notifyChat(), notify, current.preloadPipelines()));
+  }
+
+  public static synchronized void setPreloadPipelines(boolean enabled) {
+    CbbgConfig current = get();
+    if (enabled == current.preloadPipelines()) return;
+    saveToggles(current, new Toggles(current.notifyChat(), current.notifyToast(), enabled));
+  }
+
+  private static void saveToggles(CbbgConfig current, Toggles updated) {
     CbbgConfig next =
         new CbbgConfig(
             current.mode,
@@ -241,8 +246,7 @@ public final class CbbgConfig {
             current.stbnDepth,
             current.stbnSeed,
             current.strength,
-            current.notifyChat,
-            notify);
+            updated);
     instance = next;
     save(next);
   }
@@ -256,6 +260,24 @@ public final class CbbgConfig {
       float strength,
       boolean notifyChat,
       boolean notifyToast) {
+    this(
+        mode,
+        pixelFormat,
+        stbnSize,
+        stbnDepth,
+        stbnSeed,
+        strength,
+        new Toggles(notifyChat, notifyToast, false));
+  }
+
+  private CbbgConfig(
+      @Nullable Mode mode,
+      @Nullable PixelFormat pixelFormat,
+      int stbnSize,
+      int stbnDepth,
+      long stbnSeed,
+      float strength,
+      Toggles toggles) {
     this.mode = mode == null ? Mode.ENABLED : mode;
     // Keep the constructor signature for integrations and normalize legacy saved formats.
     if (pixelFormat == PixelFormat.RGBA32F) logDeprecatedFormat();
@@ -264,8 +286,7 @@ public final class CbbgConfig {
     this.stbnDepth = Math.max(8, Math.min(stbnDepth, 128));
     this.stbnSeed = stbnSeed;
     this.strength = clampStrength(strength);
-    this.notifyChat = notifyChat;
-    this.notifyToast = notifyToast;
+    this.toggles = toggles;
   }
 
   public CbbgConfig(@Nullable Mode mode) {
@@ -312,6 +333,8 @@ public final class CbbgConfig {
         json.name("strength").value(Float.valueOf(cfg.strength()));
         json.name("notifyChat").value(cfg.notifyChat());
         json.name("notifyToast").value(cfg.notifyToast());
+        // Keep existing files byte-compatible when the optional setting is off.
+        if (cfg.preloadPipelines()) json.name("preloadPipelines").value(true);
         json.endObject();
       }
     } catch (Exception e) {
@@ -330,17 +353,7 @@ public final class CbbgConfig {
     JsonReader json = new JsonReader(input);
     json.setLenient(true);
     try {
-      // Gson's fromJson returns null for an empty document, which the old load path
-      // reports as a read failure rather than resetting the file.
-      try {
-        json.peek();
-      } catch (EOFException e) {
-        throw new EmptyDocumentException(e);
-      }
-      if (json.peek() == JsonToken.NULL) {
-        json.nextNull();
-        throw new EmptyDocumentException(null);
-      }
+      requireDocument(json);
 
       Mode mode = null;
       PixelFormat pixelFormat = null;
@@ -350,6 +363,7 @@ public final class CbbgConfig {
       float strength = 1.0f;
       boolean notifyChat = true;
       boolean notifyToast = true;
+      boolean preloadPipelines = false;
 
       json.beginObject();
       while (json.hasNext()) {
@@ -375,6 +389,9 @@ public final class CbbgConfig {
           case "notifyChat":
             notifyChat = readBoolean(json, notifyChat);
             break;
+          case "preloadPipelines":
+            preloadPipelines = readBoolean(json, preloadPipelines);
+            break;
           case "notifyToast":
             notifyToast = readBoolean(json, notifyToast);
             break;
@@ -389,11 +406,26 @@ public final class CbbgConfig {
         throw new TrailingContentException();
       }
       return new CbbgConfig(
-          mode, pixelFormat, stbnSize, stbnDepth, stbnSeed, strength, notifyChat, notifyToast);
+          mode,
+          pixelFormat,
+          stbnSize,
+          stbnDepth,
+          stbnSeed,
+          strength,
+          new Toggles(notifyChat, notifyToast, preloadPipelines));
     } catch (EmptyDocumentException | TrailingContentException e) {
       throw e;
     } catch (IOException | IllegalStateException e) {
       throw new ParseFailureException(e);
+    }
+  }
+
+  // Empty input and JSON null are read failures. Preserve the file instead of resetting it.
+  private static void requireDocument(JsonReader json) throws IOException {
+    try {
+      if (consumeNull(json)) throw new EmptyDocumentException(null);
+    } catch (EOFException e) {
+      throw new EmptyDocumentException(e);
     }
   }
 
@@ -492,11 +524,15 @@ public final class CbbgConfig {
   }
 
   public boolean notifyChat() {
-    return notifyChat;
+    return toggles.notifyChat;
+  }
+
+  public boolean preloadPipelines() {
+    return toggles.preloadPipelines;
   }
 
   public boolean notifyToast() {
-    return notifyToast;
+    return toggles.notifyToast;
   }
 
   @Override
@@ -510,8 +546,9 @@ public final class CbbgConfig {
         && stbnDepth == that.stbnDepth
         && stbnSeed == that.stbnSeed
         && Float.compare(strength, that.strength) == 0
-        && notifyChat == that.notifyChat
-        && notifyToast == that.notifyToast;
+        && notifyChat() == that.notifyChat()
+        && notifyToast() == that.notifyToast()
+        && preloadPipelines() == that.preloadPipelines();
   }
 
   @Override
@@ -522,8 +559,9 @@ public final class CbbgConfig {
     result = 31 * result + stbnDepth;
     result = 31 * result + Long.hashCode(stbnSeed);
     result = 31 * result + Float.hashCode(strength);
-    result = 31 * result + Boolean.hashCode(notifyChat);
-    return 31 * result + Boolean.hashCode(notifyToast);
+    result = 31 * result + Boolean.hashCode(notifyChat());
+    result = 31 * result + Boolean.hashCode(notifyToast());
+    return 31 * result + Boolean.hashCode(preloadPipelines());
   }
 
   @Override
@@ -541,9 +579,11 @@ public final class CbbgConfig {
         + ", strength="
         + strength
         + ", notifyChat="
-        + notifyChat
+        + notifyChat()
         + ", notifyToast="
-        + notifyToast
+        + notifyToast()
+        + ", preloadPipelines="
+        + preloadPipelines()
         + "]";
   }
 }

@@ -2,6 +2,7 @@ package com.qb20nh.cbbg.config.gui;
 
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.platform.Text;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -102,6 +103,10 @@ final class CbbgConfigWidgets {
   }
 
   void init() {
+    init(false);
+  }
+
+  void init(boolean showPreload) {
     EditBox seedEdit;
     int cx = this.width / 2;
     int cy = this.height / 2;
@@ -242,6 +247,23 @@ final class CbbgConfigWidgets {
 
     y += 24;
 
+    // Keep the existing tab order and card height, even at minimum GUI size.
+    List<AbstractWidget> controls =
+        new ArrayList<>(
+            List.of(
+                strengthSlider,
+                sizeSlider,
+                depthSlider,
+                seedEdit,
+                generateButton,
+                chatNotifyButton,
+                toastNotifyButton));
+    addFooter(cx, y, showPreload, controls);
+    updateLocks = () -> updateControlLocks(modeButton, controls, seedEdit, generateButton);
+    updateLocks.run();
+  }
+
+  private void addFooter(int cx, int y, boolean showPreload, List<AbstractWidget> controls) {
     // 8. Done Button
     this.add(
         WidgetPlatform.button(
@@ -249,35 +271,46 @@ final class CbbgConfigWidgets {
             b -> close.run(),
             cx - 100,
             y,
-            200,
+            showPreload ? 60 : 200,
             20,
             null));
 
-    updateLocks =
-        () -> {
-          boolean active = editable();
-          modeButton.active = !lockedByError;
-          for (AbstractWidget widget :
-              List.of(
-                  strengthSlider,
-                  sizeSlider,
-                  depthSlider,
-                  seedEdit,
-                  generateButton,
-                  chatNotifyButton,
-                  toastNotifyButton)) {
-            widget.active = active;
-          }
-          seedEdit.setEditable(active);
-          if (active) {
-            try {
-              parseSeed(seedEdit.getValue());
-            } catch (NumberFormatException invalidSeed) {
-              generateButton.active = false;
-            }
-          }
-        };
-    updateLocks.run();
+    if (showPreload) {
+      controls.add(
+          this.add(
+              WidgetPlatform.cycleTooltip(
+                      CycleButton.onOffBuilder(CbbgConfig.get().preloadPipelines()),
+                      value -> Text.translatable("cbbg.config.tooltip.preload_pipelines"))
+                  .create(
+                      cx - 36,
+                      y,
+                      136,
+                      20,
+                      Text.translatable("cbbg.config.preload_pipelines"),
+                      (button, value) -> {
+                        if (editable()) CbbgConfig.setPreloadPipelines(value);
+                      })));
+    }
+  }
+
+  private void updateControlLocks(
+      CycleButton<CbbgConfig.Mode> modeButton,
+      List<AbstractWidget> controls,
+      EditBox seedEdit,
+      Button generateButton) {
+    boolean active = editable();
+    modeButton.active = !lockedByError;
+    for (AbstractWidget widget : controls) {
+      widget.active = active;
+    }
+    seedEdit.setEditable(active);
+    if (active) {
+      try {
+        parseSeed(seedEdit.getValue());
+      } catch (NumberFormatException invalidSeed) {
+        generateButton.active = false;
+      }
+    }
   }
 
   private Component getModeName(CbbgConfig.Mode mode) {

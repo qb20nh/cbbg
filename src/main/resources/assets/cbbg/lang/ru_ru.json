@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "Снижение видимых полос с помощью STBN-дизеринга.",
   "cbbg.config.notify.chat": "Чат-уведомл.",
   "cbbg.config.notify.toast": "Toast-уведомл.",
+  "cbbg.config.preload_pipelines": "Предзагрузка GPU",
+  "cbbg.config.tooltip.preload_pipelines": "Заранее подготавливает конвейеры отрисовки, чтобы уменьшить рывки в игре. Может увеличить время загрузки и расход видеопамяти. Изменение вступит в силу после перезагрузки ресурсов или перезапуска игры.",
   "cbbg.config.seed.label": "Seed",
   "cbbg.config.size.label": "Размер",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg отключён из-за ошибки рендеринга (см. лог)",

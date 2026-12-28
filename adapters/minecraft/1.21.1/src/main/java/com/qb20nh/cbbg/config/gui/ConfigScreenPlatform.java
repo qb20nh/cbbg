@@ -10,6 +10,8 @@ import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public abstract class ConfigScreenPlatform extends Screen {
+  static final boolean SUPPORTS_PIPELINE_PRELOAD = false;
+
   protected ConfigScreenPlatform(Component title) {
     super(title);
   }
