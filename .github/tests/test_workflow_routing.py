@@ -45,6 +45,63 @@ class WorkflowRoutingTest(unittest.TestCase):
                 "-x", ":spotlessCheck", "-x", ":build-logic:test",
             ])
 
+    def test_dev_selects_only_supported_owners_for_each_product(self):
+        dev = WORKFLOWS / "dev.yml"
+        command = script("Select catalog targets", dev)
+        rows = [
+            {"id": profile, "buildProfile": profile, "implemented": True}
+            for profile in ("fabric-modern", "fabric-upstream", "forge-modern",
+                            "neoforge-modern", "fabric-classic")
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "targets.json").write_text(json.dumps({"targets": rows}))
+            (root / "build").mkdir()
+            (root / "build/dev-matrix.json").write_text(json.dumps({"include": rows}))
+            gradlew = root / "gradlew"
+            gradlew.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            gradlew.chmod(0o755)
+            output = root / "output"
+
+            def select(product, targets=""):
+                output.write_text("")
+                return subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", command], cwd=root,
+                    env=dict(os.environ, PRODUCT=product, TARGETS=targets, GITHUB_OUTPUT=str(output)),
+                    capture_output=True, text=True,
+                )
+
+            for product, third in [("cbbg", "forge-modern"), ("lib", "neoforge-modern")]:
+                result = select(product)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                matrix = json.loads(output.read_text().removeprefix("matrix="))
+                self.assertEqual([m["id"] for m in matrix["include"]],
+                                 ["fabric-modern", "fabric-upstream", third])
+                if product == "lib":
+                    self.assertIn("-PrequireImplemented=true", result.stdout)
+                    self.assertIn("-Ptargets=", result.stdout)
+            result = select("lib", ",".join(t["id"] for t in rows))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("::error::", result.stdout)
+            self.assertEqual(output.read_text(), "")
+
+    def test_dev_routes_standalone_libraries_separately_from_mods(self):
+        workflow = yaml.safe_load((WORKFLOWS / "dev.yml").read_text())
+        product = workflow[True]["workflow_dispatch"]["inputs"]["product"]
+        self.assertEqual(product["default"], "cbbg")
+        self.assertEqual(product["options"], ["cbbg", "lib"])
+        steps = workflow["jobs"]["dev"]["steps"]
+        builds = {s["if"]: s for s in steps if "./gradlew" in s.get("run", "")}
+        self.assertIn("ciCheck dev", builds["inputs.product == 'cbbg'"]["run"])
+        lib = builds["inputs.product == 'lib'"]
+        self.assertIn('"-Ptarget=$TARGET_ID" libraryDev', lib["run"])
+        self.assertIn("build-config/neoforge-modern", lib["env"]["BUILD_PROJECT"])
+        self.assertIn("libraries/fabric", lib["env"]["BUILD_PROJECT"])
+        upload = next(s["with"] for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
+        self.assertIn("dev-lib", upload["name"])
+        self.assertIn("build/libraries/{0}/dev/*.jar", upload["path"])
+        self.assertEqual(upload["if-no-files-found"], "error")
+
     def test_release_initializes_gradle_cache_once_before_validation(self):
         release = yaml.safe_load((WORKFLOWS / "release.yml").read_text())
         steps = release["jobs"]["plan"]["steps"]
