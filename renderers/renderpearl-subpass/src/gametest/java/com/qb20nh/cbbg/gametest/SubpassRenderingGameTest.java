@@ -38,6 +38,11 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
           || frame != DitherController.getCurrentStbnFrameIndex()) {
         throw new AssertionError("RGBA8 presentation must bypass dithering");
       }
+      if (DitherPresentation.screenshot(input) != null
+          || presentations != DitherController.getPresentationCount()
+          || frame != DitherController.getCurrentStbnFrameIndex()) {
+        throw new AssertionError("RGBA8 screenshots must use vanilla readback");
+      }
       FrameDithering.markAlreadyQuantized();
       if (main.texture().getFormat() == GpuFormat.RGBA8_UNORM
           || DitherPresentation.present(main) != main
