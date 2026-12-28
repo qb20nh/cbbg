@@ -16,7 +16,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.env = dict(os.environ, DRY_RUN='true', TARGET_ID='26.3-fabric',
-                        MODRINTH_TOKEN='', RELEASE_TAG='v1.4.0', GH_REPO='example/mod',
+                        MODRINTH_TOKEN='', PREFLIGHT_DIGEST='a' * 64, RELEASE_TAG='v1.4.0', GH_REPO='example/mod',
                         SERVICES='both', GITHUB_OUTPUT=str(self.root / 'output'),
                         GITHUB_STEP_SUMMARY=str(self.root / 'summary'),
                         RESUME_RUN='', UNATTEMPTED_TARGETS='')
@@ -229,13 +229,18 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertIn('name: publication-${{ inputs.tag }}-${{ inputs.services }}-${{ matrix.target }}', publish)
         self.assertEqual(workflow.count('ref: ${{ github.workflow_sha }}'), 2)
         self.assertNotIn('.release-source/gradlew', workflow)
-        result = self.run_step('Select checked publication record')
+        self.assertIn('PREFLIGHT_DIGEST: ${{ needs.preflight.outputs.digest }}', publish)
+        self.assertIn('digest: ${{ steps.publication.outputs.digest }}', preflight)
+        self.assertNotIn('selectPublication', publish)
+        result = self.run_step('Recheck publication')
         self.assertEqual(result.returncode, 0, result.stderr)
         args = json.loads((self.root / 'gradle-arguments.json').read_text())
-        self.assertEqual(args[-1], 'selectPublication')
-        self.assertIn('-Ptarget=26.3-fabric', args)
-        self.assertIn('-PpublicationMetadata=build/publication.json', args)
+        self.assertEqual(args[-1], 'preparePublication')
+        self.assertIn('-PpublicationTarget=26.3-fabric', args)
+        self.assertIn('-PpreflightDigest=' + 'a' * 64, args)
+        self.assertIn('-Poutput=build/publication.json', args)
         self.assertIn('-PsourceRoot=.release-source', args)
+        self.assertIn('-PdryRun=true', args)
 
     def test_modrinth_preflight_checks_every_record_before_uploads(self):
         (self.root / 'build/publication.json').write_text(json.dumps({
@@ -247,10 +252,12 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         result = self.run_step('Check all Modrinth retry plans')
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = [json.loads(line) for line in (self.root / 'plan-arguments.jsonl').read_text().splitlines()]
-        self.assertEqual(len(calls), 2)
-        for call, target in zip(calls, ['26.3-fabric', '26.2-fabric']):
-            self.assertIn('-Ptarget=' + target, call)
-            self.assertEqual(call[-1], 'planModrinthUpload')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][-1], 'planModrinthUploads')
+        self.assertIn('-Passets=release-assets', calls[0])
+        self.assertIn('-PsourceRoot=.release-source', calls[0])
+        self.assertIn('-PpublicationMetadata=build/publication.json', calls[0])
+        self.assertFalse(any(arg.startswith('-Ptarget=') for arg in calls[0]))
 
     def test_curseforge_family_is_planned_before_upload(self):
         workflow = (ROOT / '.github/workflows/publish.yml').read_text()

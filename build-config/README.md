@@ -33,7 +33,8 @@ to disable reuse. `ciCheck dev` checks and builds each artifact in one child pro
 | `runClient` | Exactly one target; runs locally. |
 | `checkCatalog` | Validates `targets.json`. |
 | `targetMatrix` | Writes JSON with `-Poutput=path`; `-PrequireImplemented=true` requires completed targets. |
-| `codeqlScan` | `-PcodeqlExecutable=path`; analyzes CI and implemented artifact owners. Optional `-PcodeqlLegacyTarget=id` retains a historical scan. |
+| `planCodeql` | `-Poutput=path` writes ordered groups of Java artifact owners. Use the same `-PcodeqlLegacyTarget=id` as the scan. |
+| `codeqlScan` | `-PcodeqlExecutable=path` analyzes all CI and implemented artifact owners. Optional `-PcodeqlLegacyTarget=id` retains a historical scan. CI runs each group with `-PcodeqlBatch=N` starting at 1. |
 | `selectChecks` | `-Pbase=revision -Phead=revision -Poutput=path`; optional `-PgithubOutput=path`. |
 | `checkPackages` | Builds and checks selected production and source JARs. |
 | `optimizeReleaseJar` | Shrinks, optimizes and obfuscates the selected targets' release JARs, with per-target mappings. |
@@ -73,17 +74,17 @@ release, with provenance and checksums. Only CBBG uses Modrinth/CurseForge; thos
 uploads attach the exact library and utility binaries and sources from its
 verified candidate.
 
-CodeQL uses a separate database for each artifact owner and shares one Java CI
-job. Patch and loader aliases of the same artifact share its scan. Builds run
-sequentially with clean outputs; completed databases are removed before the next
-analysis. The plan and SARIF reports are in `.gradle/codeql-results/`, outside
-the historical 26.2 profile's cleanup directory. The Java upload runs only after
-every selected analysis succeeds. Java, Python and Actions analyses run on PRs,
-pushes to `main` and the weekly schedule.
+CodeQL scans each artifact owner in a separate database. Patch and loader aliases
+of the same artifact share its scan. CI distributes the owners across up to six
+parallel jobs. Each job prepares modern Forge dependencies before tracing, then
+forces compilation of the project sources for every owner in its group. It
+removes each database after analysis and saves the reports from
+`.gradle/codeql-results/sarif/`.
 
-When adopting this workflow, replace required target-specific CodeQL checks with
-`CodeQL Advanced / Analyze (java-kotlin)`. GitHub may report a configuration
-transition warning on the migration PR because the Java matrix was removed.
+`CodeQL Advanced / Analyze (java-kotlin)` waits for every group to succeed and
+checks the complete list of reports before uploading. If the upload fails, rerun
+that job while the reports are available (seven days). Java, Python and Actions
+analyses run on PRs, pushes to `main` and the weekly schedule.
 
 Release JARs use ProGuard to shrink, optimize and obfuscate each product.
 Development JARs retain ordinary names. Each processed release includes its mapping and

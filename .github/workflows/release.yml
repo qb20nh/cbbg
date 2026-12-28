@@ -10,29 +10,35 @@ on:
         default: 26.3-fabric
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  candidate:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.selection.outputs.matrix }}
+      product: ${{ steps.selection.outputs.product }}
+      identity: ${{ steps.selection.outputs.identity }}
+      targets: ${{ steps.selection.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up build Java 25
+      - name: Set up catalog Java versions
         uses: actions/setup-java@v6.3.0
         with:
-          java-version: '25'
+          java-version: |
+            8.0.512+9
+            25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
+          gradle-home-cache-strict-match: true
           cache-read-only: false
           cache-cleanup: on-success
 
@@ -105,18 +111,17 @@ jobs:
           done <<< "$runtime_rows"
           printf 'product=%s\n' "$product" >> "$GITHUB_OUTPUT"
           printf 'targets=%s\n' "$REQUESTED_TARGET" >> "$GITHUB_OUTPUT"
-          echo 'java<<JAVA_VERSIONS' >> "$GITHUB_OUTPUT"
-          jq -r --slurpfile catalog targets.json \
-            '([8, 25] + [.include[] | .java, (.id as $id | $catalog[0].targets[] | select(.id == $id) | (.buildJava // 25))]) | unique | (map(select(. != 25)) + [25]) | .[] | if . == 8 then "8.0.512+9" else . end' \
-            build/release-selection.json >> "$GITHUB_OUTPUT"
-          echo 'JAVA_VERSIONS' >> "$GITHUB_OUTPUT"
-
-      - name: Select release notes
-        env:
-          TARGETS: ${{ steps.selection.outputs.targets }}
-        run: |
-          ./gradlew --no-daemon "-Prelease=$GITHUB_REF_NAME" "-Ptargets=$TARGETS" \
-            -Poutput=build/release-notes.md releaseNotes
+          echo "identity=$(jq -c . build/release-identity.json)" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -Rsc --slurpfile catalog targets.json '
+            {include: [split("\n")[] | select(length > 0) | split("\t") as $row |
+              $catalog[0].targets[] | select(.id == $row[0]) |
+              {id: .id, project: $row[1], task: $row[2],
+               java: ([8, .java, (.buildJava // 25), 25] | unique |
+                 map(if . == 8 then "8.0.512+9" else tostring end) | join("\n"))}]}
+          ' build/release-builds.tsv)
+          jq -e --slurpfile selected build/release-selection.json \
+            '[.include[].id] == [$selected[0].include[].id] and (.include | length > 0)' <<< "$matrix" >/dev/null
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Check release does not already exist
         env:
@@ -127,12 +132,6 @@ jobs:
             echo "::error::A GitHub release already exists for this tag. Use its candidate, or choose a new version. To replace an unpublished draft, remove that draft explicitly before dispatching Release again."
             exit 1
           fi
-
-      - name: Set up catalog Java versions
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: ${{ steps.selection.outputs.java }}
-          distribution: temurin
 
       - name: Register Java 8 for Gradle toolchain discovery
         run: |
@@ -146,28 +145,119 @@ jobs:
           python3 -m unittest discover -s scripts/tests
           python3 -m unittest discover -s .github/tests
 
-      - name: Build and bundle candidate
+  owner:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          java-version: ${{ matrix.java }}
+          distribution: temurin
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
+
+      - name: Build candidate owner
         env:
-          TARGETS: ${{ steps.selection.outputs.targets }}
-          PRODUCT: ${{ steps.selection.outputs.product }}
+          TARGET_ID: ${{ matrix.id }}
+          BUILD_PROJECT: ${{ matrix.project }}
+          BUILD_TASK: ${{ matrix.task }}
+          PRODUCT: ${{ needs.plan.outputs.product }}
+          RELEASE_VERSION: ${{ fromJSON(needs.plan.outputs.identity).version }}
+          ORG_GRADLE_PROJECT_stageCandidate: 'true'
         run: |
           export JAVA_HOME="$JAVA_HOME_25_X64"
-          version_args=()
+          args=()
           if [[ "$PRODUCT" == 'lib' ]]; then
-            version="$(jq -er '.version' build/release-identity.json)"
-            version_args+=("-Plibrary_version=$version")
+            args+=("-Plibrary_version=$RELEASE_VERSION")
+          else
+            args+=(-x :build-logic:test)
           fi
-          while IFS=$'\t' read -r target build_project build_task; do
-            ./gradlew --no-daemon --console=plain -p "$build_project" \
-              "-Ptarget=$target" "${version_args[@]}" "$build_task"
-          done < build/release-builds.tsv
+          ./gradlew --no-daemon --console=plain -p "$BUILD_PROJECT" \
+            "-Ptarget=$TARGET_ID" "${args[@]}" "$BUILD_TASK"
+
+      - name: Store checked owner files
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-owner-${{ matrix.id }}
+          path: build/release-owner/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  candidate:
+    needs: [plan, owner]
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up build Java 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
+
+      - name: Select release notes
+        env:
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
+          ./gradlew --no-daemon "-Prelease=$GITHUB_REF_NAME" "-Ptargets=$TARGETS" \
+            -Poutput=build/release-notes.md releaseNotes
+
+      - name: Download candidate inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PRODUCT: ${{ needs.plan.outputs.product }}
+          RELEASE_IDENTITY: ${{ needs.plan.outputs.identity }}
+          RELEASE_MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: |
+          mkdir -p build
+          printf '%s\n' "$RELEASE_IDENTITY" > build/release-identity.json
+          folder=targets
+          if [[ "$PRODUCT" == 'lib' ]]; then folder=libraries; fi
+          owners=$(jq -er '.include[].id' <<< "$RELEASE_MATRIX")
+          while read -r target; do
+            [[ "$target" =~ ^[0-9][a-zA-Z0-9._-]+$ ]] || exit 1
+            gh run download "$GITHUB_RUN_ID" --repo "$GH_REPO" \
+              --name "release-owner-$target" --dir "build/$folder/$target"
+          done <<< "$owners"
+
+      - name: Bundle candidate
+        env:
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
           ./gradlew --no-daemon --console=plain \
             "-Ptargets=${TARGETS}" \
             -Poutput=build/release-candidate "-Prelease=${GITHUB_REF_NAME}" \
             bundleCandidate
 
       - name: Verify library candidate dependencies
-        if: steps.selection.outputs.product == 'cbbg'
+        if: needs.plan.outputs.product == 'cbbg'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -210,7 +300,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TARGETS: ${{ steps.selection.outputs.targets }}
+          TARGETS: ${{ needs.plan.outputs.targets }}
         run: |
           printf '\n<!-- cbbg-candidate-run: %s -->\n' "${GITHUB_RUN_ID}" >> build/release-notes.md
           version="$(jq -er '.version' build/release-identity.json)"

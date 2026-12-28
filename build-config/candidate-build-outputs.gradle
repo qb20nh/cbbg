@@ -31,6 +31,24 @@ ext.writeCandidateBuildOutputs = { String product, String version, Map artifacts
     File destination = candidateBuildOutputFile(product)
     destination.parentFile.mkdirs()
     ReproducibleText.writeJson(destination, output)
+    if (providers.gradleProperty('stageCandidate').getOrElse('false') == 'true') {
+        if (output.source_dirty) throw new GradleException('Cannot stage a dirty release build')
+        // A worker transfers just this owner's recorded files. The collector restores
+        // them beside the manifest, without writing to shared library or source paths.
+        File transfer = new File(candidateRoot, 'build/release-owner')
+        java.nio.file.Files.createDirectory(transfer.toPath())
+        Map paths = [:]
+        (artifacts.keySet().collect { output[it] } + output.drivers.values()).each { item ->
+            item.path = paths.computeIfAbsent(item.path) { String original ->
+                String relative = 'files/' + paths.size() + '/' + item.filename
+                File copy = new File(transfer, relative)
+                copy.parentFile.mkdirs()
+                java.nio.file.Files.copy(root.resolve(original), copy.toPath())
+                root.relativize(destination.parentFile.toPath().resolve(relative)).toString().replace('\\', '/')
+            }
+        }
+        ReproducibleText.writeJson(new File(transfer, destination.name), output)
+    }
 }
 tasks.register('candidateBuildOutputs') {
     def libraryProduct = project.hasProperty('candidateProduct') && candidateProduct == 'lib'

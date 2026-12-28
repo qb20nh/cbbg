@@ -320,15 +320,19 @@ class ReleaseChecks {
         }
         Map reports = [:]
         Map<File, Map> pendingEvidence = [:]
-        candidate.records.each { id, record ->
-            if (!record.containsKey(LIBRARY)) {
-                return
-            }
+        List<String> kinds = [LIBRARY, LIBRARY_SOURCES, UTILITIES, UTILITIES_SOURCES]
+        Map dependencies = candidate.records.findAll { id, record -> record.containsKey(LIBRARY) }
+        dependencies.groupBy { id, record ->
             if (!(record.library_release instanceof String)) {
                 throw new GradleException('CBBG finalization requires library_release for ' + id +
                         '. Record the published immutable lib/v<version> dependency before finalizing; draft library assets are only valid for candidates.')
             }
-            ReleaseIdentity library = ReleaseIdentity.parse(record.library_release as String)
+            if (kinds.any { !(record[it] instanceof Map) }) {
+                throw new GradleException('Library dependency requires exact library and utility binary/source references for ' + id)
+            }
+            record.library_release
+        }.each { tag, records ->
+            ReleaseIdentity library = ReleaseIdentity.parse(tag as String)
             library.requireProduct('lib')
             String endpoint = REPOSITORIES_PATH + repo
             Map release = releaseApi(endpoint + RELEASE_TAGS_PATH + segment(library.tag), source, run)
@@ -337,21 +341,19 @@ class ReleaseChecks {
             String tagEndpoint = endpoint + COMMITS_PATH + segment(TAG_REF_PREFIX + library.tag)
             String commit = api(tagEndpoint, source, run).sha as String
             CandidateFiles.releaseIdentity(library.tag, commit)
-            List<String> kinds = [LIBRARY, LIBRARY_SOURCES, UTILITIES, UTILITIES_SOURCES]
-            if (kinds.any { !(record[it] instanceof Map) }) {
-                throw new GradleException('Library dependency requires exact library and utility binary/source references for ' + id)
-            }
-            Set names = (kinds.collect { record[it].path } + [PROVENANCE_FILE]) as Set
+            List<Map> references = records.values().collectMany { record ->
+                kinds.collect { record[it] as Map }
+            }.unique(false)
+            Set names = (references*.path + [PROVENANCE_FILE]) as Set
             if (!release.assets*.name.containsAll(names)) {
-                throw new GradleException('Immutable library release ' + library.tag + ' is missing dependency assets for ' + id)
+                throw new GradleException('Immutable library release ' + library.tag + ' is missing dependency assets for ' + records.keySet())
             }
             File download = Files.createTempDirectory('cbbg-library-release-').toFile()
             try {
                 List<String> command = ['gh', RELEASE, DOWNLOAD, library.tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION, download.absolutePath]
                 names.each { command.addAll([PATTERN_OPTION, it as String]) }
                 run(command, source)
-                kinds.each { kind ->
-                    Map reference = record[kind] as Map
+                references.each { reference ->
                     CandidateFiles.checked(download, reference)
                     Map remote = release.assets.find { it.name == reference.path } as Map
                     if (!(remote.digest in [null, SHA256_PREFIX + reference.sha256])) {
@@ -365,16 +367,16 @@ class ReleaseChecks {
                     throw new GradleException('Published library provenance digest differs: ' + library.tag)
                 }
                 Object verified = null
-                kinds.each { kind ->
-                    File asset = CandidateFiles.checked(download, record[kind] as Map)
-                    String hash = record[kind].sha256
+                references.each { reference ->
+                    File asset = CandidateFiles.checked(download, reference)
+                    String hash = reference.sha256
                     if (!covers(verified, hash)) {
                         verified = verifySubject(asset, bundle, repo, commit, library.tag, source, run)
                         if (!covers(verified, hash)) {
                             throw new GradleException('Missing verified immutable library provenance: ' + asset.name)
                         }
                     }
-                    CandidateFiles.checked(download, record[kind] as Map)
+                    CandidateFiles.checked(download, reference)
                 }
                 if (CandidateFiles.sha256(bundle) != provenanceHash ||
                         api(tagEndpoint, source, run).sha != commit ||
@@ -383,9 +385,15 @@ class ReleaseChecks {
                                 : publishedSnapshot(releaseApi(endpoint + RELEASE_TAGS_PATH + segment(library.tag), source, run), library.tag)) != snapshot) {
                     throw new GradleException('Library release or provenance changed during dependency verification: ' + library.tag)
                 }
-                if (record.containsKey('library_provenance') &&
-                        (record.library_provenance.sha256 != provenanceHash || record.library_source_commit != commit)) {
-                    throw new GradleException('Verified library provenance differs from the candidate dependency binding for ' + id)
+                records.each { id, record ->
+                    if (record.containsKey('library_provenance') &&
+                            (record.library_provenance.sha256 != provenanceHash || record.library_source_commit != commit)) {
+                        throw new GradleException('Verified library provenance differs from the candidate dependency binding for ' + id)
+                    }
+                    reports[id] = [release: library.tag, source_commit: commit,
+                                   artifact: record.library, sources: record.library_sources,
+                                   utilities: record.utilities, utilities_sources: record.utilities_sources,
+                                   provenance_sha256: provenanceHash]
                 }
                 if (saveEvidence) {
                     File saved = new File(candidate.file.parentFile, 'cbbg-lib-' + library.version + '-provenance.jsonl')
@@ -398,12 +406,8 @@ class ReleaseChecks {
                         pending = [bytes: bundle.bytes, sha256: provenanceHash, targets: []]
                         pendingEvidence[saved] = pending
                     }
-                    pending.targets.add(id)
+                    pending.targets.addAll(records.keySet())
                 }
-                reports[id] = [release: library.tag, source_commit: commit,
-                               artifact: record.library, sources: record.library_sources,
-                               utilities: record.utilities, utilities_sources: record.utilities_sources,
-                               provenance_sha256: provenanceHash]
             } finally {
                 removeTree(download)
             }
@@ -440,7 +444,7 @@ class ReleaseChecks {
 
     static Map preparePublication(String tag, String repo, File sourceRoot, File assets, File output,
                                   File githubOutput, String services, Closure run, Closure fetch = null,
-                                  boolean dryRun = false) {
+                                  boolean dryRun = false, Map selection = [:]) {
         repository(repo)
         ReleaseIdentity.parse(tag).requireProduct('cbbg')
         File source = sourceRoot.canonicalFile
@@ -494,7 +498,9 @@ class ReleaseChecks {
         if (localFiles(assetDir) != files || assetDir.listFiles().size() != files.size()) {
             throw new IllegalArgumentException('Downloaded candidate files differ from candidate')
         }
-        if (candidateRun) {
+        // Preflight always compares the downloaded public bytes. Immutable retries can use
+        // GitHub's complete digest set, checked against this freshly downloaded candidate above.
+        if (candidateRun && (!selection || draft || snapshot.assets.containsValue(null))) {
             File publicDir = Files.createTempDirectory('cbbg-public-assets-').toFile()
             try {
                 run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
@@ -520,21 +526,17 @@ class ReleaseChecks {
         if (draft) {
             metadata.dry_run_only = true
         }
-        checkFiles(assetDir, files)
-        CandidateFiles.writeNew(metadataFile, metadata)
-        githubOutput.append(matrixValue(metadata), UTF8)
-        if (metadata.records.size() == 1) {
-            Map record = (Map) metadata.records[0]
-            githubOutput.append(githubValues(record, candidate.specifications[record.targets[0]],
-                    CandidateFiles.checked(assetDir, record.artifact as Map),
-                    CandidateFiles.checked(assetDir, record.sources as Map)), UTF8)
+        cleanSource(source, commit, run)
+        if (assetDir.listFiles().size() != files.size()) {
+            throw new IllegalArgumentException('Candidate directory changed during preflight')
         }
-        metadata
+        checkFiles(assetDir, files)
+        writePublication(metadata, metadataFile, githubOutput, assetDir, candidate.specifications, selection)
     }
 
     static Map prepareLegacyPublication(String tag, String repo, File sourceRoot, File assets,
                                         File output, File githubOutput, String services,
-                                        Closure run, Closure fetch = null) {
+                                        Closure run, Closure fetch = null, Map selection = [:]) {
         repository(repo)
         File source = sourceRoot.canonicalFile
         File assetDir = assets.canonicalFile
@@ -596,11 +598,30 @@ class ReleaseChecks {
                 localFiles(assetDir) != downloaded) {
             throw new IllegalArgumentException('Published legacy release changed during preflight')
         }
-        CandidateFiles.writeNew(metadataFile, metadata)
-        Map record = (Map) metadata.records[0]
-        githubOutput.append(matrixValue(metadata), UTF8)
-        githubOutput.append(githubValues(record, [java: LegacyPublication.javaVersion(source)],
-                new File(assetDir, artifactName), new File(assetDir, sourcesName)), UTF8)
+        cleanSource(source, commit, run)
+        Map specs = [(metadata.records[0].targets[0]): [java: LegacyPublication.javaVersion(source)]]
+        writePublication(metadata, metadataFile, githubOutput, assetDir, specs, selection)
+    }
+
+    private static Map writePublication(Map metadata, File output, File githubOutput, File assets,
+                                        Map specifications, Map selection) {
+        CandidateFiles.writeNew(output, metadata)
+        String digest = CandidateFiles.sha256(output)
+        if (selection && (!selection.target || digest != selection.digest)) {
+            throw new IllegalArgumentException('Publication differs from preflight. Dispatch a new preflight before uploading.')
+        }
+        String values = matrixValue(metadata) + 'digest=' + digest + '\n'
+        if (selection || metadata.records.size() == 1) {
+            List records = selection ? metadata.records.findAll { it.targets[0] == selection.target } : metadata.records
+            if (records.size() != 1 || !specifications[records[0].targets[0]]) {
+                throw new IllegalArgumentException('Expected one artifact owner publication record for selected target')
+            }
+            Map record = records[0]
+            values += githubValues(record, specifications[record.targets[0]],
+                    CandidateFiles.checked(assets, record.artifact as Map),
+                    CandidateFiles.checked(assets, record.sources as Map))
+        }
+        githubOutput.append(values, UTF8)
         metadata
     }
 

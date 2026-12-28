@@ -27,6 +27,21 @@ class FabricSources {
         names.collect { PACKAGE + it + '.java' }
     }
 
+    static Map classicShared(Map target) {
+        String path = 'adapters/fabric/shared/src/main/java'
+        boolean legacy = target.minecraft == '1.18.2'
+        if (target.loader == 'fabric') {
+            List excluded = [PACKAGE + 'compat/sodium/**'] +
+                    classes(MAIN_TARGETS, 'config/gui/WidgetPlatform', 'render/stbn/StbnImagePixels')
+            if (legacy) excluded += classes('platform/Text', 'command/CommandPlatform')
+            return tree(path, [], excluded)
+        }
+        tree(path, classes('Cbbg', 'command/CbbgClientCommands', 'compat/iris/IrisCompat',
+                'compat/renderscale/RenderScaleCompat', 'config/gui/CbbgConfigWidgets', 'platform/Text',
+                'render/stbn/STBNCache', 'render/stbn/STBNGenerator', 'render/stbn/STBNLoader'),
+                legacy ? classes('platform/Text') : [])
+    }
+
     static Map layout(Map target, Map owner) {
         if (!(owner.buildProfile in ['fabric-modern', FABRIC_UPSTREAM])) {
             return null

@@ -29,7 +29,8 @@ apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 //
 // Embed the Minecraft version and loader as SemVer build metadata.
 // This keeps releases for different Minecraft versions from colliding.
-def artifactTarget = TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select('26.2-fabric')[0]
+def artifactTarget = TargetCatalog.read(new File(repositoryRoot, 'targets.json'))
+        .select(providers.gradleProperty('upstreamTarget').get()).first()
 version = CandidateManifest.packageVersion('v' + project.mod_version, artifactTarget)
 group = project.maven_group
 
@@ -119,7 +120,7 @@ tasks.register('prepareProcessedRuntime') {
 }
 apply from: new File(repositoryRoot, 'build-config/fabric-startup-tests.gradle')
 apply from: new File(repositoryRoot, 'build-config/source-inventory.gradle')
-ext.candidateTargetId = '26.2-fabric'
+ext.candidateTargetId = artifactTarget.id
 apply from: new File(repositoryRoot, 'build-config/fabric-compatibility.gradle')
 
 tasks.named('checkPackages') {
