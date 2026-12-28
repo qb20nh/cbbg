@@ -105,14 +105,18 @@ abstract class CodeqlScan extends DefaultTask {
                 execOperations.exec { spec ->
                     spec.workingDir root
                     spec.environment 'JAVA_HOME', javaHome.absolutePath
-                    spec.commandLine([executable] + args)
+                    spec.commandLine(args)
                 }.assertNormalExitValue()
             }
-            run([DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
+            if (target.buildProfile == 'forge-modern') {
+                // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
+                run(build + ['--dry-run'])
+            }
+            run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
                  '--source-root=' + root.absolutePath])
-            run([DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-            run([DATABASE, 'finalize', database.absolutePath, '--threads=2', '--ram=4096'])
-            run([DATABASE, 'analyze', database.absolutePath,
+            run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+            run([executable, DATABASE, 'finalize', database.absolutePath, '--threads=2', '--ram=4096'])
+            run([executable, DATABASE, 'analyze', database.absolutePath,
                  'codeql/java-queries:codeql-suites/java-code-scanning.qls',
                  '--format=sarif-latest', '--output=' + report.absolutePath,
                  '--sarif-category=' + target.category, '--threads=2', '--ram=4096'])

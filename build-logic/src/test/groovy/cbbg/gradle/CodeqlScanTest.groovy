@@ -100,11 +100,14 @@ class CodeqlScanTest {
             build.text = ''
         }
         File wrapper = new File(root, 'gradlew')
-        wrapper.text = '''#!/bin/sh
-set -eu
-case " $* " in *" clean "*) exit 9;; esac
-printf '%s\\n' "$@" > last-build-args
-'''
+        wrapper.text = '''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open('gradle.jsonl', 'a') as log:
+    log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
+if '--dry-run' in args and 'FAIL_PREPARE':
+    sys.exit(9)
+'''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
@@ -178,9 +181,15 @@ elif args[1] == 'analyze':
         List<Map> builds = calls.findAll { it.args[1] == 'trace-command' }
         assertEquals(owners, builds.collect { new File(it.args[2] as String).name }.toSet())
         assertEquals(owners.size(), calls.count { it.args[1] == 'analyze' })
+        List<Map> expectedGradle = []
         builds.each { call ->
             assertTrue(new File(call.java as String).isDirectory())
             List<String> command = call.args.drop(4)
+            assertFalse(command.contains('--dry-run'))
+            if (command.contains(new File(root, 'build-config/forge-modern').canonicalPath)) {
+                expectedGradle.add([args: command.drop(1) + ['--dry-run'], java: call.java])
+            }
+            expectedGradle.add([args: command.drop(1), java: call.java])
             assertFalse(command.contains('clean'))
             assertTrue(command.containsAll(['compileJava', '--rerun-tasks', '--no-build-cache']))
             if (call.args[2].endsWith('26.2-fabric')) {
@@ -195,8 +204,19 @@ elif args[1] == 'analyze':
             }
             assertFalse(new File(call.args[2] as String).exists())
         }
+        assertEquals(expectedGradle, new File(root, 'gradle.jsonl').readLines().collect {
+            new JsonSlurper().parseText(it)
+        })
         runner(root).build()
         assertEquals(8 * owners.size(), new File(root, 'calls.jsonl').readLines().size())
+    }
+
+    @Test
+    void failsWhenForgePreparationFails() {
+        File root = fixture('prepare')
+        String output = runner(root).buildAndFail().output
+        assertTrue(output.contains('non-zero exit value 9'), output)
+        assertFalse(new File(root, '.gradle/codeql-results/sarif/26.3-forge.sarif').exists())
     }
 
     @Test
