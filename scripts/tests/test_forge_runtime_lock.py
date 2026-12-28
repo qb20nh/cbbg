@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from forge_runtime_lock import (
     FORGE_BOOTSTRAP, FORGE_CLIENT_TARGET, NEOFORGE_CLIENT, capture_runtime, launchwrapper_command, verify_runtime,
@@ -147,7 +147,7 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inputs differ'):
             self.verify()
 
-    def test_forge_1165_uses_the_installed_classpath_and_client_arguments(self):
+    def forge_1165(self):
         launcher = 'cpw.mods.modlauncher.Launcher'
         profile = '1.16.5-forge-36.2.42'
         game = ['--launchTarget', 'fmlclient', '--fml.forgeVersion', '36.2.42',
@@ -159,6 +159,11 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         with ZipFile(self.installer, 'w') as archive:
             archive.writestr('version.json', json.dumps(metadata))
         command = ['java', '-cp', self.paths('libraries/bootstrap.jar'), launcher, *game]
+        return profile, command
+
+    def test_forge_1165_uses_the_installed_classpath_and_client_arguments(self):
+        profile, command = self.forge_1165()
+        launcher = command[3]
         lock = capture_runtime(self.runtime, profile, command, self.installer)
         self.assertEqual(lock['modulePath'], [])
         self.assertEqual(lock['scope'], 'forge-installed-libraries')
@@ -170,6 +175,38 @@ class ForgeRuntimeLockTests(unittest.TestCase):
                         command[:5] + ['fmlserver'] + command[6:], command + [launcher]):
             with self.subTest(command=invalid), self.assertRaises(ValueError):
                 verify_runtime(self.runtime, profile, invalid, self.installer, lock)
+
+    def test_only_off_classpath_1165_srg_jar_ignores_installer_timestamps(self):
+        profile, command = self.forge_1165()
+        name = 'libraries/net/minecraft/client/1.16.5-20210115.111550/client-1.16.5-20210115.111550-srg.jar'
+        jar = self.runtime / name
+        jar.parent.mkdir(parents=True)
+
+        def write_jar(year, payload=b'class bytes', comment=b''):
+            with ZipFile(jar, 'w') as archive:
+                for entry in ('A.class', 'nested/B.class'):
+                    archive.writestr(ZipInfo(entry, (year, 1, 1, 0, 0, 0)), payload)
+                archive.comment = comment
+
+        write_jar(2025)
+        lock = capture_runtime(self.runtime, profile, command, self.installer)
+        self.assertIn(name, lock['files'])
+        launched = list(command)
+        launched[2] += os.pathsep + str(jar)
+        launched_lock = capture_runtime(self.runtime, profile, launched, self.installer)
+        write_jar(2026)
+        verify_runtime(self.runtime, profile, command, self.installer, lock)
+        with self.assertRaises(ValueError):
+            verify_runtime(self.runtime, profile, launched, self.installer, launched_lock)
+        malformed = bytearray(jar.read_bytes())
+        malformed[10] ^= 1  # The local DOS time must agree with the central directory.
+        jar.write_bytes(malformed)
+        with self.assertRaisesRegex(ValueError, 'Inconsistent SpecialSource'):
+            capture_runtime(self.runtime, profile, command, self.installer)
+        for changes in ({'payload': b'changed'}, {'comment': b'unexpected'}):
+            write_jar(2026, **changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                verify_runtime(self.runtime, profile, command, self.installer, lock)
 
     def test_modern_forge_locks_classpath_bootstrap_and_client_target(self):
         metadata = dict(self.metadata, mainClass=FORGE_BOOTSTRAP)
