@@ -223,6 +223,30 @@ def librarySourcesJar = tasks.register('librarySourcesJar', Jar) {
     from(librarySbom) { into 'META-INF/cbbg'; rename { 'sbom.cdx.json' } }
 }
 ext.librarySourcesArchive = librarySourcesJar.flatMap { it.archiveFile }.get().asFile
+
+def developmentLibraryJar = tasks.register('developmentLibraryJar', Jar) {
+    archiveFileName = "cbbg-lib-${libraryModVersion}-dev.jar"
+    destinationDirectory = layout.buildDirectory.dir('intermediates/library')
+    manifest { attributes 'Automatic-Module-Name': 'com.qb20nh.cbbg.lib' }
+    from sourceSets.library.output
+    dependsOn configurations.utilitiesRaw
+    from({ configurations.utilitiesRaw.collect { zipTree(it) } }) { exclude 'META-INF/MANIFEST.MF' }
+}
+def developmentLibrarySourcesJar = tasks.register('developmentLibrarySourcesJar', Jar) {
+    archiveFileName = "cbbg-lib-${libraryModVersion}-dev-sources.jar"
+    destinationDirectory = layout.buildDirectory.dir('intermediates/library')
+    dependsOn librarySourcesJar
+    from({ zipTree(librarySourcesArchive) }) {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/cbbg/**'
+    }
+}
+tasks.register('libraryDev', Sync) {
+    group = 'build'
+    dependsOn 'checkLibraryPackages', libraryConsumerJar, utilitiesBuild.task(':check')
+    into new File(repositoryRoot, "build/libraries/${targetId}/dev")
+    from developmentLibraryJar, developmentLibrarySourcesJar
+}
+
 tasks.register('prepareBundledLibrary') {
     dependsOn libraryJar, librarySourcesJar
 }

@@ -199,10 +199,21 @@ share the `26.1-fabric` artifact. Utilities outputs are in
 The utilities JAR includes its math implementation and the GLSL resource
 `com/qb20nh/cbbg/api/shaders/dither.glsl`.
 
-Release binaries use ProGuard while retaining public API names. Development
-JARs retain original classes and symbols. Sources JARs include the corresponding
-mapping and CycloneDX SBOM under `META-INF/cbbg/`; attach them in your IDE for
-source and mapping lookup.
+For a standalone development build, open **Actions → Build Dev JAR**, choose
+`lib` as the product and select modern Fabric or NeoForge targets. Leave targets
+empty to build all supported library variants. Each `dev-lib-<target>` download
+contains a development JAR and its sources. The default `cbbg` builds the mod.
+
+To build the same pair locally in `build/libraries/<target>/dev`, run either command.
+
+```sh
+./gradlew -p libraries/fabric -Ptarget=26.3-fabric libraryDev
+./gradlew -p build-config/neoforge-modern -Ptarget=26.3-neoforge libraryDev
+```
+
+Development JARs retain original classes and symbols. Release binaries use
+ProGuard while retaining public API names. Release sources include the mapping
+and CycloneDX SBOM under `META-INF/cbbg/`.
 
 CBBG Lib has its own [changelog](CHANGELOG.md), version and `lib/v<version>` release
 tags. Each release includes Minecraft variants and plain Java utilities, with

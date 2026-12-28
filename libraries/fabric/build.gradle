@@ -127,8 +127,20 @@ if (remappedGame) {
     }
     releaseOptimization.outputJar.set(remapped.flatMap { it.archiveFile })
 }
+def developmentJar = tasks.named(remappedGame ? 'remapJar' : 'jar')
 tasks.register('developmentRuntimeJar') {
-    dependsOn tasks.named(remappedGame ? 'remapJar' : 'jar')
+    dependsOn developmentJar
+}
+tasks.register('libraryDev', Sync) {
+    group = 'build'
+    dependsOn tasks.named('check')
+    into layout.buildDirectory.dir('dev')
+    from(developmentJar.flatMap { it.archiveFile }) {
+        rename { "cbbg-lib-${project.version}-dev.jar" }
+    }
+    from(tasks.named('sourcesJar', Jar).flatMap { it.archiveFile }) {
+        rename { "cbbg-lib-${project.version}-dev-sources.jar" }
+    }
 }
 configurations.create('releaseElements') {
     canBeResolved = false
