@@ -7,6 +7,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import com.qb20nh.cbbg.api.NoiseVolume;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -22,20 +24,24 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /** Tests the processed JAR through Minecraft commands, draws and cache files. */
 @NullMarked
 public final class EarlyStartupGameTest implements FabricClientGameTest {
   public static final AtomicLong firstDrawMillis = new AtomicLong();
   public static final AtomicLong draws = new AtomicLong();
-  public static final Set<CompiledRenderPipeline> ditherPipelines =
-      Collections.newSetFromMap(new WeakHashMap<>());
+  public static final Set<BackendRenderPipeline> ditherPipelines =
+      Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
-  public static void remember(RenderPipeline source, CompiledRenderPipeline compiled) {
+  public static void remember(RenderPipeline source, @Nullable CompiledRenderPipeline compiled) {
+    if (!(compiled instanceof FrontendRenderPipeline frontend)) return;
     String name = source.getLocation().toString();
-    if (compiled != null
-        && (name.equals("cbbg:pipeline/dither") || name.equals("cbbg:pipeline/demo"))) {
-      ditherPipelines.add(compiled);
+    if (name.equals("cbbg:pipeline/dither")
+        || name.equals("cbbg:pipeline/demo")
+        || name.equals("cbbg:pipeline/window_dither")
+        || name.equals("cbbg:pipeline/window_demo")) {
+      ditherPipelines.add(frontend.backendRenderPipeline());
     }
   }
 

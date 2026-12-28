@@ -1,7 +1,7 @@
 package com.qb20nh.cbbg.gametest.mixin;
 
-import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
-import com.mojang.renderpearl.frontend.FrontendRenderPass;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.qb20nh.cbbg.gametest.EarlyStartupGameTest;
 import java.lang.management.ManagementFactory;
 import org.jspecify.annotations.NullMarked;
@@ -11,13 +11,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(FrontendRenderPass.class)
+// Direct Vulkan presentation bypasses the frontend. Count each draw once at the backend.
+@Mixin(
+    value = VulkanRenderPass.class,
+    targets = "com.mojang.renderpearl.backend.opengl.GlRenderPass")
 @NullMarked
 public class EarlyRenderPassMixin {
   @Unique private boolean cbbgTestPass;
 
   @Inject(method = "setPipeline", at = @At("RETURN"))
-  private void cbbgTestPipeline(CompiledRenderPipeline pipeline, CallbackInfo ci) {
+  private void cbbgTestPipeline(BackendRenderPipeline pipeline, CallbackInfo ci) {
     cbbgTestPass = EarlyStartupGameTest.ditherPipelines.contains(pipeline);
   }
 
