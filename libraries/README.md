@@ -145,6 +145,10 @@ useful when quantized values are stored in a higher-precision texture.
 Explicit `DitherPass.render()` calls and screenshot processing are unaffected.
 Without CBBG installed, the library never intercepts presentation.
 
+Only `FrameDithering.markAlreadyQuantized()` is part of the frame API. CBBG
+handles frame resets. Classes under `com.qb20nh.cbbg.lib.internal` are for
+CBBG integration and can change between releases.
+
 ## Add a GPU pass
 
 Compile against `com.qb20nh.cbbg.render.DitherPass` from your Minecraft variant.

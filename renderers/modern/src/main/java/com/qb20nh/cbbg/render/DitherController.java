@@ -5,8 +5,8 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.qb20nh.cbbg.Cbbg;
 import com.qb20nh.cbbg.CbbgClient;
-import com.qb20nh.cbbg.api.FrameDithering;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import com.qb20nh.cbbg.render.stbn.STBNGenerator;
 import com.qb20nh.cbbg.render.stbn.STBNLoader;
 import java.util.Objects;
@@ -76,7 +76,7 @@ public final class DitherController {
   }
 
   public static void beginFrame() {
-    FrameDithering.beginFrame();
+    FrameDitheringState.beginFrame();
     refreshSettings();
   }
 
@@ -111,7 +111,7 @@ public final class DitherController {
   }
 
   static <T> @Nullable T renderFrame(boolean advance, Supplier<T> draw) {
-    if (advance && FrameDithering.isAlreadyQuantized()) return null;
+    if (advance && FrameDitheringState.isAlreadyQuantized()) return null;
     if (failed || !CbbgClient.isEnabled() || DitherPresentation.hasOverlay()) {
       return null;
     }

@@ -8,6 +8,7 @@ import com.qb20nh.cbbg.Cbbg;
 import com.qb20nh.cbbg.api.FrameDithering;
 import com.qb20nh.cbbg.config.CbbgConfig;
 import com.qb20nh.cbbg.config.gui.CbbgConfigScreen;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import com.qb20nh.cbbg.render.DitherController;
 import com.qb20nh.cbbg.render.DitherPresentation;
 import java.lang.reflect.Modifier;
@@ -86,7 +87,7 @@ public final class SubpassRenderingGameTest implements FabricClientGameTest {
               });
       context.waitFor(
           client ->
-              !FrameDithering.isAlreadyQuantized()
+              !FrameDitheringState.isAlreadyQuantized()
                   && DitherController.getPresentationCount() > beforeBypass,
           100);
       context.takeScreenshot("cbbg-subpass-demo");

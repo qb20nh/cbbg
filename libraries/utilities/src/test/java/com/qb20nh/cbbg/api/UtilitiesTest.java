@@ -2,23 +2,33 @@ package com.qb20nh.cbbg.api;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import java.util.Arrays;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.Test;
 
 class UtilitiesTest {
   @Test
+  void frameApiOnlyExposesTheMarker() throws NoSuchMethodException {
+    assertEquals(
+        Arrays.asList(FrameDithering.class.getMethod("markAlreadyQuantized")),
+        Arrays.stream(FrameDithering.class.getDeclaredMethods())
+            .filter(method -> java.lang.reflect.Modifier.isPublic(method.getModifiers()))
+            .collect(java.util.stream.Collectors.toList()));
+  }
+
+  @Test
   void quantizationIsLocalToOneFrameAndThread() throws Exception {
-    FrameDithering.beginFrame();
-    assertFalse(FrameDithering.isAlreadyQuantized());
+    FrameDitheringState.beginFrame();
+    assertFalse(FrameDitheringState.isAlreadyQuantized());
     FrameDithering.markAlreadyQuantized();
     FrameDithering.markAlreadyQuantized();
     assertFalse(
-        java.util.concurrent.CompletableFuture.supplyAsync(FrameDithering::isAlreadyQuantized)
+        java.util.concurrent.CompletableFuture.supplyAsync(FrameDitheringState::isAlreadyQuantized)
             .get());
-    assertTrue(FrameDithering.isAlreadyQuantized());
-    FrameDithering.beginFrame();
-    assertFalse(FrameDithering.isAlreadyQuantized());
+    assertTrue(FrameDitheringState.isAlreadyQuantized());
+    FrameDitheringState.beginFrame();
+    assertFalse(FrameDitheringState.isAlreadyQuantized());
   }
 
   @Test
