@@ -1,5 +1,6 @@
 """Check CI workflow routing without invoking build or GitHub services."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -69,11 +70,77 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertIn("selectChecks", command)
 
     def test_build_uses_selected_target_without_runtime_launch(self):
-        command = script("Compile and check target packages", WORKFLOW)
-        self.assertIn('"-Ptarget=$TARGET_ID"', command)
-        self.assertIn("ciCheck -x :spotlessCheck -x :build-logic:test", command)
+        build = self.step("build", "Compile and check target packages")
+        self.assertEqual(build["env"]["GITHUB_DEPENDENCY_GRAPH_ENABLED"], "false")
+        self.assertEqual(build["if"], "${{ !cancelled() && (success() || steps.graph.outcome == 'failure') }}")
+        self.assertIn('"-Ptarget=$TARGET_ID"', build["run"])
         self.assertNotIn("runClient", WORKFLOW.read_text())
         self.assertNotIn("runGameTest", WORKFLOW.read_text())
+
+    def test_each_ci_owner_runs_its_profile_once_with_the_catalog_toolchain(self):
+        validate = self.step("build", "Validate build owner")
+        build = self.step("build", "Compile and check target packages")
+        for step in [validate, build]:
+            self.assertEqual(step["env"]["TARGET_ID"], "${{ matrix.id }}")
+            self.assertEqual(step["env"]["BUILD_PROFILE"], "${{ matrix.buildProfile }}")
+        steps = self.jobs["build"]["steps"]
+        self.assertLess(steps.index(validate), steps.index(self.step("build", "Generate target dependency graph")))
+        self.assertNotIn("if", validate)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in ["targets.json", "gradle.properties"]:
+                (root / path).write_bytes((ROOT / path).read_bytes())
+            for owner in json.loads((root / "targets.json").read_text())["targets"]:
+                if not owner["implemented"] or owner.get("artifactOf"):
+                    continue
+                profile = owner["buildProfile"]
+                project = root / "build-config" / profile
+                project.mkdir(parents=True, exist_ok=True)
+                (project / "build.gradle").touch()
+                upstream = profile == "fabric-upstream"
+                if upstream:
+                    properties = ROOT / "build-config" / profile / "gradle.properties"
+                    (project / "gradle.properties").write_bytes(properties.read_bytes())
+                wrapper = project / "gradlew" if profile == "forge-classic" else root / "gradlew"
+                wrapper.write_text('#!/bin/bash\nprintf "%s\\n" "$0" "$JAVA_HOME" "$@" >> invocation\n')
+                wrapper.chmod(0o755)
+                env = dict(os.environ, TARGET_ID=owner["id"], BUILD_PROFILE=profile,
+                           JAVA_HOME="/java 25", JAVA_HOME_21_X64="/java 21")
+                with self.subTest(target=owner["id"]):
+                    for step in [validate, build]:
+                        subprocess.run(["bash", "-euc", step["run"]], check=True, cwd=root, env=env)
+                    invocation = root / "invocation"
+                    args = invocation.read_text().splitlines()
+                    invocation.unlink()
+                    self.assertEqual(root / args[0], wrapper)
+                    self.assertEqual(args[1], "/java " + str(owner.get("buildJava", 25)))
+                    self.assertEqual(args[2], "-p")
+                    self.assertEqual(root / args[3], project)
+                    target = [] if upstream else ["-Ptarget=" + owner["id"]]
+                    self.assertCountEqual(args[4:], [
+                        "ciCheck", "--no-daemon", "--no-watch-fs", "--build-cache",
+                        "-Dorg.gradle.jvmargs=-Xmx2G -Dfile.encoding=UTF-8", "--max-workers=1", *target,
+                    ])
+                    if upstream:
+                        (project / "gradle.properties").write_text("upstreamTarget=wrong-owner\n")
+                        invalid = subprocess.run(["bash", "-euc", validate["run"]], cwd=root, env=env)
+                        self.assertNotEqual(invalid.returncode, 0)
+
+    def test_ci_owner_validation_rejects_unknown_mismatched_and_indirect_owners(self):
+        command = script("Validate build owner", WORKFLOW)
+        owner = {"id": "26.3-fabric", "buildProfile": "fabric-modern", "implemented": True}
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "build-config" / "fabric-modern"
+            project.mkdir(parents=True)
+            (project / "build.gradle").touch()
+            for rows in [[], [owner, owner], [dict(owner, implemented=False)],
+                         [dict(owner, buildProfile="forge-modern")], [dict(owner, buildJava=21)],
+                         [dict(owner, artifactOf="26.1-fabric")], [dict(owner, id="26.4-fabric")]]:
+                with self.subTest(rows=rows):
+                    Path(directory, "targets.json").write_text(json.dumps({"targets": rows}))
+                    env = dict(os.environ, TARGET_ID=owner["id"], BUILD_PROFILE=owner["buildProfile"])
+                    result = subprocess.run(["bash", "-euc", command], cwd=directory, capture_output=True, env=env)
+                    self.assertNotEqual(result.returncode, 0)
 
     def test_gradle_caches_do_not_fall_back_to_unrelated_jobs(self):
         for name in ("gradle", "dev", "codeql", "osv-scanner", "publish", "release"):
@@ -170,13 +237,40 @@ class CiWorkflowTest(unittest.TestCase):
             self.assertEqual(len(shared), 1)
             self.assertIn("spotlessCheck", shared[0])
             child = next(s["run"] for s in jobs[job]["steps"] if "ciCheck" in s.get("run", ""))
-            self.assertEqual(child.split(" -x ")[1:], [":spotlessCheck", ":build-logic:test"])
+            if job == "dev":
+                self.assertEqual(child.split(" -x ")[1:], [":spotlessCheck", ":build-logic:test"])
+            else:
+                self.assertNotIn(" -x ", child)
 
     def test_stack_limits_parallel_workers_per_layer_without_cancelling_other_prs(self):
-        self.assertEqual(self.jobs["build"]["strategy"]["max-parallel"],
+        schedule = self.step("selection", "Schedule target builds")
+        self.assertEqual(schedule["env"]["PARALLELISM"],
                          "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
+        self.assertEqual(self.jobs["selection"]["outputs"]["parallelism"], "${{ steps.schedule.outputs.parallelism }}")
+        self.assertEqual(self.jobs["build"]["strategy"]["max-parallel"],
+                         "${{ fromJSON(needs.selection.outputs.parallelism) }}")
         self.assertEqual(self.jobs["core"]["strategy"]["max-parallel"],
                          "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 1 || 4 }}")
+
+    def test_schedule_starts_long_forge_builds_early_without_changing_owner_rows(self):
+        schedule = self.step("selection", "Schedule target builds")
+        self.assertEqual(self.jobs["selection"]["outputs"]["matrix"], "${{ steps.schedule.outputs.matrix }}")
+        fabric = [{"id": str(i), "runtimeTargets": ["one", "two"], "buildProfile": "fabric-modern"}
+                  for i in range(8)]
+        forge = [{"id": str(i), "buildProfile": "forge-modern"} for i in range(8, 14)]
+        for limit, rows, expected in [
+                (6, [], []), (6, fabric[:4] + forge[:1], fabric[:4] + forge[:1]),
+                (6, fabric + forge[:1], forge[:1] + fabric),
+                (2, fabric + forge[:1], fabric + forge[:1]),
+                (6, fabric + forge, fabric + forge)]:
+            with self.subTest(limit=limit, owners=len(rows)), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory, "outputs")
+                subprocess.run(["bash", "-euc", schedule["run"]], check=True, cwd=directory,
+                               env=dict(os.environ, GITHUB_OUTPUT=str(output), PARALLELISM=str(limit),
+                                        MATRIX=json.dumps({"include": rows})))
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual(values["parallelism"], str(limit))
+                self.assertEqual(json.dumps(json.loads(values["matrix"])), json.dumps({"include": expected}))
 
     def test_core_runs_one_cached_invocation_per_java_with_test_runtime(self):
         runtime = self.step("core", "Test core on selected runtime")
@@ -228,8 +322,6 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertTrue(uses[0]["with"]["cache-disabled"])
 
     def test_existing_graph_identity_is_preserved_and_missing_graphs_fail(self):
-        import json
-
         matrix = {"id": "26.3-forge", "minecraft": "26.3", "loader": "forge", "java": 25,
                   "renderer": "renderpearl", "buildProfile": "forge-modern", "runtimeTargets": ["26.3-forge"]}
         expected = "java_ci_with_gradle-dependency-submission-263-forge-263-forge-25-renderpearl-forge-modern-263-forge"
@@ -276,8 +368,6 @@ class CiWorkflowTest(unittest.TestCase):
 
 
     def run_batch(self, catalog, matrix):
-        import json
-
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'targets.json').write_text(json.dumps(catalog))

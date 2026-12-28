@@ -17,7 +17,8 @@ jobs:
   selection:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.batch.outputs.matrix || steps.targets.outputs.matrix }}
+      matrix: ${{ steps.schedule.outputs.matrix }}
+      parallelism: ${{ steps.schedule.outputs.parallelism }}
       build: ${{ steps.batch.outputs.build || steps.targets.outputs.build }}
       core: ${{ steps.batch.outputs.core || steps.targets.outputs.core }}
       tooling: ${{ steps.batch.outputs.tooling || steps.targets.outputs.tooling }}
@@ -59,6 +60,20 @@ jobs:
           fi
           printf 'matrix=%s\nbuild=true\ncore=true\ntooling=true\n' \
             "$(jq -c . build/batch-matrix.json)" >> "$GITHUB_OUTPUT"
+      - name: Schedule target builds
+        id: schedule
+        env:
+          MATRIX: ${{ steps.batch.outputs.matrix || steps.targets.outputs.matrix }}
+          PARALLELISM: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
+        run: |
+          # Start Mavenizer early where it would otherwise wait for a second wave.
+          # Retain catalog order on stacked PRs and avoid filling the pool with Forge.
+          matrix=$(jq -ec --argjson slots "$PARALLELISM" '
+            .include |= if $slots > 2 and length > $slots and
+                (map(select(.buildProfile == "forge-modern")) | length) <= ($slots / 2)
+              then sort_by(.buildProfile != "forge-modern") else . end
+          ' <<< "$MATRIX")
+          printf 'matrix=%s\nparallelism=%s\n' "$matrix" "$PARALLELISM" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: change-impact
@@ -194,10 +209,32 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}
+      max-parallel: ${{ fromJSON(needs.selection.outputs.parallelism) }}
       matrix: ${{ fromJSON(needs.selection.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
+      - name: Validate build owner
+        env:
+          TARGET_ID: ${{ matrix.id }}
+          BUILD_PROFILE: ${{ matrix.buildProfile }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_ID" =~ ^[0-9][a-zA-Z0-9._-]+$ ]]
+          project="build-config/$BUILD_PROFILE"
+          case "$BUILD_PROFILE" in
+            forge-classic) build_java=21 ;;
+            fabric-classic|fabric-modern|fabric-upstream|forge-legacy|forge-modern|legacy-fabric|neoforge-modern) build_java=25 ;;
+            *) echo "::error::Unsupported CI build profile"; exit 1 ;;
+          esac
+          [[ -f "$project/build.gradle" && ! -L "$project" ]]
+          jq -e --arg id "$TARGET_ID" --arg profile "$BUILD_PROFILE" --argjson java "$build_java" '
+            [.targets[] | select(.id == $id)] | length == 1 and
+              (.[0] | .implemented == true and .artifactOf == null and
+                .buildProfile == $profile and (.buildJava // 25) == $java)
+          ' targets.json >/dev/null || { echo "::error::Expected one implemented CI owner for $TARGET_ID"; exit 1; }
+          if [[ "$BUILD_PROFILE" == fabric-upstream ]]; then
+            [[ "$(sed -n 's/^upstreamTarget=//p' "$project/gradle.properties")" == "$TARGET_ID" ]]
+          fi
       - name: Set up Java 8 for utilities packaging
         uses: actions/setup-java@v6.3.0
         with:
@@ -264,7 +301,23 @@ jobs:
         env:
           GITHUB_DEPENDENCY_GRAPH_ENABLED: 'false'
           TARGET_ID: ${{ matrix.id }}
-        run: ./gradlew --no-daemon --build-cache "-Ptarget=$TARGET_ID" ciCheck -x :spotlessCheck -x :build-logic:test
+          BUILD_PROFILE: ${{ matrix.buildProfile }}
+        run: |
+          set -euo pipefail
+          # The plan checks root formatting and build logic. Run the owner's ciCheck directly.
+          project="build-config/$BUILD_PROFILE"
+          wrapper=./gradlew
+          if [[ "$BUILD_PROFILE" == forge-classic ]]; then
+            wrapper="$project/gradlew"
+            export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          fi
+          args=()
+          if [[ "$BUILD_PROFILE" != fabric-upstream ]]; then args+=("-Ptarget=$TARGET_ID"); fi
+          jvm_args=$(sed -n 's/^org\.gradle\.jvmargs=//p' gradle.properties)
+          workers=$(sed -n 's/^org\.gradle\.workers\.max=//p' gradle.properties)
+          [[ -n "$jvm_args" && "$workers" =~ ^[1-9][0-9]*$ ]]
+          "$wrapper" -p "$project" ciCheck --no-daemon --no-watch-fs "${args[@]}" \
+            "-Dorg.gradle.jvmargs=$jvm_args" "--max-workers=$workers" --build-cache
       - uses: actions/upload-artifact@v7
         if: always()
         with:

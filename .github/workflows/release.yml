@@ -29,12 +29,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up catalog Java versions
+      - name: Set up build Java 25
         uses: actions/setup-java@v6.3.0
         with:
-          java-version: |
-            8.0.512+9
-            25
+          java-version: '25'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
@@ -59,10 +57,10 @@ jobs:
             exit 1
           fi
           mkdir -p build
-          ./gradlew --no-daemon "-Prelease=$GITHUB_REF_NAME" \
+          ./gradlew --daemon "-Prelease=$GITHUB_REF_NAME" \
             -Poutput=build/release-identity.json releaseIdentity
           product="$(jq -er '.product' build/release-identity.json)"
-          ./gradlew --no-daemon "-Ptarget=$REQUESTED_TARGET" \
+          ./gradlew --daemon "-Ptarget=$REQUESTED_TARGET" \
             -PrequireImplemented=true -Poutput=build/release-selection.json targetMatrix
           build_rows="$(jq -er '.include[] | [.id, .buildProfile, .loader] | @tsv' build/release-selection.json)"
           runtime_rows="$(jq -er '.include[] | .buildProfile as $profile | .runtimeTargets[] | [., $profile] | @tsv' build/release-selection.json)"
@@ -133,6 +131,26 @@ jobs:
             exit 1
           fi
 
+  tooling:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up catalog Java versions
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: |
+            8.0.512+9
+            25
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
+
       - name: Register Java 8 for Gradle toolchain discovery
         run: |
           mkdir -p "$HOME/.jdks"
@@ -199,7 +217,7 @@ jobs:
           retention-days: 3
 
   candidate:
-    needs: [plan, owner]
+    needs: [plan, tooling, owner]
     permissions:
       actions: read
       contents: write

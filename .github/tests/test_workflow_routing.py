@@ -85,6 +85,16 @@ class WorkflowRoutingTest(unittest.TestCase):
             self.assertIn("::error::", result.stdout)
             self.assertEqual(output.read_text(), "")
 
+    def test_dev_reuses_gradle_after_target_validation(self):
+        dev = WORKFLOWS / "dev.yml"
+        steps = yaml.safe_load(dev.read_text())["jobs"]["plan"]["steps"]
+        calls = [s["run"] for s in steps if "./gradlew" in s.get("run", "")]
+        self.assertEqual(len(calls), 2)
+        self.assertIn("targetMatrix", calls[0])
+        self.assertIn("spotlessCheck :build-logic:check", calls[1])
+        for command in calls:
+            self.assertIn("./gradlew --daemon", command)
+
     def test_dev_routes_standalone_libraries_separately_from_mods(self):
         workflow = yaml.safe_load((WORKFLOWS / "dev.yml").read_text())
         product = workflow[True]["workflow_dispatch"]["inputs"]["product"]
@@ -114,7 +124,25 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertLess(setup_index, validation_index)
         self.assertEqual(setup["with"], {"cache-read-only": False, "cache-cleanup": "on-success",
                                          "gradle-home-cache-strict-match": True})
-        self.assertIn("--build-cache :build-logic:test", script("Test candidate tooling", WORKFLOWS / "release.yml"))
+        self.assertEqual(steps[validation_index]["run"].count("./gradlew --daemon"), 2)
+        versions = [s["with"]["java-version"] for s in steps if s.get("uses", "").startswith("actions/setup-java@")]
+        self.assertEqual(versions, ["25"])
+
+    def test_release_tests_tooling_alongside_owners_before_assembly(self):
+        jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+        self.assertEqual(jobs["tooling"]["needs"], "plan")
+        self.assertEqual(jobs["owner"]["needs"], "plan")
+        self.assertEqual(jobs["candidate"]["needs"], ["plan", "tooling", "owner"])
+        self.assertNotIn("if", jobs["candidate"])
+        tooling = jobs["tooling"]["steps"]
+        self.assertEqual(tooling[0]["with"]["ref"], "${{ github.sha }}")
+        self.assertFalse(tooling[0]["with"]["persist-credentials"])
+        self.assertIn("8.0.512+9", str(tooling))
+        checks = [step["run"] for job in jobs.values() for step in job["steps"]
+                  if "--build-cache :build-logic:test" in step.get("run", "")]
+        self.assertEqual(checks, [tooling[-1]["run"]])
+        self.assertIn("unittest discover -s scripts/tests", checks[0])
+        self.assertIn("unittest discover -s .github/tests", checks[0])
 
     def test_dependency_submission_uses_java_25_build_jvm(self):
         job = (WORKFLOWS / "gradle.yml").read_text().split("  build:", 1)[1]
@@ -137,11 +165,9 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertEqual(attestation["with"]["subject-path"], "build/release-candidate/*")
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertEqual(jobs["owner"]["needs"], "plan")
         self.assertEqual(jobs["owner"]["strategy"]["max-parallel"], 4)
         self.assertEqual(jobs["owner"]["strategy"]["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
-        self.assertEqual(jobs["candidate"]["needs"], ["plan", "owner"])
-        for key in ("owner", "plan"):
+        for key in ("owner", "plan", "tooling"):
             self.assertNotIn("permissions", jobs[key])
         for permission in ("contents", "id-token", "attestations"):
             self.assertEqual(jobs["candidate"]["permissions"][permission], "write")
@@ -162,9 +188,7 @@ class WorkflowRoutingTest(unittest.TestCase):
         workflow = yaml.safe_load((WORKFLOWS / "codeql.yml").read_text())
         jobs = workflow["jobs"]
         self.assertEqual(set(jobs), {"changes", "java-batches", "analyze-targets", "analyze"})
-        self.assertEqual(workflow["env"]["CODEQL_BATCH_LIMIT"],
-                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
-        self.assertIn('"-PcodeqlBatchLimit=$CODEQL_BATCH_LIMIT"', script("Plan all Java batches", WORKFLOWS / "codeql.yml"))
+        self.assertNotIn("codeqlBatchLimit", script("Plan all Java batches", WORKFLOWS / "codeql.yml"))
         java = jobs["analyze-targets"]
         self.assertEqual(java["needs"], ["changes", "java-batches"])
         self.assertEqual(java["if"], "${{ !cancelled() && needs.changes.outputs.java != 'false' }}")
@@ -174,7 +198,11 @@ class WorkflowRoutingTest(unittest.TestCase):
         batches = jobs["java-batches"]
         self.assertNotIn("security-events", batches.get("permissions", {}))
         self.assertFalse(batches["strategy"]["fail-fast"])
-        self.assertIn("needs.changes.outputs.batches", batches["strategy"]["matrix"]["include"])
+        self.assertEqual(batches["strategy"]["max-parallel"],
+                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
+        self.assertEqual(batches["strategy"]["matrix"],
+                         {"batch": "${{ fromJSON(needs.changes.outputs.batches).*.batch }}"})
+        self.assertEqual(collect["env"]["BATCHES"], "${{ needs.changes.outputs.batches }}")
         steps = batches["steps"]
         setup = next(step for step in steps if step.get("id") == "codeql")
         self.assertEqual(setup["name"], "Install CodeQL CLI")
@@ -266,13 +294,13 @@ class WorkflowRoutingTest(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-e", "-c", scan_script], cwd=directory,
                 env={**os.environ, "CODEQL_EXECUTABLE": "/local/codeql with spaces",
-                     "BATCH": "3", "CODEQL_BATCH_LIMIT": "6"},
+                     "BATCH": "3"},
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), [
                 "--no-daemon", "codeqlScan", "-PcodeqlExecutable=/local/codeql with spaces",
-                "-PcodeqlLegacyTarget=26.2-fabric", "-PcodeqlBatch=3", "-PcodeqlBatchLimit=6",
+                "-PcodeqlLegacyTarget=26.2-fabric", "-PcodeqlBatch=3",
             ])
 
     def test_codeql_checks_all_expected_sarif_files_before_upload(self):

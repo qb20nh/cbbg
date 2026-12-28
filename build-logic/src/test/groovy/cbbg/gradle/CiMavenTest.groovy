@@ -1,0 +1,55 @@
+package cbbg.gradle
+
+import org.gradle.testkit.runner.GradleRunner
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+class CiMavenTest {
+    @TempDir File directory
+
+    @Test void onlyPortalPluginsBypassBothCentralEndpoints() {
+        new File(directory, 'settings.gradle').text = "rootProject.name = 'routing'"
+        new File(directory, 'build.gradle').text = '''
+repositories {
+    mavenCentral()
+    gradlePluginPortal()
+    withType(MavenArtifactRepository).configureEach { repo ->
+        repo.url = uri("fixture/${repo.name}")
+        repo.setArtifactUrls([])
+        repo.metadataSources { artifact() }
+    }
+}
+configurations { probe }
+dependencies {
+    probe 'net.ltgt.gradle:gradle-errorprone-plugin:1'
+    probe 'org.cyclonedx:cyclonedx-gradle-plugin:1'
+    probe 'org.cyclonedx:cyclonedx-core-java:1'
+    probe 'fixture:fallback:1'
+}
+tasks.register('verifyRouting') {
+    doLast {
+        def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
+        assert origins == ['gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
+                'cyclonedx-gradle-plugin-1.jar': 'Gradle Central Plugin Repository',
+                'cyclonedx-core-java-1.jar': 'MavenRepo', 'fallback-1.jar': 'MavenCentralFallback']
+    }
+}
+'''
+        // Deliberate shadows make a lookup at either Central endpoint observable offline.
+        ['MavenRepo', 'MavenCentralFallback', 'Gradle Central Plugin Repository'].each { repo ->
+            module(repo, 'net/ltgt/gradle', 'gradle-errorprone-plugin')
+            module(repo, 'org/cyclonedx', 'cyclonedx-gradle-plugin')
+            module(repo, 'org/cyclonedx', 'cyclonedx-core-java')
+            if (repo != 'MavenRepo') module(repo, 'fixture', 'fallback')
+        }
+        def init = new File(System.getProperty('cbbg.repository'), 'gradle/ci-maven.init.gradle')
+        GradleRunner.create().withProjectDir(directory)
+                .withArguments('--offline', '--init-script', init.absolutePath, 'verifyRouting').build()
+    }
+
+    private void module(String repo, String group, String name) {
+        File jar = new File(directory, "fixture/${repo}/${group}/${name}/1/${name}-1.jar")
+        jar.parentFile.mkdirs()
+        jar.text = repo
+    }
+}
