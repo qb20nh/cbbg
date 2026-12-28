@@ -82,6 +82,16 @@ def runtime_file_digests(runtime, files, profile, exclude_profile_timestamps):
     return digests
 
 
+def checked_asset_index(runtime, metadata):
+    index = runtime / 'assets/indexes' / (metadata['assets'] + '.json')
+    if not index.is_file():
+        raise ValueError(f'Missing Minecraft asset index: {index}')
+    with index.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha1').hexdigest() != metadata['assetIndex']['sha1']:
+            raise ValueError(f'Minecraft asset index differs from the pinned version: {index}')
+    return index
+
+
 def verify_runtime(runtime, profile, command, expected):
     policy = expected.get('profileTimestampFieldsExcluded')
     if policy not in (None, ['time', 'releaseTime']):
@@ -89,6 +99,11 @@ def verify_runtime(runtime, profile, command, expected):
     if capture_runtime(runtime, profile, command,
                        exclude_profile_timestamps=policy is not None) != expected:
         raise ValueError('Runtime inputs differ from the recorded lock')
+    runtime = Path(runtime)
+    parent = expected['profiles'][-1]
+    metadata = json.loads((runtime / 'versions' / parent / (parent + '.json')).read_bytes())
+    if 'assetIndex' in metadata:
+        checked_asset_index(runtime, metadata)
 
 
 def fabric_1165_libraries():

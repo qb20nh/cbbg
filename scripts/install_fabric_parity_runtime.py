@@ -12,8 +12,8 @@ from urllib.parse import quote
 import zipfile
 
 from runtime_catalog import load_catalog, loader_profile, select_targets
-from fabric_runtime_lock import (capture_runtime, fabric_1165_libraries, fabric_command,
-                                 profile_sha256, verify_runtime)
+from fabric_runtime_lock import (capture_runtime, checked_asset_index, fabric_1165_libraries,
+                                 fabric_command, profile_sha256, verify_runtime)
 
 
 QUILT_MAVEN = 'https://maven.quiltmc.org/repository/release/'
@@ -160,18 +160,15 @@ def install_locked(runtime, profile, lock, callback):
     configure_native_extraction(libraries, identity, parent)
     for batch in library_batches(libraries):
         install_libraries(identity, batch, str(runtime), callback, max_workers=4)
-    verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
-
     _install_locked_assets(runtime, metadata, callback)
+    verify_runtime(runtime, identity, fabric_command(runtime, identity), lock)
 
 
 def _install_locked_assets(runtime, metadata, callback):
     from minecraft_launcher_lib.install import download_file, install_assets
 
     install_assets(metadata, str(runtime), callback, max_workers=4)
-    assets = metadata['assetIndex']
-    asset_index = runtime / 'assets' / 'indexes' / (metadata['assets'] + '.json')
-    require_hash(asset_index, 'sha1', assets['sha1'])
+    asset_index = checked_asset_index(runtime, metadata)
     for content_hash in {entry['hash'] for entry in json.loads(asset_index.read_bytes())['objects'].values()}:
         require_hash(runtime / 'assets' / 'objects' / content_hash[:2] / content_hash, 'sha1', content_hash)
     logging = metadata.get('logging', {}).get('client')
@@ -220,6 +217,8 @@ def _prepare_installation(args, runtime, receipt_path, receipt):
         keys = ("target", "profile", "profileSha256", "expectedRuntimeLockSha256")
         if previous.get("installed") is not False or any(previous.get(key) != receipt.get(key) for key in keys):
             raise ValueError("Only an incomplete matching installation may be resumed")
+        if (runtime / 'assets').is_symlink():
+            raise ValueError('Cannot resume with shared asset indexes. Use a new runtime directory.')
     else:
         runtime.mkdir(parents=True, exist_ok=False)
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
@@ -235,16 +234,23 @@ def install_1165_libraries(runtime, callback):
         require_hash(destination, 'sha256', digest)
 
 
+def link_shared_runtime(runtime, shared):
+    for name in ('assets', 'libraries'):
+        if not (shared / name).is_dir():
+            raise ValueError('Shared runtime lacks ' + name)
+    # Two pinned versions of the same index (e.g. 34.json) can name different objects.
+    objects = shared / 'assets' / 'objects'
+    objects.mkdir(exist_ok=True)
+    (runtime / 'assets').mkdir()
+    (runtime / 'assets/objects').symlink_to(objects, target_is_directory=True)
+    (runtime / 'libraries').symlink_to(shared / 'libraries', target_is_directory=True)
+
+
 def _install_runtime(args, runtime, target, profile, profile_bytes, lock, lock_bytes):
     from minecraft_launcher_lib.install import install_minecraft_version
 
     if args.shared_runtime and not args.resume:
-        shared = args.shared_runtime.resolve()
-        for name in ("assets", "libraries"):
-            source = shared / name
-            if not source.is_dir():
-                raise ValueError("Shared runtime lacks " + name)
-            (runtime / name).symlink_to(source, target_is_directory=True)
+        link_shared_runtime(runtime, args.shared_runtime.resolve())
     identity = profile['id']
     profile_path = runtime / "versions" / identity / (identity + ".json")
     profile_path.parent.mkdir(parents=True, exist_ok=args.resume)
