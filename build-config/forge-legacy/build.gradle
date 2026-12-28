@@ -78,7 +78,7 @@ tasks.named('jar') {
     destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
     archiveClassifier = 'raw'
     dependsOn embeddedUtilities
-    from({ embeddedUtilities.collect { zipTree(it) } }) {
+    from(zipTree(providers.provider { embeddedUtilities.singleFile })) {
         exclude 'META-INF/**', 'LICENSE'
     }
     from(new File(repositoryRoot, 'LICENSE'))
@@ -180,12 +180,11 @@ releaseOptimization {
     optimizedJar.set(layout.buildDirectory.file("intermediates/proguard/${base.archivesName.get()}-${project.version}-named.jar"))
     mappingFile.set(layout.buildDirectory.file("mapping/${base.archivesName.get()}-${project.version}.map"))
     rulesFile.set(file('proguard-release.pro'))
-    libraryJars.from(providers.provider {
-        def embedded = (sharedProjects.collect { it.layout.buildDirectory.get().asFile } +
-                [new File(utilitiesRoot, 'build')]).collect { it.canonicalPath + File.separator }
-        sourceSets.main.compileClasspath.files.findAll { file ->
-            !embedded.any { file.canonicalPath.startsWith(it) }
-        }
+    def embedded = (sharedProjects.collect { it.layout.buildDirectory.get().asFile } +
+            [new File(utilitiesRoot, 'build')]).collect { it.canonicalPath + File.separator }
+    // Keep producer dependencies so RFG transforms the utilities JAR only after it exists.
+    libraryJars.from(sourceSets.main.compileClasspath.filter { file ->
+        !embedded.any { file.canonicalPath.startsWith(it) }
     })
 }
 tasks.named('minifyReleaseJar') {
