@@ -172,6 +172,7 @@ class ChangeImpactTest {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
         for (String path : ['scripts/fabric_dependency_lock.py', 'runtime-locks/26.2-fabric-mods.json',
                 '.github/workflows/codeql.yml', '.github/workflows/actions.lock',
+                '.github/workflows/dependabot-major-batch.yml', '.github/workflows/dependabot-major-batch-signal.yml',
                 '.github/workflows/verify-actions-lock.yml', 'build-logic/src/test/groovy/cbbg/gradle/ChangeImpactTest.groovy']) {
             Map report = ChangeImpact.select(catalog, [path], true)
             assertFalse(ChangeImpact.ci(catalog, report).build, path)
