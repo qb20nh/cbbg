@@ -20,13 +20,14 @@ import java.util.zip.ZipException
 class DriverDependencies {
     private static final String CLASS_SUFFIX = '.class'
 
-    static Map inventory(File driver, File neoForgeMetadata = null, String libraryVersion = null) {
+    static Map inventory(File driver, File tomlMetadata = null, String libraryVersion = null,
+                         String metadataEntry = 'META-INF/neoforge.mods.toml') {
         Map<String, byte[]> entries = new TreeMap<>()
         ZipFile archive
         try { archive = new ZipFile(driver) }
         catch (ZipException ignored) {
-            if (neoForgeMetadata != null) {
-                throw new GradleException('Invalid NeoForge test driver archive', ignored)
+            if (tomlMetadata != null) {
+                throw new GradleException('Invalid loader test driver archive for ' + metadataEntry, ignored)
             }
             // Archives without a readable class graph require a matching full checksum.
             return [schema: 1, driver_sha256: CandidateFiles.sha256(driver), complete: false, files: [:]]
@@ -41,17 +42,17 @@ class DriverDependencies {
                 }
             }
         }
-        if (neoForgeMetadata != null) {
-            String expected = neoForgeMetadata.getText('UTF-8')
+        if (tomlMetadata != null) {
+            String expected = tomlMetadata.getText('UTF-8')
             if (libraryVersion != null) {
                 if (!expected.contains('${libraryVersion}')) {
                     throw new GradleException('NeoForge library test driver template must declare the library version')
                 }
                 expected = expected.replace('${libraryVersion}', libraryVersion)
             }
-            if (!Arrays.equals(entries['META-INF/neoforge.mods.toml'], expected.getBytes('UTF-8')) ||
+            if (!Arrays.equals(entries[metadataEntry], expected.getBytes('UTF-8')) ||
                     entries.containsKey('fabric.mod.json')) {
-                throw new GradleException('NeoForge test driver metadata differs from the scenario contract')
+                throw new GradleException('Test driver metadata differs from the scenario contract: ' + metadataEntry)
             }
             return report(driver, true, entries)
         }

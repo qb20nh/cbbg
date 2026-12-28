@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from forge_runtime_lock import NEOFORGE_CLIENT, capture_runtime, verify_runtime
+from forge_runtime_lock import FORGE_BOOTSTRAP, FORGE_CLIENT_TARGET, NEOFORGE_CLIENT, capture_runtime, verify_runtime
 
 
 class ForgeRuntimeLockTests(unittest.TestCase):
@@ -78,6 +78,26 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         self.command[4] = self.paths('libraries/module-two.jar', 'libraries/module-one.jar')
         with self.assertRaisesRegex(ValueError, 'inputs differ'):
             self.verify()
+
+    def test_modern_forge_locks_classpath_bootstrap_and_client_target(self):
+        metadata = dict(self.metadata, mainClass=FORGE_BOOTSTRAP)
+        self.write(self.profile_json, json.dumps(metadata))
+        with ZipFile(self.installer, 'w') as archive:
+            archive.writestr('version.json', json.dumps(metadata))
+        command = self.command[:3] + [FORGE_BOOTSTRAP, '--launchTarget', FORGE_CLIENT_TARGET]
+        lock = capture_runtime(self.runtime, self.profile, command, self.installer)
+        self.assertEqual(lock['scope'], 'forge-installed-libraries')
+        self.assertEqual(lock['modulePath'], [])
+        self.assertEqual(lock['classpath'], ['libraries/bootstrap.jar', self.profile_jar])
+        self.assertEqual(lock['absentClasspathEntries'], [self.profile_jar])
+        verify_runtime(self.runtime, self.profile, command, self.installer, lock)
+        with self.assertRaisesRegex(ValueError, 'Unexpected modern Forge client launch target'):
+            capture_runtime(self.runtime, self.profile, command[:-1] + ['forge_server'], self.installer)
+        with self.assertRaisesRegex(ValueError, 'Unexpected modern Forge launcher command'):
+            capture_runtime(self.runtime, self.profile, command + ['-p', self.paths('libraries/module-one.jar')],
+                            self.installer)
+        with self.assertRaisesRegex(ValueError, 'Expected the installed libraries directory'):
+            capture_runtime(self.runtime, self.profile, command + [self.command[5]], self.installer)
 
     def test_rejects_new_jar_at_absent_classpath_entry(self):
         self.write(self.profile_jar, 'unexpected')

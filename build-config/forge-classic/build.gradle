@@ -67,6 +67,7 @@ dependencies {
 }
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
+apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
 
 sourceSets.main {
     java.setSrcDirs(target.sourceGroups.collect { new File(repositoryRoot, "${it}/src/main/java") })

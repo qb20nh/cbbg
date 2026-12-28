@@ -14,6 +14,8 @@ from parity_evidence import digest, read_json
 
 
 NEOFORGE_CLIENT = 'net.neoforged.fml.startup.Client'
+FORGE_BOOTSTRAP = 'net.minecraftforge.bootstrap.ForgeBootstrap'
+FORGE_CLIENT_TARGET = 'forge_client'
 
 
 def absolute_launcher_paths(command, option, relative):
@@ -50,12 +52,16 @@ def profile_digests(runtime, metadata, profile_json):
     return digests
 
 
-def module_paths(command, relative, modern_neoforge, installer_profile):
-    if not modern_neoforge:
+def module_paths(command, relative, launcher, installer_profile):
+    if launcher not in (FORGE_BOOTSTRAP, NEOFORGE_CLIENT):
         return absolute_launcher_paths(command, '-p', relative)
-    if (installer_profile.get('mainClass') != NEOFORGE_CLIENT or command.count(NEOFORGE_CLIENT) != 1
+    if (installer_profile.get('mainClass') != launcher or command.count(launcher) != 1
             or any(arg.split('=', 1)[0] in ('-p', '--module-path') for arg in command)):
-        raise ValueError('Unexpected modern NeoForge launcher command')
+        name = 'Forge' if launcher == FORGE_BOOTSTRAP else 'NeoForge'
+        raise ValueError(f'Unexpected modern {name} launcher command')
+    if (launcher == FORGE_BOOTSTRAP and (command.count('--launchTarget') != 1
+            or command[command.index('--launchTarget') + 1:][:1] != [FORGE_CLIENT_TARGET])):
+        raise ValueError('Unexpected modern Forge client launch target')
     return []
 
 
@@ -88,14 +94,16 @@ def capture_runtime(runtime, profile, command, installer):
         return Path(os.path.abspath(path)).relative_to(runtime).as_posix()
 
     classpath = absolute_launcher_paths(command, '-cp', relative)
-    modern_neoforge = installed_profile.get('mainClass') == NEOFORGE_CLIENT
-    module_path = module_paths(command, relative, modern_neoforge, installer_profile)
+    launcher = installed_profile.get('mainClass')
+    module_path = module_paths(command, relative, launcher, installer_profile)
     library_directories = [relative(arg.split('=', 1)[1]) for arg in command
                            if arg.startswith('-DlibraryDirectory=')]
     libraries = runtime / 'libraries'
-    if library_directories != ['libraries'] or not libraries.is_dir():
+    expected_directories = [] if launcher == FORGE_BOOTSTRAP else ['libraries']
+    if library_directories != expected_directories or not libraries.is_dir():
         raise ValueError('Expected the installed libraries directory')
 
+    modern_neoforge = launcher == NEOFORGE_CLIENT
     classpath, absent = profile_classpath(runtime, profile, classpath, module_path, installed_profile, modern_neoforge)
     files = (set(classpath) | set(module_path)) - set(absent)
 
