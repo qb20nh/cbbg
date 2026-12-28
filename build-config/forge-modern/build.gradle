@@ -28,6 +28,7 @@ tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducible
 
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
+apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
 
 def adapter = "adapters/forge/${target.minecraft}/src"
 def fabric = catalog.select("${target.minecraft}-fabric").first()
