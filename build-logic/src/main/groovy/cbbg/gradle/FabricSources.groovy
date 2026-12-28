@@ -93,7 +93,7 @@ class FabricSources {
             boolean gl3 = target.renderer == 'gl3'
             boolean sharedLifecycle = textureFormat || gl3
             List<String> groups = (["renderers/${target.renderer}", "adapters/minecraft/${owner.minecraft}",
-                    "adapters/fabric/${owner.minecraft}"] + (target.sourceGroups ?: [])).unique()
+                    "adapters/fabric/${owner.minecraft}"] + (owner.sourceGroups ?: [])).unique()
             if (textureFormat) {
                 groups << 'adapters/minecraft/blaze-texture-format'
             }

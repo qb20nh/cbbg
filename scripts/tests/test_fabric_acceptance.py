@@ -24,8 +24,13 @@ class FabricAcceptanceTests(unittest.TestCase):
         self.assertEqual(actual, expected)
 
     def test_subpass_release_runs(self):
-        target = select_targets(load_catalog(), '26.4-fabric')[0]
-        contract = read_json(ROOT / 'runtime-locks/26.4-fabric-scenarios.json')
+        for runtime in ('26.4-fabric', '26.4.1-fabric'):
+            with self.subTest(runtime=runtime):
+                self.assert_subpass_runs(runtime)
+
+    def assert_subpass_runs(self, runtime):
+        target = select_targets(load_catalog(), runtime)[0]
+        contract = read_json(ROOT / 'runtime-locks' / (runtime + '-scenarios.json'))
         runs = required_runs(target, contract)
         ordinary = [run for run in runs if run['suite'] == 'ordinary']
         self.assertEqual({(run['profile'], run['backend']) for run in ordinary},

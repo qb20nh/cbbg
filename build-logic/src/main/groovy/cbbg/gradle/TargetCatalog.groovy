@@ -21,7 +21,8 @@ class TargetCatalog {
 
     static boolean usesRenderSubpasses(Map target) {
         target.renderer == 'renderpearl' &&
-                (target.minecraft == '26.4' || target.minecraft.startsWith('26.4-'))
+                (target.minecraft == '26.4' || target.minecraft.startsWith('26.4.') ||
+                        target.minecraft.startsWith('26.4-'))
     }
 
     static String renderPearlPipelineSources(Map target) {
