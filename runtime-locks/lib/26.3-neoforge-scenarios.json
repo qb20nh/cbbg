@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "product": "lib",
+  "target": "26.3-neoforge",
+  "ordinaryMetadata": "adapters/neoforge/26.3/src/libraryConsumer/resources/META-INF/neoforge.mods.toml",
+  "scope": "installed-library",
+  "profiles": {
+    "none": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": []
+    }
+  },
+  "additionalRuns": []
+}

@@ -23,7 +23,9 @@ public final class ClassicVulkanSamplerFailure {
 
   public static void observeImage(Object image) throws ReflectiveOperationException {
     String fault = System.getProperty(FAULT, "");
-    if (fault.isEmpty() || !ClassicVulkanAllocation.hasCbbgCaller()) return;
+    if (ClassicVulkanSmoke.allocationFailed
+        || fault.isEmpty()
+        || !ClassicVulkanAllocation.hasCbbgCaller()) return;
     int format = image.getClass().getField("format").getInt(image);
     int usage = image.getClass().getField("usage").getInt(image);
     if (fault.equals("scene") && format == 97 && usage == 0x14) {
@@ -76,7 +78,7 @@ public final class ClassicVulkanSamplerFailure {
     if (fallbackAt < 0) {
       if (rejected == 0) return false;
       verifyFallback();
-      ClassicVulkanSmoke.checkSceneFormat(scene ? 37 : 97);
+      ClassicVulkanSmoke.checkSceneFormat(97);
       ClassicVulkanSmoke.capture(client, "vulkan-sampler-fallback.png", true);
       fallbackAt = presentations;
     } else if (reload == null && presentations >= fallbackAt + 12) {

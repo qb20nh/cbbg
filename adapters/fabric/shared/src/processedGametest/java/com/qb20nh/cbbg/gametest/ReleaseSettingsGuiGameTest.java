@@ -105,12 +105,6 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
                 "Clicking outside settings controls changed the configuration");
           }
 
-          click(widgets.format());
-          String format = settings().get("pixelFormat").getAsString();
-          if (format.equals(before.get("pixelFormat").getAsString())) {
-            throw new AssertionError("Format widget did not update persisted settings");
-          }
-
           float oldStrength = before.get("strength").getAsFloat();
           float targetStrength = oldStrength < 3.9f ? 4.0f : 0.5f;
           slide(widgets.strength(), (targetStrength - 0.5) / 3.5);
@@ -362,7 +356,6 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
         client -> {
           Widgets widgets = Widgets.from(currentScreen(client));
           JsonObject current = settings();
-          setFormat(widgets.format(), original.get("pixelFormat").getAsString());
           setStrength(widgets.strength(), original.get("strength").getAsFloat());
           setNoiseSlider(
               widgets.size(),
@@ -396,14 +389,6 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
     }
     if (!target.equals(settings().get("mode").getAsString())) {
       throw new AssertionError("Mode widget did not select " + target);
-    }
-  }
-
-  private static void setFormat(CycleButton<?> button, String target) {
-    if (target.equals(settings().get("pixelFormat").getAsString())) return;
-    click(button);
-    if (!target.equals(settings().get("pixelFormat").getAsString())) {
-      throw new AssertionError("Format widget did not restore " + target);
     }
   }
 
@@ -578,7 +563,6 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
 
   record Widgets(
       CycleButton<?> mode,
-      CycleButton<?> format,
       AbstractSliderButton strength,
       AbstractSliderButton size,
       AbstractSliderButton depth,
@@ -589,9 +573,15 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
       Button done) {
     static Widgets from(@Nullable Screen screen) {
       if (!isSettings(screen)) throw new AssertionError("Expected packaged CBBG config screen");
+      String formatLabel = Component.translatable("cbbg.config.format").getString();
+      for (var child : Objects.requireNonNull(screen).children()) {
+        if (child instanceof CycleButton<?> button
+            && button.getMessage().getString().contains(formatLabel)) {
+          throw new AssertionError("Unexpected format selector");
+        }
+      }
       return new Widgets(
           find(screen, CycleButton.class, "cbbg.config.mode"),
-          find(screen, CycleButton.class, "cbbg.config.format"),
           find(screen, AbstractSliderButton.class, "cbbg.config.strength.label"),
           find(screen, AbstractSliderButton.class, "cbbg.config.size.label"),
           find(screen, AbstractSliderButton.class, "cbbg.config.depth.label"),
@@ -603,7 +593,7 @@ public final class ReleaseSettingsGuiGameTest implements FabricClientGameTest {
     }
 
     List<AbstractWidget> lockedControls() {
-      return List.of(format, strength, size, depth, seed, generate, chat, toast);
+      return List.of(strength, size, depth, seed, generate, chat, toast);
     }
 
     private static <T extends AbstractWidget> T find(

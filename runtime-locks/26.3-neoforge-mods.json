@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "target": "26.3-neoforge",
+  "dependencies": {
+    "sodium": {
+      "pin": "2R9btaY6",
+      "version": "mc26.3-0.9.3-neoforge",
+      "channel": "release",
+      "sha256": "3810124640096936eba4239873b6ff4965702a69526a6da598730856a5860695",
+      "source": "https://api.modrinth.com/v2/version/2R9btaY6"
+    },
+    "sodiumForIris": {
+      "pin": "Sx1xfT5Y",
+      "version": "mc26.3-0.9.3-beta.3-neoforge",
+      "channel": "beta",
+      "sha256": "b0261d9eaeb745fb6f6c16640803c6ec197027c95223d4c2667ff8914a75e47f",
+      "source": "https://api.modrinth.com/v2/version/Sx1xfT5Y"
+    },
+    "iris": {
+      "pin": "Ag5S66CF",
+      "version": "1.11.7+26.3-neoforge",
+      "channel": "release",
+      "sha256": "2260506334a17ac566ea30169ab491201208f55c1c7212bb987bc0c7c59a8d93",
+      "source": "https://api.modrinth.com/v2/version/Ag5S66CF"
+    },
+    "immediatelyFast": {
+      "pin": "4SovUFpn",
+      "version": "1.17.1+26.3-neoforge",
+      "channel": "release",
+      "sha256": "447a22be8b4610d8c2fe35c5a3ea3f445a2cb7151650dd9fec1149ebe8e8bf67",
+      "source": "https://api.modrinth.com/v2/version/4SovUFpn"
+    },
+    "renderScale": {
+      "pin": "2G84PrpX",
+      "version": "2.0.0-beta.1-neoforge+26.3",
+      "channel": "beta",
+      "sha256": "33c6a1e58f09224c0c05ce4b1d6698a2b29ba935b51d861c30ddc127734fd375",
+      "source": "https://api.modrinth.com/v2/version/2G84PrpX"
+    },
+    "clothConfig": {
+      "pin": "KWfYVFYi",
+      "version": "26.3.161+neoforge",
+      "channel": "release",
+      "sha256": "686949ecc2fb5b7f55d56e26f249195bc5c877b00cf373bb113f0bb503554888",
+      "source": "https://api.modrinth.com/v2/version/KWfYVFYi"
+    }
+  }
+}

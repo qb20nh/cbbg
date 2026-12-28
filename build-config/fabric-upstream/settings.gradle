@@ -29,7 +29,7 @@ gradle.beforeProject { project ->
 
 rootProject.name = 'cbbg'
 gradle.startParameter.projectProperties = gradle.startParameter.projectProperties +
-        [target: gradle.startParameter.projectProperties.target ?: '26.2-fabric']
+        [target: gradle.startParameter.projectProperties.target ?: providers.gradleProperty('upstreamTarget').get()]
 includeBuild('../../libraries/fabric') { name = 'cbbg-lib-fabric' }
 include 'core'
 include 'core:rendering', 'core:legacy'

@@ -94,13 +94,13 @@ final class ClassicOpenGlLifecycle {
       }
       case RELOADED -> {
         Objects.requireNonNull(client.level).disconnect();
-        client.clearLevel(new TitleScreen());
+        client.clearLevel();
+        client.setScreen(new TitleScreen());
         stage = Stage.LEFT;
       }
       case LEFT -> {
-        client
-            .createWorldOpenFlows()
-            .loadLevel((TitleScreen) Objects.requireNonNull(client.screen), worldName);
+        ClassicSmokeApi.load(
+            client, (TitleScreen) Objects.requireNonNull(client.screen), worldName);
         stage = Stage.REJOINED;
       }
       case REJOINED -> {

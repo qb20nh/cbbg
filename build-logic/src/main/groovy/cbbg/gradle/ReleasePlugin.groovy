@@ -123,7 +123,10 @@ class ReleasePlugin implements Plugin<Project> {
         }
         task('packageReleaseEvidence', 'Package SBOM, mappings and GitHub build provenance.') {
             File manifest = input(CANDIDATE_PROPERTY)
-            ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            Map report = ReleaseChecks.provenance(manifest, new File(manifest.parentFile, 'provenance.jsonl'), required('repo'), run)
+            if (project.providers.gradleProperty(OUTPUT_PROPERTY).isPresent()) {
+                CandidateFiles.writeNew(input(OUTPUT_PROPERTY), report)
+            }
             CandidateManifest candidate = new CandidateManifest(manifest)
             candidate.records.keySet().each { ReleaseEvidence.assemble(candidate, it) }
         }
@@ -217,16 +220,25 @@ class ReleasePlugin implements Plugin<Project> {
             }
             def arguments = [tag, required('repo'), source(), input(ASSETS_KEY), input(OUTPUT_PROPERTY),
                              input(GITHUB_OUTPUT_PROPERTY), project.providers.gradleProperty('services').getOrElse('both'), run]
+            Map selection = [:]
+            if (project.providers.gradleProperty('publicationTarget').present || project.providers.gradleProperty('preflightDigest').present) {
+                selection = [target: required('publicationTarget'), digest: required('preflightDigest')]
+            }
             if (tag.contains('+mc') && !CandidateFiles.targetedRelease(tag)) {
-                ReleaseChecks.prepareLegacyPublication(*arguments)
+                ReleaseChecks.prepareLegacyPublication(*(arguments + [null, selection]))
             } else {
-                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true']))
+                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true', selection]))
             }
         }
         task('selectPublication', 'Recheck release files and select one artifact for upload.') {
             ReleaseChecks.selectPublication(required(RELEASE), required('repo'), source(), input(ASSETS_KEY),
                     input(PUBLICATION_METADATA_PROPERTY), required(TARGET_PROPERTY), input(GITHUB_OUTPUT_PROPERTY), run,
                     null, project.providers.gradleProperty('services').getOrElse('both'))
+        }
+        task('planModrinthUploads', 'Check every Modrinth retry plan without uploading.') {
+            Publication.planAll(input(ASSETS_KEY), input(PUBLICATION_METADATA_PROPERTY), source()).each { plan ->
+                project.logger.lifecycle('Modrinth {}: {} {}', plan.target, plan.action, plan.version_number)
+            }
         }
         task('planCurseForgeUploads', 'Check saved receipts and select one complete CurseForge upload family.') {
             File metadataFile = input(PUBLICATION_METADATA_PROPERTY)

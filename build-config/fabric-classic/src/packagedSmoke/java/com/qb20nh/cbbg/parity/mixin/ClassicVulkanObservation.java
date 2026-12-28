@@ -1,6 +1,8 @@
 package com.qb20nh.cbbg.parity.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.qb20nh.cbbg.parity.ClassicVulkanSmoke;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -12,6 +14,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "net.vulkanmod.vulkan.Renderer", remap = false)
 abstract class ClassicVulkanObservation {
+  @WrapOperation(
+      method = "beginRenderPass",
+      at =
+          @At(
+              value = "INVOKE",
+              target =
+                  "Lnet/vulkanmod/vulkan/pass/MainPass;begin(Lorg/lwjgl/vulkan/VkCommandBuffer;Lorg/lwjgl/system/MemoryStack;)V"))
+  // Mixin invokes this wrapper at MainPass.begin in VulkanMod.
+  // skipcq: JAVA-W0324
+  private void cbbg$observeAllocation(
+      @Coerce Object pass,
+      @Coerce Object commands,
+      @Coerce Object stack,
+      Operation<Void> original) {
+    try {
+      original.call(pass, commands, stack);
+    } catch (RuntimeException failure) {
+      ClassicVulkanSmoke.checkAllocationFailure(failure);
+      // Only the fixture retries, after the failed pass released its partial scene.
+      original.call(pass, commands, stack);
+    }
+  }
+
   @Inject(
       method = "endFrame",
       at =

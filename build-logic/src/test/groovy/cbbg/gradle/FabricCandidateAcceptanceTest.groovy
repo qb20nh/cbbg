@@ -17,6 +17,45 @@ import static org.junit.jupiter.api.Assertions.*
 class FabricCandidateAcceptanceTest {
     @TempDir File directory
 
+    @ParameterizedTest
+    @ValueSource(strings = ['jdk-launcher', 'jre-launcher', 'standalone'])
+    void fingerprintsJava8RuntimeLibraries(String layout) {
+        File jdk = new File(directory, 'java8')
+        File runtime = layout == 'standalone' ? jdk : new File(jdk, 'jre')
+        File home = layout == 'jre-launcher' ? runtime : jdk
+        File executable = new File(home, 'bin/java')
+        List<File> inputs = [new File(jdk, 'release'), new File(runtime, 'lib/rt.jar'),
+                             new File(runtime, 'lib/amd64/server/libjvm.so')]
+        (inputs + executable).each { file ->
+            file.parentFile.mkdirs()
+            file.text = file.name
+        }
+        def hostInputs = FabricCandidateAcceptance.getDeclaredMethod('hostInputs', Map)
+        hostInputs.accessible = true
+        Map identity = hostInputs.invoke(null, [java8: executable, hostLibraryDirectories: []])
+        inputs.each { file ->
+            assertEquals(CandidateFiles.sha256(file), identity.files[file.canonicalPath])
+        }
+    }
+
+    @Test void quiltAliasesUseTheirFabricOwnersDriver() {
+        ['gl2', 'classic-gl', 'gl3', 'blaze-texture-format', 'renderpearl'].each { renderer ->
+            Map alias = [loader: 'quilt', renderer: renderer]
+            boolean classic = renderer in ['gl2', 'classic-gl']
+            assertEquals(classic, FabricCompatibilityProbe.usesClassicDriver(alias))
+            assertEquals(!classic, FabricCandidateAcceptance.usesGameTest(alias))
+            alias.putAll([id: 'test-quilt', dependencies: [fabricApi: 'test']])
+            Map spec = [root: directory, target: alias, runtime: [:], strict: true, optionalMods: [:],
+                        classicScenario: classic ? 'world' : null, gametest: classic ? null : directory,
+                        api: directory]
+            List command = FabricCompatibilityProbe.launcherCommand(spec, directory, directory, directory, ':1', true)
+            assertEquals(classic, command.contains('--classic-scenario'))
+            assertEquals(!classic, command.contains('--gametest-api'))
+            assertFalse(command.contains('--loader-version'))
+            assertFalse(command.contains('--fabric-api-version'))
+        }
+    }
+
     @Test void extractsOnlyAValidGametestApiVersion() {
         String prefix = 'net.fabricmc.fabric-api:fabric-client-gametest-api-v1:'
         String id = '26.1-fabric'

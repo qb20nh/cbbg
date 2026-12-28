@@ -27,6 +27,21 @@ class FabricSources {
         names.collect { PACKAGE + it + '.java' }
     }
 
+    static Map classicShared(Map target) {
+        String path = 'adapters/fabric/shared/src/main/java'
+        boolean legacy = target.minecraft == '1.18.2'
+        if (target.loader == 'fabric') {
+            List excluded = [PACKAGE + 'compat/sodium/**'] +
+                    classes(MAIN_TARGETS, 'config/gui/WidgetPlatform', 'render/stbn/StbnImagePixels')
+            if (legacy) excluded += classes('platform/Text', 'command/CommandPlatform')
+            return tree(path, [], excluded)
+        }
+        tree(path, classes('Cbbg', 'command/CbbgClientCommands', 'compat/iris/IrisCompat',
+                'compat/renderscale/RenderScaleCompat', 'config/gui/CbbgConfigWidgets', 'platform/Text',
+                'render/stbn/STBNCache', 'render/stbn/STBNGenerator', 'render/stbn/STBNLoader'),
+                legacy ? classes('platform/Text') : [])
+    }
+
     static Map layout(Map target, Map owner) {
         if (!(owner.buildProfile in ['fabric-modern', FABRIC_UPSTREAM])) {
             return null
@@ -66,7 +81,9 @@ class FabricSources {
                     'render/Rgba8Capture', 'render/DitherController',
                     'render/GenerationNotifications', 'render/NotificationPlatform'))
             List<String> compatibility = classes('platform/LoaderPlatform', 'compat/sulkan/SulkanCompat',
-                    'platform/Text', MAIN_TARGETS, 'compat/sodium/CbbgSodiumConfig')
+                    'platform/Text', MAIN_TARGETS, 'compat/sodium/CbbgSodiumConfig',
+                    'command/CbbgClientCommands', 'command/CommandPlatform',
+                    'config/gui/CbbgConfigWidgets', 'config/gui/WidgetPlatform')
             result.main.java << tree('adapters/fabric/shared/src/main/java', compatibility)
             result.main.java << tree('adapters/fabric/modern/src/main/java', compatibility)
             processed << tree(adapter + 'processedGametest/java')
@@ -76,7 +93,7 @@ class FabricSources {
             boolean gl3 = target.renderer == 'gl3'
             boolean sharedLifecycle = textureFormat || gl3
             List<String> groups = (["renderers/${target.renderer}", "adapters/minecraft/${owner.minecraft}",
-                    "adapters/fabric/${owner.minecraft}"] + (target.sourceGroups ?: [])).unique()
+                    "adapters/fabric/${owner.minecraft}"] + (owner.sourceGroups ?: [])).unique()
             if (textureFormat) {
                 groups << 'adapters/minecraft/blaze-texture-format'
             }
@@ -152,6 +169,17 @@ class FabricSources {
                 processed << tree("adapters/minecraft/${owner.minecraft}/src/processedGametest/java")
                 result.processedGametest.resources << tree("renderers/${owner.renderer}/src/processedGametest/resources")
                 result.copies.gametest << irisResources
+            } else if (usesSubpasses) {
+                processed << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/java")
+                result.processedGametest.resources << tree("adapters/fabric/${owner.minecraft}/src/processedGametest/resources")
+                processed << tree('renderers/renderpearl-subpass/src/processedGametest/java')
+                processed << tree('renderers/renderpearl/src/processedGametest/java',
+                        classes('gametest/ReleaseBackend', 'gametest/UtilitiesBackend', 'gametest/PackagedReadback'))
+                processed << tree('renderers/renderpearl/src/gametest/java', classes('gametest/mixin/ScenarioProgressMixin'))
+                processed << tree('adapters/fabric/shared/src/processedGametest/java',
+                        classes('gametest/ReleaseMapping', 'gametest/ReleaseGraphics',
+                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                                'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels'))
             } else if (target.id == '26.3-fabric') {
                 processed << tree('renderers/renderpearl/src/processedGametest/java')
                 List<String> shared = classes('gametest/mixin/ScenarioProgressMixin', 'reference/DitherReference',
@@ -185,7 +213,8 @@ class FabricSources {
                     owner.renderer == 'gl3' ? classes('gametest/ReleaseCacheGameTest',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
-                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseControlsGameTest',
+                            'gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseControlsGameTest',
                             'gametest/ReleaseModMenuGameTest', 'gametest/ReleaseIrisGameTest',
                             'gametest/ReleaseGenerationGameTest', 'gametest/ReleaseNotificationsGameTest',
                             'gametest/ReleaseEarlyStartupGameTest', 'gametest/ReleaseStartupPreLaunch',
@@ -221,7 +250,8 @@ class FabricSources {
                     classes('config/gui/GuiExtractorConfigCanvas') + (usesSubpasses ? [] :
                             classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform')))
             if (!usesSubpasses) processed << tree('adapters/fabric/shared/src/processedGametest/java',
-                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                    classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
+                            'gametest/ReleaseUtilitiesGameTest',
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseGuiInput',

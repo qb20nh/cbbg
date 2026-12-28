@@ -2,7 +2,6 @@ package com.qb20nh.cbbg.gametest;
 
 import com.mojang.blaze3d.textures.GpuTexture;
 import java.lang.reflect.InvocationTargetException;
-import java.util.List;
 import org.jspecify.annotations.NullMarked;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -30,22 +29,6 @@ final class ReleaseAllocationFormat {
 
   static String actual(GpuTexture texture) {
     return name(ReleaseLifecycleGameTest.format(texture));
-  }
-
-  static List<String> exhaustedAttempts() {
-    return List.of("rgba32f", "rgba16f", "rgba8", "rgba32f", "rgba16f", "rgba8");
-  }
-
-  static List<String> firstFallbackAttempts() {
-    return List.of("rgba32f", "rgba16f");
-  }
-
-  static List<String> secondFallbackAttempts() {
-    return List.of("rgba32f", "rgba16f", "rgba8");
-  }
-
-  static String recoveryFormat() {
-    return "rgba32f";
   }
 
   private static String name(int format) {

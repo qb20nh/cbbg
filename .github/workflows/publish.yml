@@ -47,6 +47,7 @@ jobs:
     environment: "build and publish"
     outputs:
       matrix: ${{ steps.publication.outputs.matrix }}
+      digest: ${{ steps.publication.outputs.digest }}
     steps:
       - name: Require a new dispatch for CurseForge retries
         if: ${{ !inputs.dry_run && inputs.services != 'modrinth' && github.run_attempt != '1' }}
@@ -113,6 +114,8 @@ jobs:
           java-version: '25'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
 
       - name: Require the CBBG publication product
         if: startsWith(inputs.tag, 'lib/')
@@ -175,19 +178,8 @@ jobs:
       - name: Check all Modrinth retry plans
         if: inputs.services != 'curseforge'
         run: |
-          python3 -c 'import json; records=json.load(open("build/publication.json"))["records"]; assert records; print("\n".join(r["targets"][0] for r in records))' > build/publication-targets.txt
-          mapfile -t targets < build/publication-targets.txt
-          for target in "${targets[@]}"; do
-            args=(--no-daemon -p build-config/publishing
-              "-PpublicationMetadata=$PWD/build/publication.json"
-              "-PsourceRoot=$PWD/.release-source" "-Ptarget=$target")
-            if jq -e '.legacy == true' build/publication.json >/dev/null; then
-              args+=("-PlegacyAssets=$PWD/release-assets")
-            else
-              args+=("-Pcandidate=$PWD/release-assets/candidate.json")
-            fi
-            ./gradlew "${args[@]}" planModrinthUpload
-          done
+          ./gradlew --no-daemon -PpublicationMetadata=build/publication.json \
+            -PsourceRoot=.release-source -Passets=release-assets planModrinthUploads
 
   publish:
     needs: preflight
@@ -223,36 +215,27 @@ jobs:
           java-version: '25'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-home-cache-strict-match: true
 
       - name: Recheck publication
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.tag }}
-          SERVICES: ${{ inputs.services }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        run: |
-          mkdir -p build
-          ./gradlew --no-daemon "-Prelease=$RELEASE_TAG" "-Prepo=$GH_REPO" \
-            -PsourceRoot=.release-source -Passets=release-assets \
-            -Poutput=build/publication.json "-PgithubOutput=$GITHUB_OUTPUT" \
-            "-Pservices=$SERVICES" "-PdryRun=$DRY_RUN" preparePublication
-
-      - name: Select checked publication record
         id: publication
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
           SERVICES: ${{ inputs.services }}
+          DRY_RUN: ${{ inputs.dry_run }}
           TARGET_ID: ${{ matrix.target }}
+          PREFLIGHT_DIGEST: ${{ needs.preflight.outputs.digest }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
+          mkdir -p build
           ./gradlew --no-daemon "-Prelease=$RELEASE_TAG" "-Prepo=$GH_REPO" \
             -PsourceRoot=.release-source -Passets=release-assets \
-            -PpublicationMetadata=build/publication.json "-Ptarget=$TARGET_ID" \
-            "-PgithubOutput=$GITHUB_OUTPUT" "-Pservices=$SERVICES" selectPublication
+            -Poutput=build/publication.json "-PgithubOutput=$GITHUB_OUTPUT" \
+            "-PpublicationTarget=$TARGET_ID" "-PpreflightDigest=$PREFLIGHT_DIGEST" \
+            "-Pservices=$SERVICES" "-PdryRun=$DRY_RUN" preparePublication
 
       - name: Restore CurseForge upload receipts
         if: inputs.services != 'modrinth'

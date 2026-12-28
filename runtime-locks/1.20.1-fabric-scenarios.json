@@ -11,13 +11,6 @@
       "entrypoints": ["opengl-shader-recovery"]
     },
     {
-      "suite": "opengl-fallback-float",
-      "profiles": ["none", "sodium"],
-      "backends": ["opengl"],
-      "restart": false,
-      "entrypoints": ["opengl-fallback-float"]
-    },
-    {
       "suite": "opengl-fallback-eight-bit",
       "profiles": ["none", "sodium"],
       "backends": ["opengl"],
@@ -138,13 +131,6 @@
       "backends": ["vulkan"],
       "restart": false,
       "entrypoints": ["vulkan-settings"]
-    },
-    {
-      "suite": "vulkan-fallback-float",
-      "profiles": ["vulkanmod"],
-      "backends": ["vulkan"],
-      "restart": false,
-      "entrypoints": ["vulkan-fallback-float"]
     },
     {
       "suite": "vulkan-fallback-eight-bit",

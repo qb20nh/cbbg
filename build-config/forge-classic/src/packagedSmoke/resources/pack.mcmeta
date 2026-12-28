@@ -1,1 +1,1 @@
-{"pack":{"pack_format":15,"description":"CBBG local OpenGL smoke fixture"}}
+{"pack":{"pack_format":${pack_format},"description":"CBBG local OpenGL smoke fixture"}}

@@ -2,6 +2,7 @@ package cbbg.gradle
 
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import org.gradle.api.GradleException
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -25,6 +26,13 @@ class CodeqlScanTest {
         }
     }
 
+    private static void disableArtifact(Map data, String owner) {
+        data.targets.findAll { it.id == owner || it.artifactOf == owner }.each { target ->
+            data.ciTargets.remove(target.id)
+            target.implemented = false
+        }
+    }
+
     @Test
     void coversArtifactOwnersAndPreservesHistoricalCategory() {
         Map data = catalog()
@@ -35,8 +43,7 @@ class CodeqlScanTest {
         assertEquals('/language:java-kotlin', rows.find { it.id == '26.2-fabric' }.category)
         assertEquals('/language:java-kotlin/target:26.1-fabric', rows.find { it.id == '26.1-fabric' }.category)
         assertEquals(owners.size(), rows*.category.toSet().size())
-        data.ciTargets.remove('26.2-fabric')
-        data.targets.find { it.id == '26.2-fabric' }.implemented = false
+        disableArtifact(data, '26.2-fabric')
         assertFalse(CodeqlScan.targets(new TargetCatalog(data), '')*.id.contains('26.2-fabric'))
         assertEquals(rows, CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric'))
     }
@@ -45,10 +52,9 @@ class CodeqlScanTest {
     void includesNewImplementedOwnersEvenOutsideCiSelection() {
         for (String id : ['1.21.11-fabric', '1.12.2-legacy-fabric', '1.7.10-legacy-fabric']) {
             Map data = catalog()
-            data.ciTargets.remove(id)
-            Map target = data.targets.find { it.id == id }
-            target.implemented = false
+            disableArtifact(data, id)
             assertFalse(CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric')*.id.contains(id))
+            Map target = data.targets.find { it.id == id }
             target.implemented = true
             Map scan = CodeqlScan.targets(new TargetCatalog(data), '26.2-fabric').find { it.id == id }
             assertEquals(target.buildProfile, scan.buildProfile)
@@ -56,6 +62,33 @@ class CodeqlScanTest {
         assertThrows(IllegalArgumentException) {
             CodeqlScan.targets(new TargetCatalog(catalog()), 'unknown')
         }
+    }
+
+    @Test
+    void batchesEveryOwnerOnceAndKeepsForgePreparationDistributed() {
+        Map data = catalog()
+        def catalog = new TargetCatalog(data)
+        List<List<String>> batches = CodeqlScan.batches(CodeqlScan.targets(catalog, '26.2-fabric'))
+        assertEquals(expectedOwners(data).keySet().sort(), batches.flatten().sort())
+        assertTrue(batches.size() <= 6)
+        List<Map> rows = CodeqlScan.targets(catalog, '26.2-fabric')
+        List<List<String>> stacked = CodeqlScan.batches(rows, 2)
+        assertEquals(2, stacked.size())
+        assertEquals(batches.flatten().sort(), stacked.flatten().sort())
+        assertThrows(GradleException) { CodeqlScan.batches(rows, 0) }
+        assertThrows(GradleException) { CodeqlScan.batches(rows, 7) }
+        assertTrue(batches*.size().max() - batches*.size().min() <= 1)
+        def forgeCounts = batches.collect { batch ->
+            catalog.select(batch.join(',')).count { it.buildProfile == 'forge-modern' }
+        }
+        assertTrue(forgeCounts.max() - forgeCounts.min() <= 1)
+    }
+
+    @Test
+    void rejectsMissingBatch() {
+        def gradle = runner(fixture())
+        assertTrue(gradle.withArguments(gradle.arguments + ['-PcodeqlBatch=77']).buildAndFail()
+                .output.contains('Invalid CodeQL batch number'))
     }
 
     private File fixture(String failure = '') {
@@ -72,11 +105,14 @@ class CodeqlScanTest {
             build.text = ''
         }
         File wrapper = new File(root, 'gradlew')
-        wrapper.text = '''#!/bin/sh
-set -eu
-case " $* " in *" clean "*) exit 9;; esac
-printf '%s\\n' "$@" > last-build-args
-'''
+        wrapper.text = '''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open('gradle.jsonl', 'a') as log:
+    log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
+if '--dry-run' in args and 'FAIL_PREPARE':
+    sys.exit(9)
+'''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
@@ -116,6 +152,22 @@ elif args[1] == 'analyze':
     }
 
     @Test
+    void tracesOnlyTheRequestedBatchAndPreservesHistoricalReports() {
+        File root = fixture()
+        runner(root).withArguments('planCodeql', '-PcodeqlLegacyTarget=26.2-fabric',
+                '-Poutput=batches.json', '-PcodeqlBatchLimit=2', '--offline').build()
+        List batches = new JsonSlurper().parse(new File(root, 'batches.json')) as List
+        assertEquals(2, batches.size())
+        int batch = batches.findIndexOf { '26.2-fabric' in it }
+        assertTrue(batch >= 0)
+        def gradle = runner(root)
+        gradle.withArguments(gradle.arguments + ['-PcodeqlBatch=' + (batch + 1), '-PcodeqlBatchLimit=2']).build()
+        Set expected = batches[batch].collect { it + '.sarif' } as Set
+        expected.add('26.2-fabric-target.sarif')
+        assertEquals(expected, new File(root, '.gradle/codeql-results/sarif').list() as Set)
+    }
+
+    @Test
     void tracesCleanBuildsInSeparateDatabasesAndRetainsEveryReport() {
         File root = fixture()
         runner(root).build()
@@ -134,9 +186,15 @@ elif args[1] == 'analyze':
         List<Map> builds = calls.findAll { it.args[1] == 'trace-command' }
         assertEquals(owners, builds.collect { new File(it.args[2] as String).name }.toSet())
         assertEquals(owners.size(), calls.count { it.args[1] == 'analyze' })
+        List<Map> expectedGradle = []
         builds.each { call ->
             assertTrue(new File(call.java as String).isDirectory())
             List<String> command = call.args.drop(4)
+            assertFalse(command.contains('--dry-run'))
+            if (command.contains(new File(root, 'build-config/forge-modern').canonicalPath)) {
+                expectedGradle.add([args: command.drop(1) + ['--dry-run'], java: call.java])
+            }
+            expectedGradle.add([args: command.drop(1), java: call.java])
             assertFalse(command.contains('clean'))
             assertTrue(command.containsAll(['compileJava', '--rerun-tasks', '--no-build-cache']))
             if (call.args[2].endsWith('26.2-fabric')) {
@@ -151,8 +209,19 @@ elif args[1] == 'analyze':
             }
             assertFalse(new File(call.args[2] as String).exists())
         }
+        assertEquals(expectedGradle, new File(root, 'gradle.jsonl').readLines().collect {
+            new JsonSlurper().parseText(it)
+        })
         runner(root).build()
         assertEquals(8 * owners.size(), new File(root, 'calls.jsonl').readLines().size())
+    }
+
+    @Test
+    void failsWhenForgePreparationFails() {
+        File root = fixture('prepare')
+        String output = runner(root).buildAndFail().output
+        assertTrue(output.contains('non-zero exit value 9'), output)
+        assertFalse(new File(root, '.gradle/codeql-results/sarif/26.3-forge.sarif').exists())
     }
 
     @Test

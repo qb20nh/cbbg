@@ -9,12 +9,137 @@ from unittest.mock import patch
 
 import forge_parity_runtime as launcher
 from forge_parity_runtime import observe, run, selected_artifacts
-from forge_run_evidence import verify
+from forge_run_evidence import check_installed_jars, verify
 from forge_smoke_matrix import audit
 from parity_evidence import digest
 
 
 class ForgeLauncherTests(unittest.TestCase):
+    def test_older_forge_targets_cannot_select_early_neoforge(self):
+        for target in ('1.7.10-forge', '1.12.2-forge', '1.16.5-forge', '1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'Unsupported loader for ' + target):
+                run(SimpleNamespace(target=target, loader='early-neoforge'))
+
+    def test_launchwrapper_profiles_and_required_mixin_dependencies(self):
+        for name, dependency in (('1.7.10-forge', 'unimixins'), ('1.12.2-forge', 'mixinBooter')):
+            with self.subTest(target=name):
+                args = SimpleNamespace(target=name, loader='forge', compat='none')
+                target = launcher.selected_target(launcher.load_catalog(), args)
+                lock = launcher.read_json(launcher.ROOT / 'runtime-locks' / (name + '-linux-x86_64.json'))
+                self.assertEqual(launcher.runtime_profile(target, args.loader), lock['profile'])
+                self.assertEqual(launcher.required_dependencies(target, 'none'), {dependency})
+                with self.assertRaisesRegex(ValueError, 'plain smoke'):
+                    launcher.selected_target(launcher.load_catalog(), SimpleNamespace(
+                        target=name, loader='forge', compat='none', gameplay='enabled'))
+                result, _ = observe(self.game, self.gl2_log(), None, 'none', target_id=name)
+                self.assertEqual(result['divider'], 191)
+                jar = self.game / (dependency + '.jar')
+                jar.write_bytes(b'mixin fixture')
+                target['dependencies'][dependency + 'Sha256'] = digest(jar)
+                spec = [f'{dependency}={jar}']
+                self.assertEqual(launcher.checked_dependencies(target, {dependency}, spec), {dependency: jar})
+                jar.write_bytes(b'other version')
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    launcher.checked_dependencies(target, {dependency}, spec)
+                with self.assertRaisesRegex(ValueError, 'Expected dependencies'):
+                    launcher.checked_dependencies(target, {dependency}, [])
+
+    def test_nothirium_requires_both_renderer_mods_and_the_mixin_bootstrap(self):
+        name = '1.12.2-forge'
+        args = SimpleNamespace(target=name, loader='forge', compat='nothirium')
+        target = launcher.selected_target(launcher.load_catalog(), args)
+        self.assertEqual(launcher.required_dependencies(target, args.compat),
+                         {'mixinBooter', 'nothirium', 'renderLib'})
+        with self.assertRaisesRegex(ValueError, 'Nothirium'):
+            observe(self.game, self.gl2_log(), None, args.compat, target_id=name)
+        log = self.gl2_log() + '\nCBBG_FORGE_PROFILE_PASS nothirium\n'
+        result, _ = observe(self.game, log, None, args.compat, target_id=name)
+        self.assertEqual(result['divider'], 191)
+
+    def test_angelica_allows_only_an_empty_version_directory(self):
+        directory = self.game / 'mods/1.7.10'
+        directory.mkdir(parents=True)
+        args = SimpleNamespace(compat='angelica', candidate_sha256='a', driver_sha256='b')
+        target = {'id': '1.7.10-forge'}
+        mods = {}
+        for name in ('mod.jar', 'driver.jar'):
+            path = directory.parent / name
+            path.write_bytes(b'fixture')
+            mods[name] = digest(path)
+        identity = dict(mods=mods, candidate='mod.jar', driver='driver.jar', dependencies={})
+        with patch.object(launcher, 'selected_artifacts', return_value=([], mods)):
+            check_installed_jars(self.game, args, target, identity)
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, SimpleNamespace(compat='none'), target, identity)
+            (directory / 'extra.jar').write_bytes(b'other')
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, args, target, identity)
+            (directory / 'extra.jar').unlink()
+            directory.rmdir()
+            directory.symlink_to(self.game, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                check_installed_jars(self.game, args, target, identity)
+
+    def test_angelica_checks_additional_runtime_jars(self):
+        directory = self.game / 'falsepattern'
+        directory.mkdir()
+        library = directory / 'library.jar'
+        library.write_bytes(b'library')
+        expected = {'falsepattern/library.jar': digest(library)}
+        with patch.object(launcher, 'read_json', return_value=expected):
+            self.assertEqual(launcher.angelica_libraries(self.game), list(expected))
+            extra = directory / 'extra.jar'
+            extra.write_bytes(b'other')
+            with self.assertRaisesRegex(ValueError, 'Angelica'):
+                launcher.angelica_libraries(self.game)
+            extra.unlink()
+            library.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Angelica'):
+                launcher.angelica_libraries(self.game)
+
+    @staticmethod
+    def gl2_log(*, settings=False):
+        prefix = '[13:09:51] [Render thread/INFO] [STDOUT/]: [com.qb20nh.cbbg.parity.ForgeGl2Smoke:tick:44]: '
+        return ''.join(prefix + line + '\n' for line in (
+            'CBBG_FORGE_FORMAT_PASS enabled.png format=34842 renderer=Hardware GPU',
+            'CBBG GL2 demo divider=191 varied=true',
+            'CBBG_FORGE_FORMAT_PASS demo.png format=34842 renderer=Hardware GPU',
+            'CBBG_FORGE_FORMAT_PASS disabled.png format=32856 renderer=Hardware GPU',
+            'CBBG_FORGE_FORMAT_PASS restored.png format=34842 renderer=Hardware GPU',
+            *(['CBBG GL2 settings returned'] if settings else []),
+            'CBBG GL2 PASS'))
+
+    def test_gl2_receipt_requires_ordered_hardware_captures_and_demo(self):
+        log = self.gl2_log()
+        result, files = launcher.observe_gl2(self.game, log)
+        self.assertEqual(result['divider'], 191)
+        self.assertEqual(files, ['enabled.png', 'demo.png', 'disabled.png', 'restored.png'])
+        for invalid in (log.replace('191', '200'), log.replace('true', 'false'),
+                        log.replace('32856', '34842'), log.replace('Hardware GPU', 'llvmpipe'),
+                        log.replace('GL2 PASS', 'GL2 FAIL'), log + log, self.log):
+            with self.assertRaises(ValueError):
+                launcher.observe_gl2(self.game, invalid)
+
+    def test_gl2_embeddium_requires_loader_evidence(self):
+        args = SimpleNamespace(target='1.16.5-forge', loader='forge', compat='embeddium')
+        target = launcher.selected_target(launcher.load_catalog(), args)
+        self.assertEqual(launcher.required_dependencies(target, args.compat), {'embeddium'})
+        with self.assertRaisesRegex(ValueError, 'Embeddium'):
+            observe(self.game, self.gl2_log(), None, args.compat, target_id=args.target)
+        log = '[main/INFO] [Embeddium/]: Loaded configuration file for Embeddium: 36 options available\n'
+        original = log + self.gl2_log()
+        with self.assertRaisesRegex(ValueError, 'settings'):
+            observe(self.game, original, None, args.compat, target_id=args.target)
+        checked = log + self.gl2_log(settings=True)
+        result, _ = observe(self.game, checked, None, args.compat, target_id=args.target)
+        self.assertEqual(result['divider'], 191)
+
+    def test_gl2_rejects_unimplemented_scenarios(self):
+        for flag in ('pixels', 'lifecycle', 'notifications', 'commands', 'cache_lifecycle', 'gameplay'):
+            with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'plain smoke'):
+                launcher.selected_target(launcher.load_catalog(), SimpleNamespace(
+                    target='1.16.5-forge', loader='forge', compat='none', **{flag: True}))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -36,6 +161,11 @@ class ForgeLauncherTests(unittest.TestCase):
                         self.log.replace('CBBG_FORGE_SMOKE_PASS', 'CBBG_FORGE_SMOKE_FAIL')):
             with self.assertRaises(ValueError):
                 observe(self.game, bad_log, None, 'none')
+
+    def test_smoke_rejects_shader_fallback_even_with_valid_framebuffers(self):
+        warning = 'Could not load the classic CBBG dither shader; using vanilla presentation'
+        with self.assertRaisesRegex(ValueError, 'shader'):
+            observe(self.game, warning + '\n' + self.log, None, 'none')
 
     def test_immediatelyfast_requires_a_real_hud_observation(self):
         log = self.log.replace('PROFILE_PASS none', 'PROFILE_PASS immediatelyfast')
@@ -101,6 +231,8 @@ class ForgeLauncherTests(unittest.TestCase):
         result, files = observe(self.game, log, None, 'none', lifecycle=True)
         self.assertEqual(result['context']['gl'], '3.2.0 Test')
         self.assertEqual(len(result['lifecycle']), 7)
+        with self.assertRaisesRegex(ValueError, 'OpenGL invalid operation'):
+            observe(self.game, log + 'GL_INVALID_OPERATION\n', None, 'none', lifecycle=True)
         self.assertIn('opengl-lifecycle-rejoined.png', files)
         with self.assertRaisesRegex(ValueError, 'framebuffer, window, world or dither count'):
             observe(self.game, log.replace('draws=6', 'draws=0', 1), None, 'none', lifecycle=True)
@@ -163,16 +295,16 @@ class ForgeLauncherTests(unittest.TestCase):
         fallback = fallback.replace('CBBG_FORGE_PIXELS_PASS', marker) + '\n'
         fallback += ('CBBG_FORGE_ALLOCATION_RENDERER Hardware GPU\n'
                      'CBBG_CLASSIC_OPENGL_ALLOCATION_SKIPPED format=RGBA16F size=803x601\n'
-                     'Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408); falling back\n')
-        fallback += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format=32856\n'
-                            for mode in ('demo', 'enabled', 'disabled'))
+                     'CBBG_CLASSIC_OPENGL_ALLOCATION_THROWN Classic framebuffer allocation failed for RGBA16F (GL 0, stored format 6408)\n')
+        fallback += ''.join(f'CBBG_CLASSIC_OPENGL_PIXEL_FORMAT mode={mode} format={fmt}\n'
+                       for mode, fmt in (('demo', 34842), ('enabled', 34842), ('disabled', 32856)))
         final = self.game / 'final-cbbg.json'
         config = launcher.initial_config(False, allocation=True)
         final.write_text(json.dumps(dict(config, mode='DISABLED')))
         result, files = observe(self.game, fallback, None, 'none', allocation=True)
-        self.assertEqual(result['allocationFallback'], {'rejected': 'RGBA16F', 'effective': 'RGBA8'})
+        self.assertEqual(result['allocationFailure'], {'rejected': 'RGBA16F', 'exception': 'IllegalStateException'})
         self.assertIn('final-cbbg.json', files)
-        with self.assertRaisesRegex(ValueError, 'fallback trace'):
+        with self.assertRaisesRegex(ValueError, 'failure trace'):
             observe(self.game, fallback.replace('ALLOCATION_SKIPPED', 'ALLOCATION_SUCCEEDED'),
                     None, 'none', allocation=True)
         final.write_text(json.dumps(dict(config, mode='DISABLED', pixelFormat='RGBA8')))
@@ -489,6 +621,25 @@ class ForgeLauncherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'did not regenerate the cold-start bytes'):
             verify(cache_group, lifecycle_args)
 
+    def check_tampered_evidence(self, game, expected):
+        for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
+            with self.subTest(name=name):
+                file = game / name
+                original = file.read_bytes()
+                file.write_bytes(original + b'changed')
+                with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
+                    verify(game, expected)
+                file.write_bytes(original)
+
+    def check_older_target_receipts(self, directory, expected):
+        for target in (launcher.GL2_TARGET, '1.18.2-forge', '1.19.2-forge'):
+            with self.subTest(target=target):
+                older = SimpleNamespace(**vars(expected), target=target)
+                report = verify(directory / target, older)
+                self.assertEqual(report['target'], target)
+                with self.assertRaisesRegex(ValueError, 'expected run inputs'):
+                    verify(directory / target, expected)
+
     def test_checks_runtime_and_records_inputs_before_starting_client(self):
         candidate, driver = self.game / 'mod.jar', self.game / 'driver.jar'
         bundle = self.game / 'bundle'
@@ -507,7 +658,7 @@ class ForgeLauncherTests(unittest.TestCase):
             self.assertEqual(command, ['java', 'test'])
             inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
             self.assertEqual(inputs['identity']['mods'][candidate.name], args.candidate_sha256)
-            stdout.write(self.log)
+            stdout.write(self.gl2_log(settings=True) if cwd.name == launcher.GL2_TARGET else self.log)
             for file in self.game.glob('*.png'):
                 (cwd / file.name).write_bytes(file.read_bytes())
             (cwd / 'smoke-pass.txt').write_text('CBBG_FORGE_SMOKE_PASS\n')
@@ -539,6 +690,17 @@ class ForgeLauncherTests(unittest.TestCase):
             verified_runtime.reset_mock(side_effect=True)
             run(args)
 
+            for target in ('1.18.2-forge', '1.19.2-forge'):
+                verified_runtime.reset_mock()
+                run(SimpleNamespace(**(vars(args) | {'target': target, 'game_dir': game.parent / target})))
+
+            verified_runtime.reset_mock()
+            with patch('forge_parity_runtime.java_identity', return_value={
+                    'executable': 'java', 'versionOutput': 'openjdk version "1.8.0_514"'}) as java8:
+                run(SimpleNamespace(**(vars(args) | {'target': launcher.GL2_TARGET,
+                                                     'game_dir': game.parent / launcher.GL2_TARGET})))
+                java8.assert_called_once_with(args.java, legacy=True)
+
             def fake_disabled_client(command, cwd, **unused):
                 settings = json.loads((cwd / 'config/cbbg.json').read_text())
                 self.assertEqual(settings['mode'], 'DISABLED')
@@ -565,15 +727,9 @@ class ForgeLauncherTests(unittest.TestCase):
         result = verify(args.game_dir, expected)
         self.assertEqual(result['receipts']['smoke.json'], digest(args.game_dir / 'smoke.json'))
         self.assertFalse(result['releaseAcceptance'])
+        self.check_older_target_receipts(game.parent, expected)
         self.check_cache_receipts(cache_group, invalid, expected)
-        for name in ('smoke-client.log', 'demo.png', 'smoke-initial/config/cbbg.json', 'mods/mod.jar'):
-            with self.subTest(name=name):
-                file = args.game_dir / name
-                original = file.read_bytes()
-                file.write_bytes(original + b'changed')
-                with self.assertRaisesRegex(ValueError, 'Changed evidence file'):
-                    verify(args.game_dir, expected)
-                file.write_bytes(original)
+        self.check_tampered_evidence(game, expected)
 
         matrix_args = SimpleNamespace(bundle=bundle, catalog=expected.catalog, source_commit=expected.source_commit,
                                       runner_sha256=expected.runner_sha256, candidate_sha256=expected.candidate_sha256,

@@ -35,6 +35,8 @@ public final class ReleaseShutdownGameTest implements FabricClientGameTest {
     // so a resized/replaced attachment cannot make this check pass prematurely.
     long before = ProcessedRenderObservations.presentations();
     context.waitFor(client -> ProcessedRenderObservations.presentations() > before, 600);
+    // Direct presentation can skip the offscreen output. Allocate it via a real screenshot.
+    ReleaseClient.screenshot(context, "release-shutdown");
     context.runOnClient(
         client -> {
           captureLiveResources();

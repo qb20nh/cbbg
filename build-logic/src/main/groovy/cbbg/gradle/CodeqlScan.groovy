@@ -23,6 +23,8 @@ abstract class CodeqlScan extends DefaultTask {
     @Internal abstract RegularFileProperty getCodeqlExecutable()
     @InputFile abstract RegularFileProperty getCatalogFile()
     @Input abstract Property<String> getLegacyTarget()
+    @Input abstract Property<Integer> getBatchNumber()
+    @Input abstract Property<Integer> getBatchLimit()
     @OutputDirectory abstract DirectoryProperty getOutputDirectory()
     @Inject abstract ExecOperations getExecOperations()
     @Inject abstract JavaToolchainService getToolchains()
@@ -43,11 +45,33 @@ abstract class CodeqlScan extends DefaultTask {
         }
     }
 
+    static List<List<String>> batches(List<Map> rows, int limit = 6) {
+        if (limit < 1 || limit > 6) {
+            throw new GradleException('Expected 1 to 6 CodeQL batches')
+        }
+        if (!rows) {
+            throw new GradleException('No CodeQL artifact owners')
+        }
+        // Round-robin by profile so a cold Mavenizer cache does not stall a single runner.
+        int count = Math.min(limit, (rows.size() + 3).intdiv(4))
+        List<List<String>> groups = (0..<count).collect { [] }
+        rows.toSorted { it.buildProfile }.eachWithIndex { row, index -> groups[index % count] << row.id }
+        groups
+    }
+
     @TaskAction
     void scan() {
         File root = repositoryDirectory.get().asFile.canonicalFile
         boolean windows = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
         List<Map> selected = targets(TargetCatalog.read(catalogFile.get().asFile), legacyTarget.get())
+        int number = batchNumber.get()
+        if (number != 0) {
+            List<List<String>> groups = batches(selected, batchLimit.get())
+            if (number < 1 || number > groups.size()) {
+                throw new GradleException('Invalid CodeQL batch number: ' + number)
+            }
+            selected = selected.findAll { it.id in groups[number - 1] }
+        }
         File output = outputDirectory.get().asFile
         project.delete(output)
         File reports = new File(output, 'sarif')
@@ -81,14 +105,18 @@ abstract class CodeqlScan extends DefaultTask {
                 execOperations.exec { spec ->
                     spec.workingDir root
                     spec.environment 'JAVA_HOME', javaHome.absolutePath
-                    spec.commandLine([executable] + args)
+                    spec.commandLine(args)
                 }.assertNormalExitValue()
             }
-            run([DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
+            if (target.buildProfile == 'forge-modern') {
+                // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
+                run(build + ['--dry-run'])
+            }
+            run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
                  '--source-root=' + root.absolutePath])
-            run([DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-            run([DATABASE, 'finalize', database.absolutePath, '--threads=2', '--ram=4096'])
-            run([DATABASE, 'analyze', database.absolutePath,
+            run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+            run([executable, DATABASE, 'finalize', database.absolutePath, '--threads=2', '--ram=4096'])
+            run([executable, DATABASE, 'analyze', database.absolutePath,
                  'codeql/java-queries:codeql-suites/java-code-scanning.qls',
                  '--format=sarif-latest', '--output=' + report.absolutePath,
                  '--sarif-category=' + target.category, '--threads=2', '--ram=4096'])

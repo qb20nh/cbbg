@@ -44,17 +44,12 @@ final class ClassicLocalesSmoke {
     this.factory = factory;
     this.presentations = presentations;
     this.parent = parent;
-    originalLocale = client.getLanguageManager().getSelected();
-    var resources =
-        client
-            .getResourceManager()
-            .listResources(
-                "lang", id -> id.getNamespace().equals("cbbg") && id.getPath().endsWith(".json"));
-    for (var entry : resources.entrySet()) {
-      String path = entry.getKey().getPath();
+    originalLocale = ClassicSmokePlatform.language(client);
+    for (var id : ClassicSmokeApi.locales(client)) {
+      String path = id.getPath();
       String locale = path.substring(5, path.length() - 5);
       Map<String, String> translations = new TreeMap<>();
-      try (var stream = entry.getValue().open()) {
+      try (var stream = ClassicSmokeApi.open(client, id)) {
         Language.loadFromJson(stream, translations::put);
       }
       if (translations.isEmpty() || client.getLanguageManager().getLanguage(locale) == null) {
@@ -78,7 +73,7 @@ final class ClassicLocalesSmoke {
   boolean tick(Minecraft client) throws IOException, ReflectiveOperationException {
     if (++ticksSinceReload > 1200) {
       throw new AssertionError(
-          "Timed out checking locale " + client.getLanguageManager().getSelected());
+          "Timed out checking locale " + ClassicSmokePlatform.language(client));
     }
     var pending = reload;
     if (client.getOverlay() != null || (pending != null && !pending.isDone())) return false;
@@ -88,8 +83,7 @@ final class ClassicLocalesSmoke {
     }
     var language = current;
     if (language == null) {
-      if (!originalLocale.equals(client.getLanguageManager().getSelected())
-          || client.screen != null) {
+      if (!originalLocale.equals(ClassicSmokePlatform.language(client)) || client.screen != null) {
         throw new AssertionError("Previous language or world screen was not restored");
       }
       System.out.println(
@@ -134,7 +128,7 @@ final class ClassicLocalesSmoke {
 
   private static void requireTranslations(
       Minecraft client, String locale, Map<String, String> translations) {
-    if (!locale.equals(client.getLanguageManager().getSelected())) {
+    if (!locale.equals(ClassicSmokePlatform.language(client))) {
       throw new AssertionError("Minecraft did not select " + locale);
     }
     for (var entry : translations.entrySet()) {
@@ -149,10 +143,10 @@ final class ClassicLocalesSmoke {
     current = language;
     String requested = language == null ? originalLocale : language.getKey();
     ticksSinceReload = 0;
-    if (client.getLanguageManager().getSelected().equals(requested)) {
+    if (ClassicSmokePlatform.language(client).equals(requested)) {
       reload = null;
     } else {
-      client.getLanguageManager().setSelected(requested);
+      ClassicSmokePlatform.selectLanguage(client, requested);
       reload = client.reloadResourcePacks();
     }
   }

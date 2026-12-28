@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.qb20nh.cbbg.CbbgClient;
 import com.qb20nh.cbbg.compat.renderscale.RenderScaleCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.lib.internal.FrameDitheringState;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.NullMarked;
@@ -23,8 +24,14 @@ public final class DitherPresentation {
   private DitherPresentation() {}
 
   public static GpuTextureView present(GpuTextureView input) {
+    if (isQuantized(input)) return input;
     TextureTarget rendered = DitherController.render(true, () -> draw(input));
     return rendered == null ? input : Objects.requireNonNull(rendered.getColorTextureView());
+  }
+
+  static boolean isQuantized(GpuTextureView input) {
+    return FrameDitheringState.isAlreadyQuantized()
+        || input.texture().getFormat() == GpuFormat.RGBA8_UNORM;
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
@@ -32,7 +39,8 @@ public final class DitherPresentation {
   }
 
   static boolean hasOverlay() {
-    return Minecraft.getInstance().gui.overlay() != null;
+    var client = Minecraft.getInstance();
+    return client == null || client.gui == null || client.gui.overlay() != null;
   }
 
   static void allocate(int size) {

@@ -38,6 +38,25 @@ public final class ClassicVulkanSmoke {
   private ClassicVulkanSamplerFailure sampler;
   private ClassicVulkanWarning warning;
 
+  static boolean allocationFailed = false;
+
+  public static void checkAllocationFailure(RuntimeException failure) {
+    if (allocationFailed) throw failure;
+    String message = String.valueOf(failure.getMessage());
+    if (CHECK_WARNING) {
+      if (!(failure instanceof IllegalStateException)
+          || !message.equals("CBBG requires a renderable RGBA16F color attachment")) throw failure;
+    } else {
+      if (System.getProperty("cbbg.test.vulkanAllocation") == null
+          && System.getProperty("cbbg.test.vulkanNativeFailure") == null
+          && !"scene".equals(System.getProperty("cbbg.test.vulkanSamplerFault"))) throw failure;
+      if (!message.startsWith("Failed to create ")
+          || !message.endsWith(": VK_ERROR_OUT_OF_DEVICE_MEMORY")) throw failure;
+    }
+    allocationFailed = true;
+    System.out.println("CBBG_CLASSIC_VULKAN_ALLOCATION_THROWN format=97");
+  }
+
   public static void observePresent() {
     presentations++;
   }
@@ -55,8 +74,7 @@ public final class ClassicVulkanSmoke {
   /** Called only by the fixture agent after the real Vulkan format query. */
   public static void maskFormatFeatures(int format, Object properties) {
     String profile = System.getProperty("cbbg.test.vulkanFormatMask", "");
-    if ((format == 109 && (profile.equals("full") || profile.equals("both")))
-        || (format == 97 && profile.equals("both"))) {
+    if (!allocationFailed && format == 97 && profile.equals("half")) {
       try {
         long offset = properties.getClass().getField("OPTIMALTILINGFEATURES").getLong(null);
         long address = ((Pointer) properties).address() + offset;

@@ -13,12 +13,16 @@ class CbbgConfigLifecycleTest {
   @TempDir Path directory;
 
   @Test
-  void loaderInitializesOnceAndSettersPreserveOtherSettings() {
+  void loaderInitializesOnceAndSettersPreserveOtherSettings() throws Exception {
     assertThrows(IllegalStateException.class, CbbgConfig::get);
     Path path = directory.resolve("cbbg.json");
     CbbgConfig.configure(path, (message, error) -> fail(message));
     CbbgConfig.setMode(CbbgConfig.Mode.DEMO);
+    CbbgConfig before = CbbgConfig.get();
+    java.nio.file.Files.delete(path);
     CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F);
+    assertSame(before, CbbgConfig.get());
+    assertFalse(java.nio.file.Files.exists(path));
     CbbgConfig.setStbnSize(64);
     CbbgConfig.setStbnDepth(32);
     CbbgConfig.setStbnSeed(12345);
@@ -30,7 +34,7 @@ class CbbgConfigLifecycleTest {
     CbbgConfig.setPixelFormat(null);
     CbbgConfig expected =
         new CbbgConfig(
-            CbbgConfig.Mode.DEMO, CbbgConfig.PixelFormat.RGBA32F, 64, 32, 12345, 2, false, false);
+            CbbgConfig.Mode.DEMO, CbbgConfig.PixelFormat.RGBA16F, 64, 32, 12345, 2, false, false);
     assertEquals(expected, CbbgConfig.get());
     assertEquals(expected, CbbgConfig.load(path, (message, error) -> fail(message)));
     assertThrows(
@@ -54,6 +58,10 @@ class CbbgConfigLifecycleTest {
         };
     Runnable generate = () -> calls[1]++;
     Runnable reload = () -> calls[2]++;
+    assertTrue(
+        LegacyCommandGrammar.execute("/cbbg format set RGBA32F", true, feedback, generate, reload));
+    assertArrayEquals(new int[3], calls);
+    assertEquals(expected, CbbgConfig.get());
     for (String command :
         new String[] {
           "format set rgba8",
@@ -83,7 +91,7 @@ class CbbgConfigLifecycleTest {
     assertEquals(1, calls[2]);
     CbbgConfig reset =
         new CbbgConfig(
-            CbbgConfig.Mode.DEMO, CbbgConfig.PixelFormat.RGBA32F, 128, 64, 0, 2, false, false);
+            CbbgConfig.Mode.DEMO, CbbgConfig.PixelFormat.RGBA16F, 128, 64, 0, 2, false, false);
     assertEquals(reset, CbbgConfig.get());
     assertEquals(reset, CbbgConfig.load(path, (message, error) -> fail(message)));
   }

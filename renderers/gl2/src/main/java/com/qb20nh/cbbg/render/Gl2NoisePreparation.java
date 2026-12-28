@@ -7,6 +7,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
 /** CPU work is serialized; public methods and GPU uploads belong to the render thread. */
 public final class Gl2NoisePreparation implements AutoCloseable {
@@ -18,8 +19,8 @@ public final class Gl2NoisePreparation implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
           });
-  private Future<BufferedImage[]> pending;
-  private Gl2NoiseTextures textures;
+  private @Nullable Future<BufferedImage[]> pending;
+  private @Nullable Gl2NoiseTextures textures;
   private int requestedSize;
   private boolean failed;
 
@@ -83,7 +84,7 @@ public final class Gl2NoisePreparation implements AutoCloseable {
   }
 
   /** Returns the current GPU batch, or {@code null} if no batch has been uploaded. */
-  public Gl2NoiseTextures textures() {
+  public @Nullable Gl2NoiseTextures textures() {
     return textures;
   }
 

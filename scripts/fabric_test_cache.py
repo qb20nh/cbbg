@@ -6,6 +6,7 @@ import re
 import zipfile
 
 from parity_evidence import EvidenceError, checked_file, digest, read_json
+from runtime_catalog import uses_classic_fabric_driver
 
 
 def execution_inputs(inputs, target):
@@ -18,7 +19,7 @@ def execution_inputs(inputs, target):
     scripts = inputs['scripts']['files']
     names = ('fabric_parity_runtime.py', 'fabric_dependency_lock.py', 'fabric_runtime_lock.py',
              'fabric_scenario_evidence.py', 'runtime_catalog.py')
-    if target.get('buildProfile') == 'fabric-classic':
+    if uses_classic_fabric_driver(target):
         names += ('fabric_classic_scenarios.py',)
     if target.get('loader') == 'legacy-fabric':
         names += ('fabric_legacy_scenarios.py',)
@@ -68,7 +69,7 @@ def reuse_arguments(row, receipt, target, *, current_driver, dependencies, curre
             or not reuse.get('execution_sources')):
         raise EvidenceError('Cached Gradle client runner changed')
     report = read_json(receipt)
-    if (target.get('buildProfile') != 'fabric-classic' and target.get('loader') != 'legacy-fabric'
+    if (not uses_classic_fabric_driver(target) and target.get('loader') != 'legacy-fabric'
             and report.get('restartPhase') is None
             and current['initialConfig'] is not None):
         config = checked_file(base, reuse['config'])

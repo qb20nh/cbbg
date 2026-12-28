@@ -30,34 +30,18 @@ public final class DitherPass implements AutoCloseable {
   private final ByteBuffer data = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder());
 
   /** Render and close on Minecraft's render thread. The output is valid until resize or close. */
+  @SuppressWarnings("ReferenceEquality") // Compare texture identity across different views.
   public TextureTarget render(GpuTextureView input, GpuTextureView noise, DitherOptions options) {
-    return render(
-        input, noise, options.strength(), options.scaleX(), options.scaleY(), options.demo());
-  }
-
-  private static RenderPipeline pipeline(boolean demo) {
-    return DitherOutputFormat.rgba8(RenderPipeline.builder())
-        .withLocation(
-            Identifier.fromNamespaceAndPath("cbbg", demo ? "pipeline/demo" : "pipeline/dither"))
-        .withVertexShader("core/screenquad")
-        .withFragmentShader(
-            Identifier.fromNamespaceAndPath("cbbg", demo ? "core/cbbg_demo" : "core/cbbg_dither"))
-        .withSampler("InSampler")
-        .withSampler("NoiseSampler")
-        .withUniform("CbbgDitherInfo", UniformType.UNIFORM_BUFFER)
-        .withCull(false)
-        .withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES)
-        .build();
-  }
-
-  public TextureTarget render(
-      GpuTextureView input,
-      GpuTextureView noise,
-      float strength,
-      float scaleX,
-      float scaleY,
-      boolean demo) {
+    float strength = options.strength();
+    float scaleX = options.scaleX();
+    float scaleY = options.scaleY();
+    boolean demo = options.demo();
     RenderSystem.assertOnRenderThread();
+    if (output != null
+        && (input.texture() == output.getColorTexture()
+            || noise.texture() == output.getColorTexture())) {
+      throw new IllegalArgumentException("The pass output cannot be sampled by the same pass");
+    }
     RenderPipeline selected = demo ? DEMO : ENABLED;
     if (!RenderSystem.getDevice().precompilePipeline(selected).isValid()) {
       throw new IllegalStateException("CBBG dither shader could not be compiled");
@@ -84,6 +68,31 @@ public final class DitherPass implements AutoCloseable {
                 Objects.requireNonNull(target.getColorTextureView()),
                 OptionalInt.empty()));
     return target;
+  }
+
+  private static RenderPipeline pipeline(boolean demo) {
+    return DitherOutputFormat.rgba8(RenderPipeline.builder())
+        .withLocation(
+            Identifier.fromNamespaceAndPath("cbbg", demo ? "pipeline/demo" : "pipeline/dither"))
+        .withVertexShader("core/screenquad")
+        .withFragmentShader(
+            Identifier.fromNamespaceAndPath("cbbg", demo ? "core/cbbg_demo" : "core/cbbg_dither"))
+        .withSampler("InSampler")
+        .withSampler("NoiseSampler")
+        .withUniform("CbbgDitherInfo", UniformType.UNIFORM_BUFFER)
+        .withCull(false)
+        .withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES)
+        .build();
+  }
+
+  public TextureTarget render(
+      GpuTextureView input,
+      GpuTextureView noise,
+      float strength,
+      float scaleX,
+      float scaleY,
+      boolean demo) {
+    return render(input, noise, new DitherOptions(strength, scaleX, scaleY, demo));
   }
 
   void renderInto(

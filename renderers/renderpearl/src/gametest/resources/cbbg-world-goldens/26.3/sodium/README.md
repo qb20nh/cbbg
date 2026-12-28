@@ -1,23 +1,20 @@
 # Sodium 0.9.2 reference images
 
 Sodium produces a different world image from vanilla even with CBBG disabled.
-The comparison runs and differences are recorded in `docs/26.3-world-pixels.md`.
-Separate reference images allow strict pixel comparison for Sodium. Tests select
-these images when Sodium is loaded, including when installed as an Iris dependency.
+Tests select these images whenever Sodium is loaded, including as an Iris
+dependency.
 
-Enabled and demo CPU-reference images were visually inspected. Two fresh runs
-per backend produced matching float sources, GPU screenshots and CPU
-images. OpenGL and Vulkan reference PNGs are identical for Sodium 0.9.2.
+We repeated the [RGBA16F capture procedure](../README.md) with Sodium 0.9.2
+at `c6833afc`. Two fresh OpenGL clients and two fresh Vulkan clients produced
+identical source buffers and images. The GPU matched the CPU calculation
+exactly. Each changed channel differed from the old RGBA32F reference by one
+8-bit step. The original comparisons remain failed. We visually inspected
+both modes and used their fixed-noise `scene-reference.png` files.
 
-Capture runs: `history-world-sodium-capture-{first,repeat}-sodium-{opengl,vulkan}`.
-All four runs failed comparison with the vanilla reference image, while their
-CPU/GPU comparisons passed. They record the source of these images and retain
-their original failed status.
-
-- Candidate SHA256: `a3ff46cfb547017b71b4d784b18facf55d70dbf5e687b74efe7ee3ec4e5b0973`
-- Capture driver SHA256: `a0a8c31de0954d171268a02324e0b58873cad5fffcdc9b316adb96f608e55ff5`
-- `enabled.png` SHA256: `eb355689664992601dd65a090eb45c90ea6e78a6721184cc65b840a3777338ba`
-- `demo.png` SHA256: `7f76c32d5cff068f4c8c12466edc7e4f853c8f8528c3c1dc5efb1fab2b24edc0`
+- Candidate SHA256: `1d0238b186367a808ba71eafdcabcaf4b65bf49d99743f8fcfc09a03556d5492`
+- Capture driver SHA256: `033880c5c67dc46fd66bd3059f40f748a241fc17ab37f2089c027db50bef4bef`
+- `enabled.png` SHA256: `12a023bbc824e2297976b9c46d52fc94e690c535e8b6237df11bdc97af7e6037`
+- `demo.png` SHA256: `8b9be80db89d8da92e26f17cfc98da04139db34b56863bc9c9c88cd50b3a88a7`
 
 Follow the parent README's update and capture-record requirements. Changes need
 an explanation of the renderer or scene behavior and separate pixel validation.

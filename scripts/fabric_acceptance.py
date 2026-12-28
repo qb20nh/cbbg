@@ -12,7 +12,7 @@ from fabric_run_evidence import verify_run, verify_restart
 from fabric_scenario_evidence import STARTUP_DRIVER
 from candidate_manifest import client_candidate
 from parity_evidence import EvidenceError, checked_file, digest, read_json, unique_by
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, select_targets, uses_classic_fabric_driver
 from fabric_test_cache import reuse_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +26,7 @@ def required_runs(target, contract, root=ROOT, metadata_path=None):
         if root.resolve() not in metadata_path.parents:
             raise EvidenceError('Ordinary metadata is outside the repository')
     metadata = read_json(metadata_path)
-    classic = target.get('buildProfile') == 'fabric-classic'
+    classic = uses_classic_fabric_driver(target)
     profiles, ordinary_suite, supported_scenarios = _ordinary_plan(target, contract, metadata, classic)
     suites = [ordinary_suite, *_additional_suites(contract['additionalRuns'], profiles, classic)]
     names = set()

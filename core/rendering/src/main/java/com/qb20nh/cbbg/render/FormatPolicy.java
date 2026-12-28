@@ -8,15 +8,20 @@ import org.jspecify.annotations.Nullable;
 public final class FormatPolicy {
   private FormatPolicy() {}
 
+  static PixelFormat requestedFormat(@Nullable PixelFormat requested) {
+    return requested == PixelFormat.RGBA16F || requested == PixelFormat.RGBA32F
+        ? PixelFormat.RGBA16F
+        : PixelFormat.RGBA8;
+  }
+
   public static PixelFormat effective(
       @Nullable PixelFormat requested, Predicate<PixelFormat> supported) {
-    if (requested == PixelFormat.RGBA32F && supported.test(PixelFormat.RGBA32F)) {
-      return PixelFormat.RGBA32F;
+    if (requestedFormat(requested) == PixelFormat.RGBA8) {
+      return PixelFormat.RGBA8;
     }
-    if ((requested == PixelFormat.RGBA16F || requested == PixelFormat.RGBA32F)
-        && supported.test(PixelFormat.RGBA16F)) {
-      return PixelFormat.RGBA16F;
+    if (!supported.test(PixelFormat.RGBA16F)) {
+      throw new IllegalStateException("CBBG requires a renderable RGBA16F color attachment");
     }
-    return PixelFormat.RGBA8;
+    return PixelFormat.RGBA16F;
   }
 }

@@ -12,10 +12,10 @@ import org.jspecify.annotations.NullMarked;
 
 /** Reads the packaged mod's public debug entry on the render thread. */
 @NullMarked
-final class ReleaseDebugState {
+public final class ReleaseDebugState {
   private ReleaseDebugState() {}
 
-  static List<String> read(Minecraft client) {
+  public static List<String> read(Minecraft client) {
     List<String> lines = new ArrayList<>();
     var displayer =
         (DebugScreenDisplayer)

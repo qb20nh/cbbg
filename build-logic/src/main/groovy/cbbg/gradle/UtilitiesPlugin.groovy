@@ -70,9 +70,9 @@ class UtilitiesPlugin implements Plugin<Project> {
                         libraryjars(library)
                     }
                 }
-                project.configurations.compileClasspath.files
-                        .findAll { it.name.startsWith('jspecify-') }.each { libraryjars(it) }
+                project.configurations.compileClasspath.files.each { libraryjars(it) }
                 keep 'class com.qb20nh.cbbg.api.** { public protected *; }'
+                keep 'class com.qb20nh.cbbg.lib.internal.FrameDitheringState { public static *; }'
                 keepattributes '*'
                 printmapping mapping.get().asFile
             }

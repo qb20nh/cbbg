@@ -1,0 +1,10 @@
+[
+  {
+    "modid": "cbbg",
+    "name": "cbbg",
+    "description": "color banding be gone",
+    "version": "${modVersion}",
+    "mcversion": "${minecraftVersion}",
+    "clientSideOnly": true
+  }
+]

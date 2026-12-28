@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "target": "26.2-quilt",
+  "ordinaryMetadata": "adapters/fabric/26.2/src/processedGametest/resources/fabric.mod.json",
+  "additionalRuns": [
+    {
+      "suite": "library-external",
+      "profiles": ["none"],
+      "backends": ["opengl", "vulkan"],
+      "restart": false,
+      "externalLibrary": true,
+      "entrypoints": ["ReleaseLibraryResolutionGameTest", "ReleaseUtilitiesGameTest"]
+    },
+    {
+      "suite": "generation",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseGenerationGameTest"
+      ]
+    },
+    {
+      "suite": "maximum-noise-cache",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseMaximumNoiseCacheGameTest"
+      ]
+    },
+    {
+      "suite": "shutdown",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseShutdownGameTest"
+      ]
+    },
+    {
+      "suite": "generating-shutdown",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseGeneratingShutdownGameTest"
+      ]
+    },
+    {
+      "suite": "allocation",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseAllocationGameTest"
+      ]
+    },
+    {
+      "suite": "world-pixels",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseWorldPixelsGameTest"
+      ]
+    },
+    {
+      "suite": "shader-failure",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseShaderFailureGameTest"
+      ]
+    },
+    {
+      "suite": "debug-overlay",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseDebugOverlayGameTest"
+      ]
+    },
+    {
+      "suite": "notifications",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseNotificationsGameTest"
+      ]
+    },
+    {
+      "suite": "startup-cold",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "startupMode": "cold",
+      "entrypoints": [
+        "ReleaseEarlyStartupGameTest"
+      ]
+    },
+    {
+      "suite": "startup-warm",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "startupMode": "warm",
+      "entrypoints": [
+        "ReleaseEarlyStartupGameTest"
+      ]
+    },
+    {
+      "suite": "startup-damaged",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "startupMode": "damaged",
+      "entrypoints": [
+        "ReleaseEarlyStartupGameTest"
+      ]
+    },
+    {
+      "suite": "startup-seed-mismatch",
+      "profiles": [
+        "none"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "startupMode": "seed-mismatch",
+      "entrypoints": [
+        "ReleaseEarlyStartupGameTest"
+      ]
+    },
+    {
+      "suite": "transparency",
+      "profiles": [
+        "none",
+        "sodium"
+      ],
+      "backends": [
+        "opengl",
+        "vulkan"
+      ],
+      "restart": false,
+      "entrypoints": [
+        "ReleaseTransparencyGameTest"
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@ from fabric_legacy_scenarios import LEGACY_EVIDENCE, legacy_result, legacy_scena
 from fabric_parity_runtime import restart_state, validate_restart_choice, verify_external_library
 from fabric_scenario_evidence import graphics_identity, validate_scenarios, validate_shutdown, validate_startup
 from parity_evidence import EvidenceError, checked_file, digest, read_json
-from runtime_catalog import load_catalog, select_targets
+from runtime_catalog import load_catalog, loader_profile, select_targets, uses_classic_fabric_driver
 
 
 def _verify_run_identity(report, target, source_commit):
@@ -30,8 +30,7 @@ def _verify_run_identity(report, target, source_commit):
     backend = report['backendRequested']
     if backend not in target['compatibilityProfiles'].get(profile, []):
         raise EvidenceError('Unexpected compatibility profile or backend')
-    loader = 'fabric-loader-' + target['dependencies']['loader'] + '-' + target['minecraft']
-    if report.get('loaderProfile') != loader:
+    if report.get('loaderProfile') != loader_profile(target):
         raise EvidenceError('Run loader profile differs')
     return profile, backend
 
@@ -41,6 +40,8 @@ def _verify_run_inputs(report, target, catalog_path, runtime_lock_path, dependen
                       ('dependencyLockSha256', dependency_lock_path)]:
         if report.get(key) != digest(path):
             raise EvidenceError('Run input differs: ' + key)
+    if target.get('loader') == 'quilt' and read_json(runtime_lock_path).get('profile') != loader_profile(target):
+        raise EvidenceError('Quilt runtime lock profile differs')
     catalog_target = select_targets(read_json(catalog_path), target['id'])[0]
     if catalog_target != target:
         raise EvidenceError('Target differs from recorded catalog')
@@ -163,8 +164,8 @@ def _verify_saved_evidence(report, game, installed, target, profile, backend, ex
 def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
                 driver_sha256, catalog_path, runtime_lock_path, dependency_lock_path,
                 restart_phase=None):
-    if target.get('loader') not in ('fabric', 'legacy-fabric'):
-        raise EvidenceError('Run validation requires a Fabric target or a Legacy Fabric target')
+    if target.get('loader') not in ('fabric', 'legacy-fabric', 'quilt'):
+        raise EvidenceError('Run validation requires a Fabric, Legacy Fabric or Quilt target')
     if target['loader'] == 'legacy-fabric' and restart_phase is not None:
         raise EvidenceError('Legacy Fabric presentation runs use a fresh client')
     receipt_path = Path(receipt_path)
@@ -174,7 +175,7 @@ def _verify_run(receipt_path, target, *, source_commit, candidate_sha256,
     _verify_run_inputs(report, target, catalog_path, runtime_lock_path, dependency_lock_path, restart_phase)
     installed, lock = _verify_installed_jars(
         report, game, target, profile, candidate_sha256, driver_sha256, dependency_lock_path)
-    classic = target.get('buildProfile') == 'fabric-classic'
+    classic = uses_classic_fabric_driver(target)
     expected = _expected_run_scenarios(report, target, installed, lock, profile, backend, classic)
     results, graphics, evidence_files = _verify_saved_evidence(
         report, game, installed, target, profile, backend, expected, classic, restart_phase)
@@ -256,7 +257,7 @@ def verify_restart(receipt_path, target, *, control_receipt_path, **inputs):
         if prepare[key] != control.get(key):
             raise EvidenceError('Restart control identity differs: ' + key)
     before, after, scenario = _verify_restart_state(game, prepare, verified)
-    if target.get('buildProfile') == 'fabric-classic':
+    if uses_classic_fabric_driver(target):
         verify_classic_restart_snapshots(prepare, verified, before, after, scenario)
     second.update(prepare_receipt_sha256=first['receipt_sha256'],
                   control_receipt_sha256=control_result['receipt_sha256'], restart=True,

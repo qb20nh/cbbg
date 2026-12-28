@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,12 +23,38 @@ class TargetArgumentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class JavaIdentityTests(unittest.TestCase):
+    def test_java8_runtime_layouts(self):
+        for layout in ('jdk-launcher', 'jre-launcher', 'standalone'):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as temp:
+                jdk = Path(temp) / 'java8'
+                runtime = jdk if layout == 'standalone' else jdk / 'jre'
+                home = runtime if layout == 'jre-launcher' else jdk
+                executable = home / 'bin/java'
+                files = {'java': executable, 'release': jdk / 'release',
+                         'rt.jar': runtime / 'lib/rt.jar',
+                         'libjvm': runtime / 'lib/amd64/server/libjvm.so'}
+                for name, path in files.items():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(name)
+                version = 'openjdk version "1.8.0_512"'
+                with patch.object(launcher.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                        [str(executable), '-version'], 0, '', version)):
+                    identity = launcher.java_identity(executable, legacy=True)
+                self.assertEqual(identity['files'], {name: launcher.digest(path) for name, path in files.items()})
+                self.assertEqual(identity['versionOutput'], version)
+
+
 class SourceStatusTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        executable = shutil.which('git')
+        if not executable:
+            self.fail("Git is required for the catalog fixture")
+        self.git = str(Path(executable).resolve())
+        subprocess.run([self.git, 'init', '-q', str(self.root)], check=True)
         (self.root / 'docs').mkdir()
         (self.root / 'docs/plan.md').write_text('Local plan')
 
@@ -40,7 +67,7 @@ class SourceStatusTests(unittest.TestCase):
 
     def test_staged_source_marks_source_dirty(self):
         (self.root / 'targets.json').write_text('{}')
-        subprocess.run(['git', 'add', 'targets.json'], cwd=self.root, check=True)
+        subprocess.run([self.git, 'add', 'targets.json'], cwd=self.root, check=True)
         self.assertTrue(launcher.source_dirty(self.root))
 
     def test_docs_in_other_directories_are_included(self):
@@ -110,6 +137,15 @@ class LauncherFailureTests(unittest.TestCase):
         selected = launcher.verify_dependencies.call_args.args[0]
         self.assertEqual(selected['dependencies']['fabricApi'], '0.155.3+26.1.2')
         self.assertEqual(self.launch_options['jvmArguments'][-2], '-Dcbbg.test.modmenu.version=18.0.2')
+
+    def test_quilt_launch_uses_alias_runtime_and_shared_artifact(self):
+        self.run.side_effect = subprocess.TimeoutExpired(['java', 'fixture.Main'], 240)
+        with (patch.object(sys, 'argv', sys.argv + ['--target', '26.1.2-quilt']),
+              self.assertRaises(subprocess.TimeoutExpired)):
+            launcher.main()
+        self.assertEqual(self.launch_identity, 'quilt-loader-0.30.2-26.1.2')
+        self.assertEqual(self.receipt()['target'], '26.1.2-quilt')
+        self.assertIn('-Dcbbg.test.artifact-target=26.1-fabric', self.launch_options['jvmArguments'])
 
     def test_26_1_patch_rejects_vulkan_before_launch(self):
         arguments = sys.argv + ['--target', '26.1.2-fabric']

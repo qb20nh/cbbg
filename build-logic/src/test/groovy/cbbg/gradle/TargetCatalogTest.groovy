@@ -17,6 +17,13 @@ class TargetCatalogTest {
         (Map) data.targets.find { it.id == id }
     }
 
+    private static TargetCatalog withPendingTarget() {
+        Map data = copyData()
+        target(data, '26.4.1-fabric').implemented = false
+        target(data, '26.4-fabric').implemented = false
+        new TargetCatalog(data)
+    }
+
     private static void rejects(Map data, String message) {
         IllegalArgumentException error = assertThrows(IllegalArgumentException) {
             new TargetCatalog(data)
@@ -43,7 +50,9 @@ class TargetCatalogTest {
         List<String> owners = data.targets.findAll { it.implemented }.collect { it.artifactOf ?: it.id }.unique()
         assertEquals(owners, catalog.matrix(implemented.join(','), true)*.id)
         assertEquals(['26.3-fabric'], catalog.matrix('26.3-fabric', true)*.id)
-        assertEquals(['1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge'],
+        assertEquals(['26.3-neoforge'], catalog.artifacts('26.3-neoforge')*.id)
+        assertEquals(['1.21.1-neoforge', '1.21.11-neoforge', '26.1.2-neoforge', '26.2-neoforge', '26.3-neoforge',
+                      '26.4-neoforge', '26.4.1-neoforge'],
                 catalog.selectProfile('neoforge-modern')*.id)
         assertEquals(['26.3-fabric', '26.3-quilt'], catalog.select('26.3-quilt,26.3-fabric')*.id)
         assertEquals(['26.3-fabric'], catalog.artifacts('26.3-quilt,26.3-fabric')*.id)
@@ -57,10 +66,12 @@ class TargetCatalogTest {
         assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'],
                 catalog.matrix('26.1.2-fabric,26.1.1-fabric,26.1-fabric')[0].runtimeTargets)
         assertEquals(['26.1-fabric'], catalog.artifacts('26.1.2-quilt')*.id)
-        assertEquals(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric'] as Set,
-                catalog.releaseTargets(['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric']).keySet())
-        assertThrows(IllegalArgumentException) {
-            catalog.releaseTargets(['26.1.1-fabric', '26.1.2-fabric'])
+        def shared = ['26.1-fabric', '26.1.1-fabric', '26.1.2-fabric', '26.1.2-quilt']
+        assertEquals(shared as Set, catalog.releaseTargets(shared).keySet())
+        shared.each { omitted ->
+            assertThrows(IllegalArgumentException) {
+                catalog.releaseTargets(shared - omitted)
+            }
         }
     }
 
@@ -119,12 +130,15 @@ class TargetCatalogTest {
         }
         assertTrue(assertThrows(IllegalArgumentException) { catalog.select('unknown') }
                 .message.contains('Unknown targets'))
-        assertTrue(assertThrows(IllegalArgumentException) { catalog.matrix('26.3-quilt', true) }
+        assertTrue(assertThrows(IllegalArgumentException) { withPendingTarget().matrix('26.4-fabric', true) }
                 .message.contains('not implemented'))
         Map pending = copyData()
         target(pending, '26.3-fabric').implemented = false
-        assertTrue(assertThrows(IllegalArgumentException) { new TargetCatalog(pending).defaults(true) }
-                .message.contains('not implemented'))
+        rejects(pending, 'Shared artifact owner is not implemented: 26.3-quilt')
+        target(pending, '26.3-quilt').implemented = false
+        TargetCatalog pendingCatalog = new TargetCatalog(pending)
+        assertTrue(assertThrows(IllegalArgumentException) { pendingCatalog.defaults(true) }
+                .message.startsWith('Targets not implemented: 26.3-fabric'))
         assertThrows(IllegalArgumentException) { catalog.selectProfile('missing') }
     }
 
@@ -155,7 +169,7 @@ class TargetCatalogTest {
         String unknown = assertThrows(IllegalArgumentException) { catalog.select('26.3') }.message
         assertTrue(unknown.contains('26.3-fabric'), unknown)
         assertTrue(unknown.contains('targets.json'), unknown)
-        String pending = assertThrows(IllegalArgumentException) { catalog.select('26.3-quilt', true) }.message
+        String pending = assertThrows(IllegalArgumentException) { withPendingTarget().select('26.4-fabric', true) }.message
         assertTrue(pending.contains('26.3-fabric'), pending)
         assertTrue(pending.contains('Implemented targets'), pending)
         String missing = assertThrows(IllegalArgumentException) {
@@ -202,6 +216,54 @@ class TargetCatalogTest {
     }
 
     @Test
+    void renderPearlPatchesUseTheSubpassPipelineAndOneReleaseArtifact() {
+        TargetCatalog catalog = TargetCatalog.read(CATALOG)
+        List<String> runtimes = ['26.4-fabric', '26.4.1-fabric']
+        assertTrue(TargetCatalog.usesRenderSubpasses([renderer: 'renderpearl', minecraft: '26.4.1']))
+        assertFalse(TargetCatalog.usesRenderSubpasses([renderer: 'renderpearl', minecraft: '26.40']))
+        assertEquals(['26.4-fabric'], catalog.artifacts(runtimes.join(','))*.id)
+        assertEquals(runtimes, catalog.matrix(runtimes.join(','))[0].runtimeTargets)
+        assertEquals(runtimes as Set, catalog.releaseTargets(runtimes).keySet())
+        runtimes.each { omitted ->
+            assertThrows(IllegalArgumentException) {
+                catalog.releaseTargets(runtimes - omitted)
+            }
+        }
+    }
+
+    @Test
+    void forgePatchUsesTheExistingAdaptersButPinsItsOwnLoaderAndGame() {
+        Map data = copyData()
+        Map forge = target(data, '26.4.1-forge')
+        assertEquals('26.4', PackageChecks.forgeAdapter(forge))
+        assertEquals('26.3', PackageChecks.forgeAdapter(target(data, '26.3-forge')))
+        assertEquals('67', PackageChecks.forgeMetadataValues(target(data, '26.4-forge'), '1.5.1').loader_major)
+        assertEquals([version: '1.5.1', loader_major: '68', forge_version: '68.0.0', minecraft_version: '26.4.1'],
+                PackageChecks.forgeMetadataValues(forge, '1.5.1'))
+
+        Map fabric = target(data, '26.4.1-fabric')
+        Map neo = target(data, '26.4.1-neoforge')
+        Map layout = NeoForgeSources.layout(neo, fabric, target(data, fabric.artifactOf))
+        assertTrue(layout.main.java*.path.contains('adapters/neoforge/26.4/src/main/java'))
+        assertFalse(layout.main.java*.path.contains('adapters/neoforge/26.4.1/src/main/java'))
+    }
+
+    @Test
+    void neoForgeRegistersTheSharedSodiumSettingsPage() {
+        Map data = copyData()
+        String entry = 'com.qb20nh.cbbg.compat.sodium.CbbgSodiumConfig'
+        String source = 'adapters/fabric/shared/src/main/java/' + entry.replace('.', '/') + '.java'
+        data.targets.findAll { it.buildProfile == 'neoforge-modern' }.each { neo ->
+            Map fabric = target(data, neo.minecraft + '-fabric')
+            Map layout = NeoForgeSources.layout(neo, fabric, target(data, fabric.artifactOf ?: fabric.id))
+            assertEquals(1, layout.main.java.count { FabricSources.contains(it, source) }, neo.id)
+            String adapter = NeoForgeSources.adapterRoot(neo)
+            String metadata = new File("../${adapter}/main/resources/META-INF/neoforge.mods.toml").text.normalize()
+            assertTrue(metadata.contains('[modproperties.cbbg]\n"sodium:config_api_user" = "' + entry + '"'), neo.id)
+        }
+    }
+
+    @Test
     void minecraftPatchRangeDoesNotDeclareSharedArtifacts() {
         Map data = copyData()
         Map fabric = target(data, '26.2-fabric')
@@ -223,7 +285,10 @@ class TargetCatalogTest {
                 '26.4-pre-2': '26.4-pre.2'
         ].each { minecraft, dependency ->
             Map data = copyData()
-            Map preview = target(data, '26.4-pre-2-fabric')
+            data.targets.removeAll { it.artifactOf == '26.4-fabric' }
+            Map preview = target(data, '26.4-fabric')
+            preview.remove('compatibleMinecraft')
+            preview.implemented = false
             preview.minecraft = minecraft
             preview.id = minecraft + '-fabric'
             preview.minecraftDependency = dependency

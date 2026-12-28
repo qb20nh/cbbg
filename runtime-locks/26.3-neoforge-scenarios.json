@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "target": "26.3-neoforge",
+  "ordinaryMetadata": "adapters/neoforge/26.3/src/packagedSmoke/resources/META-INF/neoforge.mods.toml",
+  "scope": "installed-smoke",
+  "profiles": {
+    "none": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": []
+    },
+    "sodium": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": ["sodium"]
+    },
+    "immediatelyfast": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": ["immediatelyFast"]
+    },
+    "renderscale": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": ["renderScale", "clothConfig"]
+    },
+    "sodium+immediatelyfast+renderscale": {
+      "backends": ["opengl", "vulkan"],
+      "dependencies": ["sodium", "immediatelyFast", "renderScale", "clothConfig"]
+    },
+    "iris+sodium": {
+      "backends": ["opengl"],
+      "dependencies": ["iris", "sodiumForIris"]
+    }
+  },
+  "additionalRuns": []
+}

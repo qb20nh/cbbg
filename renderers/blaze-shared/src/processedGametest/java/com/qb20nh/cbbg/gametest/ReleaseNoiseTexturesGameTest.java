@@ -151,7 +151,7 @@ public final class ReleaseNoiseTexturesGameTest {
                   output,
                   image -> {
                     try (image) {
-                      int channel = DitherReference.channel(127.25 / 255, value, 2, 0, 2, false);
+                      int channel = DitherReference.channel(511f / 1024, value, 2, 0, 2, false);
                       int expected = 0xff000000 | channel * 0x010101;
                       for (int y = 0; y < 2; y++)
                         for (int x = 0; x < 2; x++)
@@ -313,7 +313,7 @@ public final class ReleaseNoiseTexturesGameTest {
 
     Fixture() {
       cache.ensure();
-      float color = 127.25f / 255;
+      float color = 511f / 1024;
       ReleaseNoiseInput.clear(source, color);
     }
 

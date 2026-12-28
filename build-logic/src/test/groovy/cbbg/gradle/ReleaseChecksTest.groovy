@@ -123,19 +123,61 @@ class ReleaseChecksTest {
         Map report = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run)
         assertEquals(dependency.commit, report[fixture.target.id].source_commit)
         assertEquals(4, commands.count { it.take(3) == ['gh', 'attestation', 'verify'] })
+        int verifications = 0
+        ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root) { command, cwd ->
+            if (command.take(3) != ['gh', 'attestation', 'verify']) {
+                return run(command, cwd)
+            }
+            verifications++
+            List response = attestation(dependency.commit)
+            response[0].verificationResult.statement.subject = names.take(4).collect {
+                [digest: [sha256: CandidateFiles.sha256(new File(fixture.bundle, it))]]
+            }
+            JsonOutput.toJson(response)
+        }
+        assertEquals(1, verifications)
         // Patch aliases resolve the same owner files, without per-runtime evidence assets.
         ['26.1-fabric', '26.1.1-fabric'].each { id ->
             candidate.records[id] = candidate.records[fixture.target.id] + [id: id]
         }
+        File extra = new File(fixture.bundle, 'other-library.jar')
+        extra.text = 'different binary'
+        names << extra.name
+        candidate.records['other'] = candidate.records[fixture.target.id] + [
+                id: 'other', library: CandidateFiles.reference(fixture.bundle, extra.name)]
+        commands.clear()
         Map aliases = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run)
         assertEquals(aliases['26.1-fabric'].artifact, aliases['26.1.1-fabric'].artifact)
         assertEquals(dependency.commit, aliases['26.1.1-fabric'].source_commit)
+        assertEquals(extra.name, aliases.other.artifact.path)
+        List downloads = commands.findAll { it.take(3) == ['gh', 'release', 'download'] }
+        assertEquals(1, downloads.size())
+        assertEquals(1, downloads.first().count(extra.name))
+        assertEquals(1, downloads.first().count(fixture.record.library.path))
+        assertEquals(5, commands.count { it.take(3) == ['gh', 'attestation', 'verify'] })
+        assertEquals(4, commands.count { it.take(2) == ['gh', 'api'] })
+        names.remove(extra.name)
+        candidate.records.remove('other')
         candidate.records.remove('26.1-fabric')
         candidate.records.remove('26.1.1-fabric')
         draftLibrary = true
         assertThrows(Exception) { ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run) }
+        Map first = candidate.records[fixture.target.id]
+        candidate.records['26.1-fabric'] = first + [id: '26.1-fabric',
+                library_sources: first.library_sources + [sha256: '0' * 64]]
+        assertTrue(assertThrows(GradleException) {
+            ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
+        }.message.contains('Changed or invalid candidate file'))
+        assertFalse(new File(fixture.bundle, 'cbbg-lib-1.0.0-provenance.jsonl').exists())
+        assertFalse(first.containsKey('library_provenance'))
+
+        // A corrected draft may carry a different attestation on the next attempt.
+        new File(fixture.bundle, 'provenance.jsonl').text = '{"corrected":true}\n'
+        candidate.records['26.1-fabric'].library_sources = first.library_sources
         Map draftReport = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run, true, true)
         Map bound = candidate.records[fixture.target.id]
+        assertEquals(bound.library_provenance, candidate.records['26.1-fabric'].library_provenance)
+        candidate.records.remove('26.1-fabric')
         assertEquals(CandidateFiles.sha256(new File(fixture.bundle, bound.library_provenance.path)),
                 draftReport[fixture.target.id].provenance_sha256)
         assertEquals(dependency.commit, bound.library_source_commit)
@@ -228,6 +270,32 @@ class ReleaseChecksTest {
             ReleaseChecks.provenance(fixture.file,
                     new File(fixture.bundle, 'provenance.jsonl'), 'owner/repo', bad)
         }
+    }
+
+    @Test
+    void sharedStatementCoversOnlyItsVerifiedDigestsWithinOneCheck() {
+        Map fixture = CandidateFixture.create(directory)
+        File bundle = new File(fixture.bundle, 'provenance.jsonl')
+        List hashes = [CandidateFiles.sha256(fixture.file), fixture.record.artifact.sha256,
+                       fixture.record.sources.sha256, fixture.record.mapping.sha256]
+        List calls = []
+        Closure run = { List command, File cwd ->
+            String hash = CandidateFiles.sha256(new File(command[3]))
+            calls << hash
+            List response = attestation(hash)
+            if (hash == hashes.first()) {
+                response[0].verificationResult.statement.subject = hashes.collect { [digest: [sha256: it]] }
+            }
+            JsonOutput.toJson(response)
+        }
+        Map report = ReleaseChecks.provenance(fixture.file, bundle, 'owner/repo', run)
+        assertEquals(hashes, report.subjects*.sha256)
+        assertEquals([hashes.first()], calls)
+
+        calls.clear()
+        String mapping = hashes.removeLast()
+        ReleaseChecks.provenance(fixture.file, bundle, 'owner/repo', run)
+        assertEquals([hashes.first(), mapping], calls)
     }
 
     @Test
@@ -324,6 +392,67 @@ class ReleaseChecksTest {
         assertThrows(IllegalArgumentException) {
             ReleaseChecks.verify(fixture.file, [(fixture.target.id): index],
                     new File(fixture.bundle, 'provenance.jsonl'), fixture.root, 'owner/repo', wrongTarget)
+        }
+    }
+
+    @Test
+    void routesOnlyNativeNeoForgeModsToTheModernForgeRunner() {
+        Map target = [loader: 'neoforge', buildProfile: 'neoforge-modern', renderer: 'blaze-gpu-format']
+        assertTrue(ReleaseChecks.usesModernForgeRunner(target, 'cbbg'))
+        assertFalse(ReleaseChecks.usesModernForgeRunner(target, 'lib'))
+        assertFalse(ReleaseChecks.usesModernForgeRunner(target + [renderer: 'renderpearl'], 'cbbg'))
+    }
+
+    @Test
+    void requiresTheExactNeoForgeRuntimeMatrixAndItsCandidateIdentities() {
+        File root = new File(directory, 'neoforge-source')
+        File contract = new File(root, 'runtime-locks/26.3-neoforge-scenarios.json')
+        contract.parentFile.mkdirs()
+        contract.text = JsonOutput.toJson([profiles: [none: [backends: ['opengl', 'vulkan']]]])
+        File runner = new File(root, 'scripts/neoforge_smoke.py')
+        runner.parentFile.mkdirs()
+        runner.text = '# synthetic runner identity\n'
+        String contractHash = CandidateFiles.sha256(contract)
+        Map record = [id: '26.3-neoforge', artifact: [sha256: 'a' * 64], client_tests: [
+                contract: [sha256: contractHash], drivers: [ordinary: [sha256: 'b' * 64]],
+                dependency_lock: [sha256: 'c' * 64], runtime_lock: [sha256: 'd' * 64]]]
+        Map report = [smokeComplete: true, releaseAcceptance: false, candidate_sha256: 'a' * 64,
+                      driver_sha256: 'b' * 64, dependency_lock_sha256: 'c' * 64, runtime_lock_sha256: 'd' * 64,
+                      contract_sha256: contractHash, runner_sha256: CandidateFiles.sha256(runner),
+                      runs: [[backend: 'opengl', profile: 'none'], [backend: 'vulkan', profile: 'none']]]
+        ReleaseChecks.verifyNeoForgeRuntime(report, record, root)
+        List mutations = [[smokeComplete: false], [runs: report.runs.take(1)], [runs: [report.runs[0], report.runs[0]]],
+                          [releaseAcceptance: true], [candidate_sha256: 'f' * 64], [runner_sha256: 'f' * 64]]
+        mutations.each { mutation ->
+            assertThrows(IllegalArgumentException) {
+                ReleaseChecks.verifyNeoForgeRuntime(report + mutation, record, root)
+            }
+        }
+        contract.append('\n')
+        assertThrows(IllegalArgumentException) { ReleaseChecks.verifyNeoForgeRuntime(report, record, root) }
+
+        File libraryContract = new File(root, 'runtime-locks/lib/26.3-neoforge-scenarios.json')
+        libraryContract.parentFile.mkdirs()
+        libraryContract.text = contract.text
+        File libraryRunner = new File(root, 'scripts/neoforge_library_smoke.py')
+        libraryRunner.text = '# standalone library runner identity\n'
+        File windowLauncher = new File(root, 'scripts/native_window_smoke.py')
+        windowLauncher.text = '# window launcher identity\n'
+        String libraryContractHash = CandidateFiles.sha256(libraryContract)
+        Map libraryRecord = record + [client_tests: record.client_tests + [contract: [sha256: libraryContractHash]]]
+        Map libraryReport = report + [contract_sha256: libraryContractHash,
+                                      runner_sha256: CandidateFiles.sha256(libraryRunner),
+                                      launcher_sha256: CandidateFiles.sha256(runner),
+                                      window_launcher_sha256: CandidateFiles.sha256(windowLauncher)]
+        ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root, 'lib')
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport + [window_launcher_sha256: 'e' * 64], libraryRecord, root, 'lib')
+        }
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport + [launcher_sha256: 'e' * 64], libraryRecord, root, 'lib')
+        }
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(libraryReport, libraryRecord, root)
         }
     }
 
@@ -596,6 +725,24 @@ class ReleaseChecksTest {
         assertEquals([fixture.target.id], metadata.records[0].targets)
         assertTrue(commands.any { it.take(3) == ['gh', 'run', 'download'] })
         assertFalse(assets.listFiles().toList().size() == publicFiles.size())
+        assertEquals(1, commands.count { it.take(3) == ['gh', 'release', 'download'] })
+        Closure recheck = { String label ->
+            commands.clear()
+            ReleaseChecks.preparePublication(fixture.manifest.release, 'owner/repo', fixture.root,
+                    new File(directory, label), new File(directory, label + '.json'),
+                    new File(directory, label + '.txt'), 'modrinth', run, modrinthLabels(), false,
+                    [target: fixture.target.id, digest: CandidateFiles.sha256(new File(directory, 'publication.json'))])
+            assertEquals(1, commands.count { it.take(3) == ['gh', 'run', 'download'] })
+            assertTrue(commands.any { it.take(3) == ['gh', 'attestation', 'verify'] })
+            commands.count { it.take(3) == ['gh', 'release', 'download'] }
+        }
+        assertEquals(0, recheck('all-digests'))
+        def digest = release.assets[0].digest
+        release.assets[0].digest = null
+        assertEquals(1, recheck('missing-digest'))
+        release.assets[0].digest = 'sha256:' + '0' * 64
+        assertThrows(IllegalArgumentException) { recheck('mismatched-digest') }
+        release.assets[0].digest = digest
         Map selected = ReleaseChecks.selectPublication(fixture.manifest.release, 'owner/repo',
                 fixture.root, assets, new File(directory, 'publication.json'), fixture.target.id,
                 new File(directory, 'selected.txt'), run, modrinthLabels(), 'modrinth')
@@ -667,6 +814,22 @@ class ReleaseChecksTest {
         assertEquals(2, metadata.records.size())
         assertTrue(github.text.contains('matrix={"target":["26.3-fabric","26.2-fabric"]}'))
         assertFalse(github.text.readLines().any { it.startsWith('artifact=') })
+        String digest = CandidateFiles.sha256(metadataFile)
+        assertTrue(github.text.readLines().contains('digest=' + digest))
+        Closure recheck = { String label, String target, String expected ->
+            File values = new File(directory, label + '.txt')
+            ReleaseChecks.preparePublication(fixture.manifest.release, 'owner/repo',
+                    fixture.root, new File(directory, label), new File(directory, label + '.json'),
+                    values, 'modrinth', run, fetch, false, [target: target, digest: expected])
+            values.text
+        }
+        String values = recheck('second-owner-recheck', '26.2-fabric', digest)
+        assertTrue(values.readLines().contains('target=26.2-fabric'))
+        assertFalse(values.readLines().contains('target=26.3-fabric'))
+        assertThrows(IllegalArgumentException) { recheck('stale', '26.2-fabric', '0' * 64) }
+        assertThrows(IllegalArgumentException) { recheck('absent', 'unknown', digest) }
+        assertFalse(new File(directory, 'stale.txt').exists())
+        assertFalse(new File(directory, 'absent.txt').exists())
         File selectedOutput = new File(directory, 'selected.txt')
         Map selected = ReleaseChecks.selectPublication(fixture.manifest.release, 'owner/repo',
                 fixture.root, assets, metadataFile, '26.2-fabric', selectedOutput, run, fetch, 'modrinth')
@@ -965,6 +1128,13 @@ class ReleaseChecksTest {
                 '26.3-fabric', new File(directory, 'legacy-selected.txt'),
                 legacyRun(fixture, []), fetch, 'modrinth')
         assertTrue(new File(directory, 'legacy-selected.txt').text.contains('target=26.3-fabric'))
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.prepareLegacyPublication(fixture.tag, 'owner/repo', fixture.root,
+                    new File(directory, 'retry-assets'), new File(directory, 'retry.json'),
+                    new File(directory, 'retry.txt'), 'modrinth', legacyRun(fixture, []), fetch,
+                    [target: '26.3-fabric', digest: '0' * 64])
+        }
+        assertFalse(new File(directory, 'retry.txt').exists())
     }
 
     @Test

@@ -6,18 +6,19 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 
-public final class Gl2Dither {
+public class Gl2Dither {
   private final Path cache;
   private final IntConsumer activeTexture;
   private final IntConsumer bindTexture;
   private final Consumer<Boolean> generation;
-  private Gl2NoisePreparation preparation;
+  private @Nullable Gl2NoisePreparation preparation;
   private boolean active;
-  private Gl2DitherProgram program;
+  private @Nullable Gl2DitherProgram program;
   private boolean programFailed;
   private int nextFrame;
   private long presentations;
@@ -58,6 +59,7 @@ public final class Gl2Dither {
   }
 
   private void finishPreparation(boolean upload) {
+    if (preparation == null) return;
     boolean completed = preparation.tick(upload);
     if (notificationPending && (completed || preparation.hasFailed())) {
       notificationPending = false;
@@ -105,7 +107,7 @@ public final class Gl2Dither {
     }
     if (program == null) {
       try {
-        program = new Gl2DitherProgram();
+        program = createProgram();
       } catch (RuntimeException failure) {
         programFailed = true;
         Logger.getLogger("cbbg")
@@ -117,19 +119,35 @@ public final class Gl2Dither {
         return;
       }
     }
-    Gl2NoiseTextures noise = textures();
-    int frame = nextFrame % noise.depth();
     int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
     int previousUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
     activeTexture.accept(GL13.GL_TEXTURE0);
     int previousSource = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+    try {
+      drawDithered(program, width, draw);
+      presentations++;
+    } finally {
+      GL20.glUseProgram(previousProgram);
+      activeTexture.accept(GL13.GL_TEXTURE0);
+      bindTexture.accept(previousSource);
+      activeTexture.accept(previousUnit);
+    }
+  }
+
+  Gl2DitherProgram createProgram() {
+    return new Gl2DitherProgram();
+  }
+
+  void drawDithered(Gl2DitherProgram shader, int width, Runnable draw) {
+    Gl2NoiseTextures noise = java.util.Objects.requireNonNull(textures());
+    int frame = nextFrame % noise.depth();
     activeTexture.accept(GL13.GL_TEXTURE1);
     int previousNoise = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
     try {
       bindTexture.accept(noise.texture(frame));
       activeTexture.accept(GL13.GL_TEXTURE0);
       CbbgConfig config = CbbgConfig.get();
-      program.bind(
+      shader.bind(
           config.strength(),
           noise.size(),
           noise.size(),
@@ -137,15 +155,10 @@ public final class Gl2Dither {
           width,
           config.mode() == CbbgConfig.Mode.DEMO);
       draw.run();
-      presentations++;
       nextFrame = (frame + 1) % noise.depth();
     } finally {
-      GL20.glUseProgram(previousProgram);
       activeTexture.accept(GL13.GL_TEXTURE1);
       bindTexture.accept(previousNoise);
-      activeTexture.accept(GL13.GL_TEXTURE0);
-      bindTexture.accept(previousSource);
-      activeTexture.accept(previousUnit);
     }
   }
 
@@ -154,13 +167,17 @@ public final class Gl2Dither {
     return preparation != null && preparation.isReady();
   }
 
-  /** Reports failed preparation or shader compilation for the current renderer state. */
+  /**
+   * Reports failed allocation, preparation or shader compilation for the current renderer state.
+   */
   public boolean hasFailed() {
-    return programFailed || preparation != null && preparation.hasFailed();
+    return Gl2Framebuffers.hasFormatFailure()
+        || programFailed
+        || preparation != null && preparation.hasFailed();
   }
 
   /** Exposes the current batch to the adapter, or {@code null} before upload. */
-  public Gl2NoiseTextures textures() {
+  public @Nullable Gl2NoiseTextures textures() {
     return preparation == null ? null : preparation.textures();
   }
 

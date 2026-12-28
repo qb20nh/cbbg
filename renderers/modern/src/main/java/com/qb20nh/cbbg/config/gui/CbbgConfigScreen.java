@@ -86,8 +86,8 @@ public final class CbbgConfigScreen extends ConfigScreenPlatform {
     context.centeredText(this.font, this.title, cx, y1 + 10, 0xFFFFFFFF);
 
     // Seed Label
-    // Layout: yStart + 48 (strength) + 24 (size/depth) + 24 (seed)
-    int ySeed = cy - CARD_HEIGHT / 2 + 30 + 48 + 24 + 24 + 6;
+    // Layout: yStart + 24 (strength) + 24 (size/depth) + 24 (seed)
+    int ySeed = cy - CARD_HEIGHT / 2 + 30 + 24 + 24 + 24 + 6;
     context.text(
         this.font,
         Component.translatable("cbbg.config.seed.label").append(Component.literal(":")),

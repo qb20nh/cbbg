@@ -20,11 +20,15 @@ import java.util.zip.ZipException
 class DriverDependencies {
     private static final String CLASS_SUFFIX = '.class'
 
-    static Map inventory(File driver) {
+    static Map inventory(File driver, File tomlMetadata = null, String libraryVersion = null,
+                         String metadataEntry = 'META-INF/neoforge.mods.toml') {
         Map<String, byte[]> entries = new TreeMap<>()
         ZipFile archive
         try { archive = new ZipFile(driver) }
         catch (ZipException ignored) {
+            if (tomlMetadata != null) {
+                throw new GradleException('Invalid loader test driver archive for ' + metadataEntry, ignored)
+            }
             // Archives without a readable class graph require a matching full checksum.
             return [schema: 1, driver_sha256: CandidateFiles.sha256(driver), complete: false, files: [:]]
         }
@@ -37,6 +41,20 @@ class DriverDependencies {
                     entries[entry.name] = jar.getInputStream(entry).withCloseable { it.bytes }
                 }
             }
+        }
+        if (tomlMetadata != null) {
+            String expected = tomlMetadata.getText('UTF-8')
+            if (libraryVersion != null) {
+                if (!expected.contains('${libraryVersion}')) {
+                    throw new GradleException('NeoForge library test driver template must declare the library version')
+                }
+                expected = expected.replace('${libraryVersion}', libraryVersion)
+            }
+            if (!Arrays.equals(entries[metadataEntry], expected.getBytes('UTF-8')) ||
+                    entries.containsKey('fabric.mod.json')) {
+                throw new GradleException('Test driver metadata differs from the scenario contract: ' + metadataEntry)
+            }
+            return report(driver, true, entries)
         }
         Map metadata = CandidateFiles.parse(new StringReader(new String(entries['fabric.mod.json'], 'UTF-8'))) as Map
         List entrypoints = metadata.get('entrypoints', [:]).values().flatten()
@@ -116,8 +134,14 @@ class DriverDependencies {
                 }
             }
         }
-        Map files = entries.findAll { name, bytes -> fullArchive || !name.endsWith(CLASS_SUFFIX) || visited.contains(name.substring(0, name.length() - 6)) }
-                .collectEntries { name, bytes -> [(name): MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()] }
+        report(driver, fullArchive, entries.findAll { name, bytes ->
+            fullArchive || !name.endsWith(CLASS_SUFFIX) || visited.contains(name.substring(0, name.length() - 6))
+        })
+    }
+    private static Map report(File driver, boolean fullArchive, Map<String, byte[]> entries) {
+        Map files = entries.collectEntries { name, bytes ->
+            [(name): MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()]
+        }
         [schema: 1, driver_sha256: CandidateFiles.sha256(driver), complete: true, full_archive: fullArchive, files: files]
     }
 }

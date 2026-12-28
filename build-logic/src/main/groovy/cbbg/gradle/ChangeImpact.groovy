@@ -14,9 +14,10 @@ class ChangeImpact {
         Map<String, String> owners = targets.collectEntries {
             [(it.id as String): (it.artifactOf ?: it.id) as String]
         }
-        Map<String, Map> layouts = development ? owners.values().toSet().collectEntries { String id ->
-            [(id): FabricSources.layout(byId[id], byId[id])]
+        Map<String, List<Map>> layouts = development ? owners.values().toSet().collectEntries { String id ->
+            [(id): sourceInputs(byId[id], byId)]
         } : [:]
+        Set<String> direct = [] as Set
         Set<String> affected = [] as Set
         Set<String> checks = [] as Set
         List<Map> changes = []
@@ -31,7 +32,8 @@ class ChangeImpact {
                     development && path in ['CONTRIBUTING.md', 'SECURITY.md', 'build-config/README.md']) {
                 reason = DOCUMENTATION
                 checks.add(DOCUMENTATION)
-            } else if (development && developmentTooling(path)) {
+            } else if (development && developmentTooling(path) &&
+                    !(path ==~ /runtime-locks\/.+-neoforge-mods\.json/)) {
                 reason = 'development tooling; checked in the planning job'
                 checks.add('tooling')
             } else if (development && path ==~ /core\/(legacy\/|rendering\/)?src\/test\/.+/) {
@@ -52,17 +54,17 @@ class ChangeImpact {
                     boolean knownSource = false
                     for (Map target : targets) {
                         Map owner = byId[owners[target.id]]
-                        Map layout = layouts[owner.id]
-                        List<Map> inputs = layout ? FabricSources.inputs(layout) : []
+                        List<Map> inputs = layouts[owner.id] ?: []
                         if (inputs.any { it.file ? path == it.path : path.startsWith(it.path + '/') }) {
                             knownSource = true
                         }
                         if (inputs.any { FabricSources.contains(it, path) }) {
                             selected.add(target.id as String)
                         }
-                        List<String> prefixes = layout ? [] :
+                        List<String> prefixes = inputs ? [] :
                                 ((owner.sourceGroups ?: []) + ["renderers/${owner.renderer}"])
-                        if (owner.buildProfile) {
+                        if (owner.buildProfile && !(owner.buildProfile == 'fabric-classic' &&
+                                path ==~ 'build-config/fabric-classic/src/[0-9][^/]*/.+')) {
                             prefixes += "build-config/${owner.buildProfile}"
                         }
                         if (prefixes.any { path.startsWith(it + '/') }) {
@@ -70,6 +72,12 @@ class ChangeImpact {
                         }
                     }
                     if (selected || knownSource) {
+                        // Shared inputs use the representative CI matrix. A specific adapter
+                        // or a source with no CI representative must exercise its own build.
+                        if (development && (path ==~ 'adapters/[^/]+/(legacy/)?([0-9][^/]*|native-window)/.+' ||
+                                path.startsWith('runtime-locks/') || !selected.intersect(catalog.data.ciTargets))) {
+                            direct.addAll(selected)
+                        }
                         selected.addAll(targets.findAll {
                             !layouts[owners[it.id]] && !byId[owners[it.id]].sourceGroups
                         }
@@ -88,7 +96,120 @@ class ChangeImpact {
             affected.addAll(selected)
             changes.add([path: path, reason: reason, targets: selected.sort()])
         }
-        [changes: changes, targets: affected.sort(), checks: checks.sort()]
+        Map report = [changes: changes, targets: affected.sort(), checks: checks.sort()]
+        if (development) report.direct = direct.sort()
+        report
+    }
+
+    private static List<Map> sourceInputs(Map owner, Map byId) {
+        Map layout = FabricSources.layout(owner, owner)
+        if (layout) return FabricSources.inputs(layout)
+        List<String> groups = []
+        List<Map> inputs = []
+        if (owner.buildProfile in ['forge-legacy', 'legacy-fabric']) {
+            String adapter = owner.loader == 'forge' ? 'adapters/forge/legacy' : 'adapters/legacy-fabric'
+            groups += ['renderers/gl2', adapter + '/common', adapter + '/' + owner.minecraft]
+        } else if (owner.buildProfile in ['forge-classic', 'fabric-classic']) {
+            return classicInputs(owner)
+        } else if (owner.buildProfile in ['forge-modern', 'neoforge-modern']) {
+            Map fabric = byId[owner.minecraft + '-fabric']
+            Map source = fabric?.artifactOf ? byId[fabric.artifactOf] : fabric
+            layout = FabricSources.layout(fabric, source)
+            if (!layout) return []
+            boolean neo = owner.loader == 'neoforge'
+            boolean pearl = owner.renderer == 'renderpearl'
+            String code = pearl ? '26.3' : owner.minecraft
+            String adapter = "adapters/${owner.loader}/${code}/src"
+            // Both loaders inherit the Fabric layout and supply their own platform services.
+            List excluded = ['CbbgClient', 'CbbgFabricClient', 'CbbgEarlyInit', 'CbbgLanguageAdapter',
+                             'platform/LoaderPlatform', 'command/CommandPlatform', 'compat/modmenu/CbbgModMenuApi',
+                             'render/HudPlatform']
+            if (!neo) excluded << 'compat/sodium/CbbgSodiumConfig'
+            if (neo && pearl) excluded += ['render/WindowRenderPass', 'mixin/DebugScreenEntriesMixin']
+            layout.main.java.each { it.excludes += excluded.collect { name -> 'com/qb20nh/cbbg/' + name + '.java' } }
+            layout.main.resources.each { it.excludes += ['fabric.mod.json', '**/*.accesswidener'] }
+            inputs += layout.main.java + layout.main.resources + layout.copies.main + layout.libraryInputs
+            groups += [adapter + '/main', 'libraries/fabric/src/' + owner.renderer + '/java']
+            if (pearl) {
+                groups << 'libraries/fabric/src/' + TargetCatalog.renderPearlPipelineSources(owner) + '/java'
+                if (!neo && TargetCatalog.usesRenderSubpasses(owner)) {
+                    adapter = "adapters/forge/${source.minecraft}/src"
+                    groups << adapter + '/main/resources'
+                }
+            } else {
+                // Other generations reuse common loader entry points and the native window driver.
+                groups << "adapters/${owner.loader}/26.3/src/main/java"
+                if (owner.renderer == 'gl3') groups << "adapters/${owner.loader}/1.21.11/src/main/java"
+            }
+            inputs << [path: 'adapters/fabric/shared/src/processedGametest/java',
+                       includes: neo ? ['**/ReleaseMapping.java', '**/SodiumSettingsPage.java'] : ['**/ReleaseMapping.java']]
+            if (owner.renderer == 'renderpearl') {
+                inputs += renderPearlSmoke(owner, adapter, source.minecraft)
+            } else {
+                groups << adapter + '/packagedSmoke'
+                groups += ['adapters/minecraft/native-window/src/packagedSmoke',
+                           "adapters/minecraft/${source.minecraft}/src/packagedSmoke"]
+                if (!neo && owner.renderer == 'blaze-texture-format') {
+                    groups += ['adapters/minecraft/26.1/src/packagedSmoke', 'adapters/forge/26.2/src/packagedSmoke']
+                }
+            }
+            if (neo) {
+                groups += ['adapters/neoforge/26.3/src/library', adapter + '/library',
+                           'adapters/neoforge/26.3/src/libraryConsumer', adapter + '/libraryConsumer']
+                if (owner.renderer != 'renderpearl') groups << 'adapters/neoforge/native-window/src/packagedSmoke'
+                if (owner.renderer == 'blaze-texture-format') groups << 'adapters/neoforge/1.21.11/src/libraryConsumer'
+                inputs << [path: 'runtime-locks/' + owner.id + '-mods.json', file: true]
+            }
+        }
+        inputs + groups.collect { [path: it.toString()] }
+    }
+
+    private static List<Map> classicInputs(Map owner) {
+        List<Map> inputs = owner.sourceGroups.collect { [path: it] }
+        inputs << [path: 'src/main/resources', includes: ['assets/cbbg/icon.png', 'assets/cbbg/lang/*.json']]
+        if (owner.loader == 'fabric') {
+            inputs << [path: 'src/main/resources/fabric.mod.json', file: true]
+            inputs << [path: 'build-config/fabric-classic/src/' + owner.minecraft]
+        }
+        inputs << [path: "adapters/${owner.loader}/${owner.minecraft}/src/packagedSmoke"]
+        if (owner.renderer != 'gl2') {
+            inputs << FabricSources.classicShared(owner)
+            inputs << [path: 'renderers/modern/src/main/java/com/qb20nh/cbbg/render/GenerationNotifications.java', file: true]
+            inputs << [path: 'renderers/modern/src/gametest/java/com/qb20nh/cbbg/gametest/IrisFixture.java', file: true]
+            inputs << [path: 'renderers/gl3/src/gametest/java/com/qb20nh/cbbg/gametest/IrisImagePixels.java', file: true]
+            inputs << [path: 'renderers/modern/src/gametest/resources', includes: ['cbbg-iris-fixture/**']]
+            if (owner.loader == 'fabric') {
+                inputs << [path: 'adapters/fabric/shared/src/processedGametest/java', includes: ['**/ReleaseMapping.java']]
+            }
+        }
+        inputs
+    }
+
+    private static List<Map> renderPearlSmoke(Map owner, String adapter, String minecraft) {
+        boolean neo = owner.loader == 'neoforge'
+        boolean subpasses = TargetCatalog.usesRenderSubpasses(owner)
+        String javaRoot = neo ? adapter : 'adapters/forge/26.3/src'
+        List<String> fixtures = ['PackagedReadback']
+        if (!subpasses) fixtures << 'ReadbackPass'
+        if (neo) {
+            fixtures += ['PackagedTargetAllocation', 'PackagedShaderFailure']
+            if (!subpasses) fixtures += ['BrokenPipeline', 'ReleaseDebugState']
+        }
+        List<Map> inputs = [
+                [path: javaRoot + '/packagedSmoke/java', excludes: neo && subpasses ?
+                        ['**/DebugProfiles.java', '**/ScreenshotCopy.java'] : []],
+                [path: adapter + '/packagedSmoke/resources'],
+                [path: 'renderers/renderpearl/src/processedGametest/java', includes: fixtures.collect { '**/' + it + '.java' }]
+        ]
+        if (subpasses) {
+            inputs << [path: 'renderers/renderpearl-subpass/src/processedGametest/java']
+            if (neo) inputs << [path: "adapters/neoforge/${minecraft}/src/packagedSmoke/java"]
+        }
+        if (neo) {
+            inputs << [path: 'renderers/modern/src/gametest/java', includes: ['**/IrisFixture.java', '**/IrisImagePixels.java']]
+            inputs << [path: 'renderers/modern/src/gametest/resources', includes: ['cbbg-iris-fixture/**']]
+        }
+        inputs
     }
 
     private static boolean developmentTooling(String path) {
@@ -100,15 +221,26 @@ class ChangeImpact {
                          'scripts/fabric_dependency_lock.py', 'scripts/fabric_parity_runtime.py',
                          'scripts/fabric_run_evidence.py', 'scripts/fabric_runtime_lock.py',
                          'scripts/fabric_scenario_evidence.py', 'scripts/install_fabric_parity_runtime.py',
+                         'scripts/forge_runtime_lock.py',
+                         'build-logic/src/main/groovy/cbbg/gradle/FabricCandidateAcceptance.groovy',
                          'scripts/parity_evidence.py', 'scripts/runtime_catalog.py',
                          'build-logic/src/main/groovy/cbbg/gradle/CodeqlScan.groovy',
-                         '.github/FUNDING.yml', '.github/dependabot.yml', '.github/DEPENDABOT_BATCH.md'] ||
-                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch)\.yml/
+                         '.github/workflows/actions.lock', '.github/FUNDING.yml', '.github/dependabot.yml', '.github/DEPENDABOT_BATCH.md'] ||
+                path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch(-signal)?|verify-actions-lock)\.yml/
     }
 
     static Map ci(TargetCatalog catalog, Map report) {
         List<String> selected = catalog.defaults().collect { it.id as String }
                 .findAll { it in report.targets }
+        if (report.direct) {
+            Set<String> owners = catalog.data.targets.findAll {
+                it.id in report.direct && it.implemented
+            }.collect { it.artifactOf ?: it.id } as Set
+            selected += catalog.data.targets.findAll {
+                it.implemented && !(it.id in selected) && (it.id in owners && it.buildProfile ||
+                        it.id in report.direct && it.artifactOf in owners)
+            }*.id
+        }
         List<Map> rows = selected ? catalog.matrix(selected.join(',')) : []
         [matrix: [include: rows], build: !rows.isEmpty(),
          core: CORE_JAVA_CHECK in report.checks,
@@ -227,13 +359,16 @@ class ChangeImpact {
                         .collect { (it.artifactOf ?: it.id) as String } as Set
                 List<String> affected = entries.findAll { (it.artifactOf ?: it.id) in changedOwners }*.id.sort()
                 pair.report.targets = ((pair.report.targets + affected) as Set).sort()
+                pair.report.direct.addAll(affected)
                 pair.report.checks = ((pair.report.checks + ['catalog']) as Set).sort()
                 pair.report.changes << [path: TARGETS_FILE, reason: 'changed catalog targets', targets: affected]
             }
         }
-        [base: base, head: head, targets: ((before.targets + after.targets) as Set).sort(),
+        Map report = [base: base, head: head, targets: ((before.targets + after.targets) as Set).sort(),
          checks: ((before.checks + after.checks) as Set).sort(),
          before: before.changes, after: after.changes]
+        if (development) report.direct = ((before.direct + after.direct) as Set).sort()
+        report
     }
 
     private static Set<String> changedCatalogTargets(TargetCatalog before, TargetCatalog after) {

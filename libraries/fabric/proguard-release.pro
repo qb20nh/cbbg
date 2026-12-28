@@ -1,4 +1,5 @@
 -keep class com.qb20nh.cbbg.api.** { public protected *; }
+-keep class com.qb20nh.cbbg.lib.internal.FrameDitheringState { public static *; }
 -keep public class com.qb20nh.cbbg.render.DitherPass { public protected *; }
 -keep public class com.qb20nh.cbbg.render.CbbgShaders { public protected *; }
 -keep public class com.qb20nh.cbbg.render.DitherPipelines { public protected *; }

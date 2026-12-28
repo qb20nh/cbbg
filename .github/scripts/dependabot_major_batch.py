@@ -383,20 +383,28 @@ class Batch:
         finally:
             self.cleanup(staging, self.report['staging_head'])
 
+    def eligible_signal(self, event, prs):
+        run = event.get('workflow_run') or {}
+        if (event.get('action') != 'completed' or run.get('conclusion') != 'success'
+                or run.get('event') != 'pull_request'
+                or run.get('path') != '.github/workflows/dependabot-major-batch-signal.yml'
+                or (run.get('head_repository') or {}).get('full_name') != self.api.repo):
+            return False
+        # The PR workflow can be edited. Only GitHub's live PR data authorizes reconciliation.
+        return any(not self.identity_reason(pr)
+                   and pr['head']['ref'] == run.get('head_branch')
+                   and pr['head']['sha'] == run.get('head_sha') for pr in prs)
+
     def run(self, event_name, ref, event, selection_text):
-        if event_name == 'workflow_dispatch':
-            if ref != 'refs/heads/main':
-                raise BatchError('Run the utility from main')
-            selection = parse_numbers(selection_text)
-        elif event_name == 'pull_request_target':
-            if (event.get('action') not in ('opened', 'reopened', 'ready_for_review')
-                    or self.identity_reason(event.get('pull_request') or {})):
-                self.report['reason'] = 'Not an eligible source PR event'
-                return self.report
-            selection = []
-        else:
+        if ref != 'refs/heads/main':
+            raise BatchError('Run the utility from main')
+        if event_name not in ('workflow_dispatch', 'workflow_run'):
             raise BatchError('Unsupported utility trigger')
+        selection = parse_numbers(selection_text) if event_name == 'workflow_dispatch' else []
         prs = self.api.pages('pulls?state=open&base=main')
+        if event_name == 'workflow_run' and not self.eligible_signal(event, prs):
+            self.report['reason'] = 'Not an eligible source PR event'
+            return self.report
         active = self.find_draft(prs)
         if event_name == 'workflow_dispatch':
             if active:

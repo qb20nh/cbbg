@@ -33,6 +33,31 @@ class ReleaseChecks {
 
     private static final String PREDICATE = 'https://slsa.dev/provenance/v1'
 
+    private static Object verifySubject(File file, File bundle, String repo, String commit, String tag,
+                                        File directory, Closure run) {
+        List<String> command = ['gh', 'attestation', 'verify', file.absolutePath,
+                '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
+                '--signer-workflow', repo + '/.github/workflows/release.yml',
+                '--signer-digest', commit, '--source-digest', commit,
+                '--source-ref', TAG_REF_PREFIX + tag, '--deny-self-hosted-runners',
+                '--predicate-type', PREDICATE, '--format', 'json']
+        CandidateFiles.parse(new StringReader(run(command, directory) as String))
+    }
+
+    // A single signed statement can name every file. Only use gh's verified output for this bundle.
+    private static boolean covers(Object verified, String hash) {
+        verified instanceof List && !verified.isEmpty() && verified.every { item ->
+            if (!(item instanceof Map) || !(item.verificationResult instanceof Map)) {
+                return false
+            }
+            def statement = item.verificationResult.statement
+            statement instanceof Map && statement.predicateType == PREDICATE &&
+                    statement.subject instanceof List && statement.subject.any {
+                        it instanceof Map && it.digest instanceof Map && it.digest.sha256 == hash
+                    }
+        }
+    }
+
     static Map provenance(File manifest, File bundle, String repo, Closure run) {
         repository(repo)
         CandidateManifest candidate = new CandidateManifest(manifest)
@@ -57,27 +82,13 @@ class ReleaseChecks {
             }
         }
         List reports = []
+        Object verified = null
         subjects.each { String hash, File path ->
             stable(path, hash, bundle, bundleHash)
-            List<String> command = ['gh', 'attestation', 'verify', path.absolutePath,
-                    '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
-                    '--signer-workflow', repo + '/.github/workflows/release.yml',
-                    '--signer-digest', candidate.data.commit,
-                    '--source-digest', candidate.data.commit,
-                    '--source-ref', TAG_REF_PREFIX + candidate.data.release,
-                    '--deny-self-hosted-runners', '--predicate-type', PREDICATE,
-                    '--format', 'json']
-            Object verified = CandidateFiles.parse(new StringReader(run(command, candidate.file.parentFile) as String))
-            if (!(verified instanceof List) || !verified || verified.any { !(it instanceof Map) ||
-                    !(it.verificationResult instanceof Map) }) {
-                throw new IllegalArgumentException('Missing verified attestations: ' + path.name)
-            }
-            verified.each { item ->
-                Map statement = item.verificationResult.statement as Map
-                if (!(statement instanceof Map) || statement.predicateType != PREDICATE ||
-                        !(statement.subject instanceof List) ||
-                        !statement.subject.any { it instanceof Map && it.digest instanceof Map &&
-                                it.digest.sha256 == hash }) {
+            if (!covers(verified, hash)) {
+                verified = verifySubject(path, bundle, repo, candidate.data.commit, candidate.data.release,
+                        candidate.file.parentFile, run)
+                if (!covers(verified, hash)) {
                     throw new IllegalArgumentException('Verified attestation does not identify candidate file: ' + path.name)
                 }
             }
@@ -98,11 +109,12 @@ class ReleaseChecks {
         if (!(results instanceof Map) || results.keySet() != selected.toSet()) {
             throw new IllegalArgumentException('Result indexes must cover exactly the selected targets. Required: ' +
                     selected.join(', ') + '; supplied: ' + results?.keySet()?.join(', ') +
-                    '. Pass one -Presults.<target-id>=<index.json> for each selected runtime, including aliases that share a JAR.')
+                    '. Pass -Presults.<target-id>=<index.json> for each Fabric runtime, including aliases, ' +
+                    'and -Presults.<target-id>=<directory> for Forge and NeoForge.')
         }
         List<File> indexes = selected.collect { id -> new File(results[id].toString()).canonicalFile }
         if (indexes.toSet().size() != indexes.size()) {
-            throw new IllegalArgumentException('Each runtime target needs its own result index. Run packaged acceptance separately for each selected loader and Minecraft version, then pass its index with -Presults.<target-id>=<index.json>.')
+            throw new IllegalArgumentException('Each runtime target needs its own result path. Run packaged acceptance separately for each selected loader and Minecraft version.')
         }
         String hash = CandidateFiles.sha256(candidate.file)
         Map expected = [manifest_sha256: hash, source_commit: candidate.data.commit,
@@ -112,15 +124,26 @@ class ReleaseChecks {
         selected.each { id ->
             Map packageReport = packages[id] as Map
             identity(packageReport, expected, id)
-            String result = run(['python3', new File(sourceRoot, 'scripts/fabric_acceptance.py').absolutePath,
-                    '--candidate', candidate.file.absolutePath, '--target', id,
-                    '--results', indexes[selected.indexOf(id)].absolutePath], sourceRoot) as String
+            File resultsPath = indexes[selected.indexOf(id)]
+            Map specification = candidate.specifications[id]
+            String loader = specification.loader
+            List<String> command = runtimeCommand(specification, candidate.identity.product, candidate.file, id, resultsPath, sourceRoot)
+            String result = run(command, sourceRoot) as String
             Object parsed = CandidateFiles.parse(new StringReader(result))
             if (!(parsed instanceof Map)) {
                 throw new IllegalArgumentException('Invalid runtime validation result')
             }
             Map runtime = (Map) parsed
             identity(runtime, expected, id)
+            if (CandidateManifest.usesClassicForgeLocks(specification) && runtime.candidateMatrixComplete != true) {
+                throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
+            }
+            if (usesModernForgeRunner(specification, candidate.identity.product)) {
+                verifyInstalledRuntime(runtime, candidate.records[id] as Map, sourceRoot, 'cbbg',
+                        'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge')
+            } else if (loader == 'neoforge') {
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
+            }
             targets[id] = [package: packageReport, runtime: runtime]
         }
         Map attestation = provenance(candidate.file, bundle, repo, run)
@@ -132,6 +155,69 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Candidate manifest changed during validation')
         }
         expected + [targets: targets, provenance: attestation, releaseAcceptance: false]
+    }
+
+    private static String neoForgeRunner(String product) {
+        product == 'lib' ? 'scripts/neoforge_library_smoke.py' : 'scripts/neoforge_smoke.py'
+    }
+
+    static boolean usesModernForgeRunner(Map specification, String product) {
+        specification.buildProfile == 'forge-modern' ||
+                (product == 'cbbg' && specification.buildProfile == 'neoforge-modern' &&
+                        specification.renderer in ['gl3', 'blaze-texture-format', 'blaze-gpu-format'])
+    }
+
+    private static List<String> runtimeCommand(Map specification, String product, File manifest, String target,
+                                               File results, File root) {
+        if (usesModernForgeRunner(specification, product)) {
+            return ['python3', new File(root, 'scripts/forge_modern_smoke.py').absolutePath,
+                    '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
+        }
+        switch (specification.loader) {
+            case 'forge':
+                return ['python3', new File(root, 'scripts/forge_smoke_matrix.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--target', target, '--bundle', results.absolutePath]
+            case 'neoforge':
+                return ['python3', new File(root, neoForgeRunner(product)).absolutePath,
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath, 'verify']
+            default:
+                return ['python3', new File(root, 'scripts/fabric_acceptance.py').absolutePath,
+                        '--candidate', manifest.absolutePath, '--target', target, '--results', results.absolutePath]
+        }
+    }
+
+    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg') {
+        verifyInstalledRuntime(runtime, record, root, product, neoForgeRunner(product), 'NeoForge')
+    }
+
+    private static void verifyInstalledRuntime(Map runtime, Map record, File root, String product,
+                                               String runner, String loader) {
+        Map tests = record.client_tests as Map
+        String contractRoot = product == 'lib' ? 'runtime-locks/lib' : 'runtime-locks'
+        File contract = new File(root, "${contractRoot}/${record.id}-scenarios.json")
+        String contractHash = CandidateFiles.sha256(contract)
+        if (tests.contract.sha256 != contractHash) {
+            throw new IllegalArgumentException(loader + ' candidate runtime contract differs from source')
+        }
+        identity(runtime, [candidate_sha256: record.artifact.sha256,
+                           driver_sha256: tests.drivers.ordinary.sha256,
+                           runner_sha256: CandidateFiles.sha256(new File(root, runner)),
+                           contract_sha256: contractHash,
+                           runtime_lock_sha256: tests.runtime_lock.sha256,
+                           dependency_lock_sha256: tests.dependency_lock.sha256])
+        if (product == 'lib') {
+            identity(runtime, [launcher_sha256: CandidateFiles.sha256(new File(root, neoForgeRunner('cbbg'))),
+                               window_launcher_sha256: CandidateFiles.sha256(new File(root, 'scripts/native_window_smoke.py'))])
+        }
+        Map scenarios = contract.withReader(UTF8) { CandidateFiles.parse(it) } as Map
+        List expected = scenarios.profiles.collectMany { profile, settings ->
+            settings.backends.collect { backend -> [backend, profile] }
+        }
+        if (runtime.smokeComplete != true || runtime.releaseAcceptance != false || !expected ||
+                !(runtime.runs instanceof List) || runtime.runs.size() != expected.size() ||
+                runtime.runs.collect { [it.backend, it.profile] }.toSet() != expected.toSet()) {
+            throw new IllegalArgumentException(loader + ' candidate runtime matrix is incomplete')
+        }
     }
 
     static Map finalizeCandidate(File manifest, Map results, File sourceRoot, String repo, String tag,
@@ -233,15 +319,20 @@ class ReleaseChecks {
             return [:]
         }
         Map reports = [:]
-        candidate.records.each { id, record ->
-            if (!record.containsKey(LIBRARY)) {
-                return
-            }
+        Map<File, Map> pendingEvidence = [:]
+        List<String> kinds = [LIBRARY, LIBRARY_SOURCES, UTILITIES, UTILITIES_SOURCES]
+        Map dependencies = candidate.records.findAll { id, record -> record.containsKey(LIBRARY) }
+        dependencies.groupBy { id, record ->
             if (!(record.library_release instanceof String)) {
                 throw new GradleException('CBBG finalization requires library_release for ' + id +
                         '. Record the published immutable lib/v<version> dependency before finalizing; draft library assets are only valid for candidates.')
             }
-            ReleaseIdentity library = ReleaseIdentity.parse(record.library_release as String)
+            if (kinds.any { !(record[it] instanceof Map) }) {
+                throw new GradleException('Library dependency requires exact library and utility binary/source references for ' + id)
+            }
+            record.library_release
+        }.each { tag, records ->
+            ReleaseIdentity library = ReleaseIdentity.parse(tag as String)
             library.requireProduct('lib')
             String endpoint = REPOSITORIES_PATH + repo
             Map release = releaseApi(endpoint + RELEASE_TAGS_PATH + segment(library.tag), source, run)
@@ -250,21 +341,19 @@ class ReleaseChecks {
             String tagEndpoint = endpoint + COMMITS_PATH + segment(TAG_REF_PREFIX + library.tag)
             String commit = api(tagEndpoint, source, run).sha as String
             CandidateFiles.releaseIdentity(library.tag, commit)
-            List<String> kinds = [LIBRARY, LIBRARY_SOURCES, UTILITIES, UTILITIES_SOURCES]
-            if (kinds.any { !(record[it] instanceof Map) }) {
-                throw new GradleException('Library dependency requires exact library and utility binary/source references for ' + id)
-            }
-            Set names = (kinds.collect { record[it].path } + [PROVENANCE_FILE]) as Set
+            List<Map> references = records.values().collectMany { record ->
+                kinds.collect { record[it] as Map }
+            }.unique(false)
+            Set names = (references*.path + [PROVENANCE_FILE]) as Set
             if (!release.assets*.name.containsAll(names)) {
-                throw new GradleException('Immutable library release ' + library.tag + ' is missing dependency assets for ' + id)
+                throw new GradleException('Immutable library release ' + library.tag + ' is missing dependency assets for ' + records.keySet())
             }
             File download = Files.createTempDirectory('cbbg-library-release-').toFile()
             try {
                 List<String> command = ['gh', RELEASE, DOWNLOAD, library.tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION, download.absolutePath]
                 names.each { command.addAll([PATTERN_OPTION, it as String]) }
                 run(command, source)
-                kinds.each { kind ->
-                    Map reference = record[kind] as Map
+                references.each { reference ->
                     CandidateFiles.checked(download, reference)
                     Map remote = release.assets.find { it.name == reference.path } as Map
                     if (!(remote.digest in [null, SHA256_PREFIX + reference.sha256])) {
@@ -277,22 +366,17 @@ class ReleaseChecks {
                 if (!(remoteProvenance.digest in [null, SHA256_PREFIX + provenanceHash])) {
                     throw new GradleException('Published library provenance digest differs: ' + library.tag)
                 }
-                kinds.each { kind ->
-                    File asset = CandidateFiles.checked(download, record[kind] as Map)
-                    Object verified = CandidateFiles.parse(new StringReader(run(['gh', 'attestation', 'verify', asset.absolutePath,
-                            '--bundle', bundle.absolutePath, REPOSITORY_OPTION, repo,
-                            '--signer-workflow', repo + '/.github/workflows/release.yml',
-                            '--signer-digest', commit, '--source-digest', commit,
-                            '--source-ref', TAG_REF_PREFIX + library.tag, '--deny-self-hosted-runners',
-                            '--predicate-type', PREDICATE, '--format', 'json'], source) as String))
-                    if (!(verified instanceof List) || verified.isEmpty() || verified.any { item ->
-                        Map statement = item?.verificationResult?.statement as Map
-                        statement?.predicateType != PREDICATE || !(statement.subject instanceof List) ||
-                                !statement.subject.any { it.digest?.sha256 == record[kind].sha256 }
-                    }) {
-                        throw new GradleException('Missing verified immutable library provenance: ' + asset.name)
+                Object verified = null
+                references.each { reference ->
+                    File asset = CandidateFiles.checked(download, reference)
+                    String hash = reference.sha256
+                    if (!covers(verified, hash)) {
+                        verified = verifySubject(asset, bundle, repo, commit, library.tag, source, run)
+                        if (!covers(verified, hash)) {
+                            throw new GradleException('Missing verified immutable library provenance: ' + asset.name)
+                        }
                     }
-                    CandidateFiles.checked(download, record[kind] as Map)
+                    CandidateFiles.checked(download, reference)
                 }
                 if (CandidateFiles.sha256(bundle) != provenanceHash ||
                         api(tagEndpoint, source, run).sha != commit ||
@@ -301,27 +385,58 @@ class ReleaseChecks {
                                 : publishedSnapshot(releaseApi(endpoint + RELEASE_TAGS_PATH + segment(library.tag), source, run), library.tag)) != snapshot) {
                     throw new GradleException('Library release or provenance changed during dependency verification: ' + library.tag)
                 }
-                if (record.containsKey('library_provenance') &&
-                        (record.library_provenance.sha256 != provenanceHash || record.library_source_commit != commit)) {
-                    throw new GradleException('Verified library provenance differs from the candidate dependency binding for ' + id)
+                records.each { id, record ->
+                    if (record.containsKey('library_provenance') &&
+                            (record.library_provenance.sha256 != provenanceHash || record.library_source_commit != commit)) {
+                        throw new GradleException('Verified library provenance differs from the candidate dependency binding for ' + id)
+                    }
+                    reports[id] = [release: library.tag, source_commit: commit,
+                                   artifact: record.library, sources: record.library_sources,
+                                   utilities: record.utilities, utilities_sources: record.utilities_sources,
+                                   provenance_sha256: provenanceHash]
                 }
                 if (saveEvidence) {
                     File saved = new File(candidate.file.parentFile, 'cbbg-lib-' + library.version + '-provenance.jsonl')
-                    if (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash) {
+                    Map pending = pendingEvidence[saved]
+                    if ((pending != null && pending.sha256 != provenanceHash) ||
+                            (saved.exists() && CandidateFiles.sha256(saved) != provenanceHash)) {
                         throw new GradleException('Conflicting library provenance file: ' + saved.name)
                     }
-                    if (!saved.exists()) {
-                        Files.copy(bundle.toPath(), saved.toPath())
+                    if (pending == null) {
+                        pending = [bytes: bundle.bytes, sha256: provenanceHash, targets: []]
+                        pendingEvidence[saved] = pending
                     }
-                    record.library_provenance = CandidateFiles.reference(candidate.file.parentFile, saved.name)
-                    record.library_source_commit = commit
+                    pending.targets.addAll(records.keySet())
                 }
-                reports[id] = [release: library.tag, source_commit: commit,
-                               artifact: record.library, sources: record.library_sources,
-                               utilities: record.utilities, utilities_sources: record.utilities_sources,
-                               provenance_sha256: provenanceHash]
             } finally {
                 removeTree(download)
+            }
+        }
+        // Keep the candidate retryable if any target rejects the library release.
+        Map<File, Map> references = pendingEvidence.collectEntries { File saved, Map pending ->
+            if (!saved.exists()) {
+                def staged = Files.createTempFile(saved.parentFile.toPath(), '.library-provenance-', '.jsonl')
+                try {
+                    Files.write(staged, pending.bytes as byte[])
+                    if (CandidateFiles.sha256(staged.toFile()) != pending.sha256) {
+                        throw new GradleException('Library provenance changed during verification: ' + saved.name)
+                    }
+                    Files.move(staged, saved.toPath())
+                } finally {
+                    Files.deleteIfExists(staged)
+                }
+            }
+            Map reference = CandidateFiles.reference(candidate.file.parentFile, saved.name)
+            if (reference.sha256 != pending.sha256) {
+                throw new GradleException('Conflicting library provenance file: ' + saved.name)
+            }
+            [(saved): reference]
+        }
+        pendingEvidence.each { saved, pending ->
+            pending.targets.each { id ->
+                Map record = candidate.records[id] as Map
+                record.library_provenance = new LinkedHashMap(references[saved])
+                record.library_source_commit = reports[id].source_commit
             }
         }
         reports
@@ -329,7 +444,7 @@ class ReleaseChecks {
 
     static Map preparePublication(String tag, String repo, File sourceRoot, File assets, File output,
                                   File githubOutput, String services, Closure run, Closure fetch = null,
-                                  boolean dryRun = false) {
+                                  boolean dryRun = false, Map selection = [:]) {
         repository(repo)
         ReleaseIdentity.parse(tag).requireProduct('cbbg')
         File source = sourceRoot.canonicalFile
@@ -383,7 +498,9 @@ class ReleaseChecks {
         if (localFiles(assetDir) != files || assetDir.listFiles().size() != files.size()) {
             throw new IllegalArgumentException('Downloaded candidate files differ from candidate')
         }
-        if (candidateRun) {
+        // Preflight always compares the downloaded public bytes. Immutable retries can use
+        // GitHub's complete digest set, checked against this freshly downloaded candidate above.
+        if (candidateRun && (!selection || draft || snapshot.assets.containsValue(null))) {
             File publicDir = Files.createTempDirectory('cbbg-public-assets-').toFile()
             try {
                 run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
@@ -409,21 +526,17 @@ class ReleaseChecks {
         if (draft) {
             metadata.dry_run_only = true
         }
-        checkFiles(assetDir, files)
-        CandidateFiles.writeNew(metadataFile, metadata)
-        githubOutput.append(matrixValue(metadata), UTF8)
-        if (metadata.records.size() == 1) {
-            Map record = (Map) metadata.records[0]
-            githubOutput.append(githubValues(record, candidate.specifications[record.targets[0]],
-                    CandidateFiles.checked(assetDir, record.artifact as Map),
-                    CandidateFiles.checked(assetDir, record.sources as Map)), UTF8)
+        cleanSource(source, commit, run)
+        if (assetDir.listFiles().size() != files.size()) {
+            throw new IllegalArgumentException('Candidate directory changed during preflight')
         }
-        metadata
+        checkFiles(assetDir, files)
+        writePublication(metadata, metadataFile, githubOutput, assetDir, candidate.specifications, selection)
     }
 
     static Map prepareLegacyPublication(String tag, String repo, File sourceRoot, File assets,
                                         File output, File githubOutput, String services,
-                                        Closure run, Closure fetch = null) {
+                                        Closure run, Closure fetch = null, Map selection = [:]) {
         repository(repo)
         File source = sourceRoot.canonicalFile
         File assetDir = assets.canonicalFile
@@ -485,11 +598,30 @@ class ReleaseChecks {
                 localFiles(assetDir) != downloaded) {
             throw new IllegalArgumentException('Published legacy release changed during preflight')
         }
-        CandidateFiles.writeNew(metadataFile, metadata)
-        Map record = (Map) metadata.records[0]
-        githubOutput.append(matrixValue(metadata), UTF8)
-        githubOutput.append(githubValues(record, [java: LegacyPublication.javaVersion(source)],
-                new File(assetDir, artifactName), new File(assetDir, sourcesName)), UTF8)
+        cleanSource(source, commit, run)
+        Map specs = [(metadata.records[0].targets[0]): [java: LegacyPublication.javaVersion(source)]]
+        writePublication(metadata, metadataFile, githubOutput, assetDir, specs, selection)
+    }
+
+    private static Map writePublication(Map metadata, File output, File githubOutput, File assets,
+                                        Map specifications, Map selection) {
+        CandidateFiles.writeNew(output, metadata)
+        String digest = CandidateFiles.sha256(output)
+        if (selection && (!selection.target || digest != selection.digest)) {
+            throw new IllegalArgumentException('Publication differs from preflight. Dispatch a new preflight before uploading.')
+        }
+        String values = matrixValue(metadata) + 'digest=' + digest + '\n'
+        if (selection || metadata.records.size() == 1) {
+            List records = selection ? metadata.records.findAll { it.targets[0] == selection.target } : metadata.records
+            if (records.size() != 1 || !specifications[records[0].targets[0]]) {
+                throw new IllegalArgumentException('Expected one artifact owner publication record for selected target')
+            }
+            Map record = records[0]
+            values += githubValues(record, specifications[record.targets[0]],
+                    CandidateFiles.checked(assets, record.artifact as Map),
+                    CandidateFiles.checked(assets, record.sources as Map))
+        }
+        githubOutput.append(values, UTF8)
         metadata
     }
 
