@@ -56,7 +56,7 @@ class TargetsPlugin implements Plugin<Project> {
         int devIndex = requested.findIndexOf { it in ['dev', ':dev'] }
         boolean checkedDev = checkIndex >= 0 && devIndex == checkIndex + 1 &&
                 !project.gradle.startParameter.continueOnFailure &&
-                project.gradle.startParameter.excludedTaskNames.empty
+                project.gradle.startParameter.excludedTaskNames.every { it in [':spotlessCheck', ':build-logic:test'] }
         ['build', CHECK_TASK, CI_CHECK_TASK, 'qualityCheck', RUN_CLIENT_TASK, 'genSources', 'dev', 'compileJava',
          'checkPackages', 'optimizeReleaseJar', 'candidateBuildOutputs'].each { operation ->
             def parent = project.tasks.names.contains(operation)
@@ -186,6 +186,18 @@ class TargetsPlugin implements Plugin<Project> {
                 }
             }
         }
+        def limit = project.providers.gradleProperty('codeqlBatchLimit').map { it.toInteger() }.orElse(6)
+        def codeqlLegacy = project.providers.gradleProperty('codeqlLegacyTarget').orElse('')
+        project.tasks.register('planCodeql') {
+            group = VERIFICATION_GROUP
+            description = 'Group all CodeQL artifact owners into independent batches.'
+            doLast {
+                def batches = CodeqlScan.batches(CodeqlScan.targets(catalog, codeqlLegacy.get()), limit.get())
+                File output = project.file(project.providers.gradleProperty('output').get())
+                output.parentFile.mkdirs()
+                output.setText(JsonOutput.toJson(batches) + '\n', 'UTF-8')
+            }
+        }
         project.tasks.register('codeqlScan', CodeqlScan) {
             group = VERIFICATION_GROUP
             description = 'Analyze each supported artifact in a separate CodeQL database.'
@@ -193,7 +205,9 @@ class TargetsPlugin implements Plugin<Project> {
             catalogFile.set(project.layout.projectDirectory.file(TARGETS_FILE))
             codeqlExecutable.set(project.layout.file(project.providers.gradleProperty('codeqlExecutable')
                     .map { project.file(it) }))
-            legacyTarget.set(project.providers.gradleProperty('codeqlLegacyTarget').orElse(''))
+            legacyTarget.set(codeqlLegacy)
+            batchLimit.set(limit)
+            batchNumber.set(project.providers.gradleProperty('codeqlBatch').map { it.toInteger() }.orElse(0))
             // The historical upstream profile's clean task deletes repository-level build/.
             outputDirectory.set(project.layout.projectDirectory.dir('.gradle/codeql-results'))
             outputs.upToDateWhen { false }

@@ -106,6 +106,30 @@ case "$*" in *-Pcompat=fail*) exit 7;; esac
         assertTrue(runner('ciCheck', 'dev', '-Pcompat=fail').buildAndFail().output.contains('exit value 7'))
     }
 
+    @Test void separateToolingChecksKeepOneCheckedDevelopmentBuildPerOwner() {
+        fixture()
+        new File(directory, 'settings.gradle') << "includeBuild('build-logic')\n"
+        File tooling = new File(directory, 'build-logic')
+        tooling.mkdirs()
+        new File(tooling, 'settings.gradle').text = "rootProject.name = 'build-logic'\n"
+        new File(tooling, 'build.gradle').text = """
+            tasks.register('test') { doLast { throw new GradleException('duplicate test') } }
+            tasks.register('check') { dependsOn tasks.named('test') }
+        """
+        new File(directory, 'build.gradle') << '''
+            tasks.register('spotlessCheck') { doLast { throw new GradleException('duplicate formatting') } }
+            tasks.named('ciCheck') {
+                dependsOn tasks.named('spotlessCheck'), gradle.includedBuild('build-logic').task(':check')
+            }
+        '''
+        def result = runner('ciCheck', 'dev', '-x', ':spotlessCheck', '-x', ':build-logic:test').build()
+        assertTrue(new File(directory, 'build/arguments.txt').isFile(), result.output)
+        List<String> args = new File(directory, 'build/arguments.txt').readLines()
+        assertEquals(1, args.count('-p'))
+        assertEquals(['ciCheck', 'dev'], args.findAll { it in ['ciCheck', 'dev'] })
+        assertFalse(args.contains('-x'))
+    }
+
     @Test void developmentArtifactsAloneKeepTheirOwnBuild() {
         fixture()
         runner('dev').build()

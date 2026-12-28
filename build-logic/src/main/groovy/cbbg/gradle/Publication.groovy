@@ -231,6 +231,28 @@ class Publication {
         ids
     }
 
+    // Only share reads within this preflight. Each actual upload gets a fresh plan.
+    static List<Map> planAll(File assets, File metadataFile, File sourceRoot, Closure fetch = null) {
+        String before = CandidateFiles.sha256(metadataFile)
+        def metadata = CandidateFiles.read(metadataFile)
+        if (!(metadata instanceof Map) || metadata.schema != 1 || !(metadata.records instanceof List) ||
+                !metadata.records || !(metadata.records[0]?.targets instanceof List) || !metadata.records[0].targets) {
+            throw new GradleException('Expected non-empty publishing metadata')
+        }
+        File candidate = metadata.legacy == true ? null : new File(assets, 'candidate.json')
+        // checkedRecord validates the entire ordered set against the release, including other owners.
+        List checked = candidate == null ? LegacyPublication.checkedRecord(metadataFile, sourceRoot, assets)
+                : checkedRecord(candidate, metadataFile, metadata.records[0].targets[0] as String, sourceRoot)
+        if (checked[2] != before) {
+            throw new GradleException('Publishing metadata changed during validation')
+        }
+        Map responses = [:]
+        Closure lookup = { String url -> responses.computeIfAbsent(url) { request(fetch, it, [:]) } }
+        metadata.records.collect { Map record ->
+            planChecked(candidate, metadataFile, assets, [checked[0], record, before], lookup, null)
+        }
+    }
+
     static Map plan(File candidate, File metadataFile, String target, File sourceRoot,
                     Closure fetch = null, File legacyAssets = null, String uploadedVersionId = null) {
         if (uploadedVersionId != null && !(uploadedVersionId ==~ /[A-Za-z0-9]+/)) {
@@ -242,13 +264,19 @@ class Publication {
         List checked = candidate != null
                 ? checkedRecord(candidate, metadataFile, target, sourceRoot)
                 : LegacyPublication.checkedRecord(metadataFile, sourceRoot, legacyAssets)
+        if (checked[1].targets[0] != target) {
+            throw new GradleException('Publishing target differs from selected target')
+        }
+        planChecked(candidate, metadataFile, candidate != null ? candidate.parentFile : legacyAssets,
+                checked, fetch, uploadedVersionId)
+    }
+
+    private static Map planChecked(File candidate, File metadataFile, File assets, List checked,
+                                   Closure fetch, String uploadedVersionId) {
         Map expected = (Map) checked[0]
         Map record = (Map) checked[1]
         String metadataHash = (String) checked[2]
-        if (record.targets[0] != target) {
-            throw new GradleException('Publishing target differs from selected target')
-        }
-        File assets = candidate != null ? candidate.parentFile : legacyAssets
+        String target = record.targets[0]
         Map upload = record.modrinth
         List<String> kinds = uploadKinds(record)
         Map project = request(fetch, MODRINTH_API + PROJECT_PATH + segment(upload.project_id), [:]) as Map

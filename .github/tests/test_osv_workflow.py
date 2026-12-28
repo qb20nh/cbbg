@@ -50,33 +50,48 @@ class OsvWorkflowTest(unittest.TestCase):
         results = {name: {"results": []} for name in ("new-results.json", "old-results.json")}
         self.assertEqual(0, self.run_gate(results, compare=True).returncode)
 
-    def generate(self, bom, compare=False, fail_build=False, build_profile='fabric-modern'):
+    def generate(self, bom, compare=False, fail_build=False, build_profile='fabric-modern', upstream=None, extra_target=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             current = root / "current"
             current.mkdir()
             (current / "settings.gradle").touch()
-            profile = current / "build-config/fabric-modern"
+            classic = build_profile == "forge-classic"
+            target = "1.20.1-forge" if classic else "26.3-fabric"
+            profile = current / "build-config" / (build_profile if "/" not in build_profile else "fabric-modern")
             profile.mkdir(parents=True)
             (profile / "settings.gradle").touch()
+            if upstream is not None:
+                (profile / "gradle.properties").write_text("upstreamTarget=" + upstream + "\n")
             publishing = current / "build-config/publishing"
             publishing.mkdir()
             (publishing / "settings.gradle").touch()
             (current / "targets.json").write_text(json.dumps({
-                "ciTargets": ["26.3-fabric"],
-                "targets": [{"id": "26.3-fabric", "buildProfile": build_profile}],
+                "ciTargets": [target, extra_target] if extra_target else [target],
+                "targets": [{"id": target, "buildProfile": build_profile}],
             }))
             wrapper = current / "gradlew"
             wrapper.write_text(
                 "#!/usr/bin/env python3\n"
                 "import os, pathlib, sys\n"
+                "if sys.argv[1:] == ['--stop']:\n"
+                "    print('stop', pathlib.Path(sys.argv[0]).parent.name)\n"
+                "    sys.exit(0)\n"
+                "owner = pathlib.Path(sys.argv[0]).parent.name\n"
+                "expected = '--no-daemon' if owner == 'forge-classic' else '--daemon'\n"
+                "assert [a for a in sys.argv if a in ('--daemon', '--no-daemon')] == [expected]\n"
+                "if owner == 'forge-classic': assert os.environ['JAVA_HOME'] == os.environ['JAVA_HOME_21_X64']\n"
+                "print('resolve', owner)\n"
                 "if os.environ['FAIL_BUILD'] == 'true': sys.exit(42)\n"
                 "directory = pathlib.Path(sys.argv[sys.argv.index('-p') + 1])\n"
                 "assert (directory / 'settings.gradle').is_file()\n"
+                "if directory.name == 'fabric-upstream': print('upstream', next((a for a in sys.argv if a.startswith('-Ptarget=')), 'default'))\n"
                 "output = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-PsecuritySbom='))\n"
                 "pathlib.Path(output).write_text(os.environ['TEST_SBOM'])\n"
             )
             wrapper.chmod(0o755)
+            if classic:
+                shutil.copy2(wrapper, profile / "gradlew")
             if compare:
                 baseline = root / "baseline"
                 baseline.mkdir()
@@ -87,6 +102,7 @@ class OsvWorkflowTest(unittest.TestCase):
                 ["bash", "-c", script("Resolve Gradle dependencies", WORKFLOW)],
                 cwd=directory,
                 env={**os.environ, "GITHUB_WORKSPACE": directory, "GITHUB_OUTPUT": str(output),
+                     "JAVA_HOME": "/jdk25", "JAVA_HOME_21_X64": "/jdk21",
                      "TEST_SBOM": json.dumps(bom), "FAIL_BUILD": str(fail_build).lower()},
                 capture_output=True,
                 text=True,
@@ -107,6 +123,16 @@ class OsvWorkflowTest(unittest.TestCase):
         self.assertIn('::error::', result.stdout)
         self.assertIn('root.cdx.json', result.stdout)
         self.assertIn('Gradle failure above', result.stdout)
+
+    def test_invalid_partial_selection_does_not_silently_drop_or_repeat_an_inventory(self):
+        for extra in ("unknown-target", "26.3-fabric"):
+            with self.subTest(extra=extra):
+                result, _ = self.generate(
+                    {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}]},
+                    extra_target=extra,
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("Could not select OSV targets", result.stdout)
 
     def test_invalid_profile_has_an_escaped_annotation(self):
         result, _ = self.generate(
@@ -142,6 +168,29 @@ class OsvWorkflowTest(unittest.TestCase):
         self.assertIn("--sbom=.osv/current/26.3-fabric.cdx.json", output)
         self.assertIn("--sbom=.osv/current/build-config-publishing.cdx.json", output)
 
+    def test_upstream_reuses_only_identical_invocations_in_the_same_checkout(self):
+        bom = {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}]}
+        for upstream, expected in (("26.3-fabric", ["-Ptarget=26.3-fabric"]),
+                                   ("26.2-fabric", ["-Ptarget=26.2-fabric", "-Ptarget=26.3-fabric"]),
+                                   (None, ["default", "-Ptarget=26.3-fabric"])):
+            with self.subTest(upstream=upstream):
+                result, output = self.generate(bom, compare=True, build_profile="fabric-upstream", upstream=upstream)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([line.split()[1] for line in result.stdout.splitlines()
+                                  if line.startswith("upstream ")], expected)
+                self.assertIn("--sbom=.osv/current/build-config-fabric-upstream.cdx.json", output)
+                self.assertIn("--sbom=.osv/current/26.3-fabric.cdx.json", output)
+                self.assertNotIn("--sbom=.osv/baseline/26.3-fabric.cdx.json", output)
+
+    def test_classic_forge_keeps_its_own_wrapper_and_jdk(self):
+        result, output = self.generate({
+            "bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}],
+        }, build_profile="forge-classic")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("resolve forge-classic", result.stdout)
+        self.assertIn("--sbom=.osv/current/1.20.1-forge.cdx.json", output)
+        self.assertNotIn("stop current", result.stdout)
+
     def test_base_without_target_catalog_gets_its_own_inventory(self):
         result, output = self.generate({
             "bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}],
@@ -149,6 +198,10 @@ class OsvWorkflowTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("--sbom=.osv/baseline/root.cdx.json", output)
         self.assertIn("baseline-args<<SBOM_ARGS", output)
+        self.assertEqual(
+            ["resolve current"] * 3 + ["stop current", "resolve baseline"],
+            [line for line in result.stdout.splitlines() if line.startswith(("resolve ", "stop "))],
+        )
 
 
 if __name__ == "__main__":
