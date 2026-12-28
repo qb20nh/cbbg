@@ -63,12 +63,11 @@ jobs:
             printf '::error::%s\n' "$message"
           }
           init="$GITHUB_WORKSPACE/current/gradle/dependency-sbom.init.gradle"
-          generate() {
-            local checkout="$GITHUB_WORKSPACE/$1" output="$GITHUB_WORKSPACE/.osv/$1"
-            local upstream='' properties
+          resolve_group() {
+            local checkout="$2" output="$GITHUB_WORKSPACE/.osv/$1" targets="$3"
+            local upstream='' properties build target profile
             local -a args
-            mkdir -p "$output"
-            for build in . core build-logic build-config/publishing build-config/fabric-upstream; do
+            for build in "${@:4}"; do
               if [[ -f "$checkout/$build/settings.gradle" ]]; then
                 local label="${build//\//-}"
                 [[ "$build" != . ]] || label=root
@@ -83,27 +82,14 @@ jobs:
                   fi
                 fi
                 if ! "$checkout/gradlew" -p "$checkout/$build" "${args[@]}" --init-script "$init" \
-                  cyclonedxBom "-PsecuritySbom=$output/$label.cdx.json" --daemon; then
+                  cyclonedxBom "-PsecuritySbom=$output/$label.cdx.json" --daemon --max-workers=1 || [[ ! -s "$output/$label.cdx.json" ]]; then
                   error "Could not generate $output/$label.cdx.json for $checkout/$build. See the Gradle failure above; OSV needs resolved dependencies before scanning."
                   exit 1
                 fi
               fi
             done
-            if [[ -f "$checkout/targets.json" ]]; then
-              if ! jq -er '
-                select(.ciTargets | type == "array" and length > 0 and length == (unique | length)) |
-                .ciTargets[] as $id | [.targets[] | select(.id == $id)] |
-                if length != 1 then error("Expected exactly one build for " + $id) else . end |
-                .[0] | [.id, .buildProfile] | @tsv
-              ' "$checkout/targets.json" > "$output/targets.tsv"; then
-                error "Could not select OSV targets from $checkout/targets.json. Check that ciTargets selects catalog entries with buildProfile values."
-                exit 1
-              fi
+            if [[ -s "$targets" ]]; then
               while IFS=$'\t' read -r target profile; do
-                if [[ ! "$target" =~ ^[a-zA-Z0-9._-]+$ || ! "$profile" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-                  error "Invalid OSV target '$target' or build profile '$profile' in $checkout/targets.json. Use target IDs containing letters, digits, dots, underscores or hyphens; build profiles allow letters, digits, underscores or hyphens."
-                  exit 1
-                fi
                 local directory="$checkout/build-config/$profile" wrapper="$checkout/gradlew" java_home="$JAVA_HOME" daemon=--daemon
                 if [[ -f "$directory/gradlew" ]]; then wrapper="$directory/gradlew"; daemon=--no-daemon; fi
                 if [[ "$profile" == 'forge-classic' ]]; then java_home="$JAVA_HOME_21_X64"; fi
@@ -114,12 +100,56 @@ jobs:
                 fi
                 echo "Resolving $1/$target ($profile)"
                 if ! JAVA_HOME="$java_home" PATH="$java_home/bin:$PATH" "$wrapper" -p "$directory" "-Ptarget=$target" \
-                  --init-script "$init" cyclonedxBom "-PsecuritySbom=$output/$target.cdx.json" "$daemon"; then
+                  --init-script "$init" cyclonedxBom "-PsecuritySbom=$output/$target.cdx.json" "$daemon" --max-workers=1 || [[ ! -s "$output/$target.cdx.json" ]]; then
                   error "Could not generate $output/$target.cdx.json for target $target (profile $profile). See the Gradle failure above; OSV needs resolved dependencies before scanning."
                   exit 1
                 fi
-              done < "$output/targets.tsv"
+              done < "$targets"
             fi
+          }
+          generate() {
+            local checkout="$GITHUB_WORKSPACE/$1" output="$GITHUB_WORKSPACE/.osv/$1"
+            local work target profile group pid failed=0
+            local -a pids=()
+            work=$(mktemp -d "$RUNNER_TEMP/osv-$1.XXXXXX")
+            mkdir -p "$output"
+            if [[ -f "$checkout/targets.json" ]]; then
+              if ! jq -er '
+                select(.ciTargets | type == "array" and length > 0 and length == (unique | length)) |
+                .ciTargets[] as $id | [.targets[] | select(.id == $id)] |
+                if length != 1 then error("Expected exactly one build for " + $id) else . end |
+                .[0] | [.id, .buildProfile] | @tsv
+              ' "$checkout/targets.json" > "$work/targets.tsv"; then
+                error "Could not select OSV targets from $checkout/targets.json. Check that ciTargets selects catalog entries with buildProfile values."
+                exit 1
+              fi
+              while IFS=$'\t' read -r target profile; do
+                if [[ ! "$target" =~ ^[a-zA-Z0-9._-]+$ || ! "$profile" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+                  error "Invalid OSV target '$target' or build profile '$profile' in $checkout/targets.json. Use target IDs containing letters, digits, dots, underscores or hyphens; build profiles allow letters, digits, underscores or hyphens."
+                  exit 1
+                fi
+                case "$profile" in
+                  fabric-upstream) group=tools ;;
+                  forge-*) group=forge ;;
+                  *) group=other ;;
+                esac
+                printf '%s\t%s\n' "$target" "$profile" >> "$work/$group.tsv"
+              done < "$work/targets.tsv"
+            fi
+            # Isolate project outputs and locks while sharing the Gradle dependency cache.
+            for group in forge other; do
+              [[ -s "$work/$group.tsv" ]] || continue
+              mkdir "$work/$group"
+              cp -a "$checkout" "$work/$group/"
+              resolve_group "$1" "$work/$group/$1" "$work/$group.tsv" &
+              pids+=("$!")
+            done
+            resolve_group "$1" "$checkout" "$work/tools.tsv" . core build-logic build-config/publishing build-config/fabric-upstream &
+            pids+=("$!")
+            for pid in "${pids[@]}"; do
+              wait "$pid" || failed=1
+            done
+            if (( failed )); then exit 1; fi
             local sboms=("$output"/*.cdx.json)
             if ! jq -e --slurp 'all(.[]; .bomFormat == "CycloneDX") and
               ([.[] | .components[]? | select((.purl // "") | startswith("pkg:maven/"))] | length > 0)' \
