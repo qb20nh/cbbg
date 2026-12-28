@@ -62,6 +62,8 @@ jobs:
         run: |
           mkdir -p "$HOME/.jdks"
           ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+      - name: Configure Maven Central mirror
+        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
       - name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@v6.4.1
       - name: Install CodeQL CLI

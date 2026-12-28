@@ -75,6 +75,17 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertNotIn("runClient", WORKFLOW.read_text())
         self.assertNotIn("runGameTest", WORKFLOW.read_text())
 
+    def test_ci_installs_mirror_before_gradle(self):
+        for name in ("gradle", "osv-scanner", "codeql"):
+            jobs = yaml.safe_load(WORKFLOW.with_name(name + ".yml").read_text())["jobs"]
+            for job in jobs.values():
+                steps = job["steps"]
+                for i, step in enumerate(steps):
+                    if step.get("uses", "").startswith("gradle/actions/"):
+                        prefix = "current/" if name == "osv-scanner" else ""
+                        self.assertIn("install -Dm644 " + prefix + "gradle/ci-maven.init.gradle",
+                                      steps[i - 1]["run"])
+
     def test_full_tooling_suite_remains_a_gate(self):
         command = script("Test build and release tooling", WORKFLOW)
         self.assertIn("-p build-logic --no-daemon --build-cache test", command)
