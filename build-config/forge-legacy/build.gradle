@@ -135,6 +135,15 @@ if (earlyLoader) {
     sourceSets.patchedMc.compileClasspath += bridge.output
     sourceSets.main.compileClasspath += bridge.output
     tasks.named('packagePatchedMc') { from(bridge.output) }
+} else {
+    // With newer ArrayUtils type hints Fernflower adds Object[] casts that break Forge's
+    // GameSettings patch. Keep patched Commons Lang on the compile and runtime classpaths.
+    tasks.named('decompileSrgJar') {
+        def hints = project.files(classpath.from.toList())
+        classpath.setFrom(hints.filter { !it.name.startsWith('commons-lang3-') })
+        // RFG's cache key omits the decompiler classpath.
+        cacheDir.set(cacheDir.get().dir('cbbg-1.12.2-no-lang-hint'))
+    }
 }
 tasks.named('decompressDecompiledSources', Copy) {
     inputs.file(project.buildFile)
