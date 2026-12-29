@@ -58,6 +58,18 @@ dependencies {
 }
 ext.sharedProjects = [project(':core'), project(':core:rendering'), project(':core:legacy')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
+apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
+
+// RFG turns local dependencies back into Maven coordinates for reobfuscation.
+// Resolve those coordinates to the same projects instead of querying repositories.
+configurations.matching { it.name in ['obfuscatedRuntimeClasspath', 'reobfJarConfiguration'] }.configureEach {
+    resolutionStrategy.dependencySubstitution { rules ->
+        sharedProjects.each { shared ->
+            def coordinate = "${shared.group}:${shared.name}:${shared.version}"
+            rules.substitute(rules.module(coordinate)).using(rules.project(shared.path))
+        }
+    }
+}
 
 def sourceGroups = ['renderers/gl2', 'adapters/forge/legacy/common', "adapters/forge/legacy/${target.minecraft}"]
 sourceSets.main {
@@ -110,6 +122,59 @@ repositories {
 }
 configurations { mixinProviderArtifact }
 def earlyLoader = target.minecraft == '1.7.10'
+
+// RFG recompiles the development SDK from source. Adapt only the generated Java
+// inputs to the current Guava and Log4j APIs, leaving installed games untouched.
+if (earlyLoader) {
+    // Compile our buffer adapter separately so CodeQL can trace it with the mod.
+    def bridge = sourceSets.create('legacyNetty') {
+        compileClasspath += configurations.vanilla_minecraft
+    }
+    sourceSets.patchedMc.compileClasspath += bridge.output
+    sourceSets.main.compileClasspath += bridge.output
+    tasks.named('packagePatchedMc') { from(bridge.output) }
+}
+tasks.named('decompressDecompiledSources', Copy) {
+    inputs.file(project.buildFile)
+    filteringCharset = 'UTF-8'
+    filesMatching(['**/Minecraft.java', '**/MinecraftServer.java']) {
+        filter { String line -> line.replace('Futures.immediateFailedCheckedFuture(', 'Futures.immediateFailedFuture(') }
+    }
+    if (earlyLoader) {
+        filesMatching(['**/NetworkManager.java', '**/cpw/mods/fml/common/network/**/*.java']) {
+            filter { String line -> line.replaceAll(/new AttributeKey(<[^()]*>)?\(/, 'AttributeKey.newInstance(') }
+        }
+        filesMatching('**/net/minecraft/network/PacketBuffer.java') {
+            filter { String line ->
+                line.replace('PacketBuffer extends ByteBuf', 'PacketBuffer extends com.qb20nh.cbbg.dev.LegacyPacketBuffer')
+                        .replace('this.field_150794_a = wrapped;', 'super(wrapped); this.field_150794_a = wrapped;')
+            }
+        }
+        filesMatching(['**/ASMModParser.java', '**/ModAnnotation.java', '**/Metadata.java',
+                       '**/Configuration.java', '**/FMLNetworkHandler.java', '**/FMLProxyPacket.java', '**/TwitchStream.java']) {
+            filter { String line ->
+                line.replace('Objects.toStringHelper(', 'com.google.common.base.MoreObjects.toStringHelper(')
+                        .replace('CharMatcher.JAVA_LETTER_OR_DIGIT', 'CharMatcher.javaLetterOrDigit()')
+                        .replace('log4j.core.helpers.Integers', 'log4j.core.util.Integers')
+                        .replace('log4j.core.helpers.Strings', 'log4j.util.Strings')
+            }
+        }
+    } else {
+        // The removed two-argument overload ran callbacks on the completing thread.
+        filesMatching(['**/NetHandlerPlayClient.java', '**/ResourcePackRepository.java', '**/ChunkRenderWorker.java']) {
+            boolean callback = false
+            filter { String line ->
+                if (line.contains('Futures.addCallback(')) callback = true
+                if (callback && (line.endsWith('.createDownloadCallback());') || line.trim() == '});')) {
+                    callback = false
+                    return line.dropRight(2) + ', com.google.common.util.concurrent.MoreExecutors.directExecutor());'
+                }
+                line
+            }
+        }
+    }
+}
+
 def mixinProvider = earlyLoader ? "legacymoddingmc:unimixins:${target.dependencies.unimixins}:dev" :
         "zone.rong:mixinbooter:${target.dependencies.mixinBooter}"
 dependencies {
@@ -118,7 +183,7 @@ dependencies {
     annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
     annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
     annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
-    annotationProcessor 'com.google.guava:guava:21.0'
+    annotationProcessor 'com.google.guava:guava:33.8.0-jre'
     annotationProcessor 'com.google.code.gson:gson:2.8.9'
     mixinProviderArtifact(mixinProvider) { transitive = false }
 }
