@@ -640,6 +640,22 @@ class ForgeLauncherTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'expected run inputs'):
                     verify(directory / target, expected)
 
+    def smoke_client(self, args, verified_runtime, logging_argument):
+        def fake_client(command, cwd, stdout, **_):
+            verified_runtime.assert_called_once()
+            gl2 = cwd.name == launcher.GL2_TARGET
+            expected = ['java', logging_argument, 'test'] if gl2 else ['java', 'test']
+            self.assertEqual(command, expected)
+            inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
+            self.assertEqual(inputs['identity']['mods'][args.candidate.name], args.candidate_sha256)
+            stdout.write(self.gl2_log(settings=True) if gl2 else self.log)
+            for file in self.game.glob('*.png'):
+                (cwd / file.name).write_bytes(file.read_bytes())
+            (cwd / 'smoke-pass.txt').write_text('CBBG_FORGE_SMOKE_PASS\n')
+            return subprocess.CompletedProcess(command, 0)
+
+        return fake_client
+
     def test_checks_runtime_and_records_inputs_before_starting_client(self):
         candidate, driver = self.game / 'mod.jar', self.game / 'driver.jar'
         bundle = self.game / 'bundle'
@@ -657,18 +673,6 @@ class ForgeLauncherTests(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_bytes(b'client config')
         logging_argument = '-Dlog4j.configurationFile=' + str(config)
-
-        def fake_client(command, cwd, stdout, **_):
-            verified_runtime.assert_called_once()
-            expected = ['java', logging_argument, 'test'] if cwd.name == launcher.GL2_TARGET else ['java', 'test']
-            self.assertEqual(command, expected)
-            inputs = json.loads((cwd / 'smoke-inputs.json').read_text())
-            self.assertEqual(inputs['identity']['mods'][candidate.name], args.candidate_sha256)
-            stdout.write(self.gl2_log(settings=True) if cwd.name == launcher.GL2_TARGET else self.log)
-            for file in self.game.glob('*.png'):
-                (cwd / file.name).write_bytes(file.read_bytes())
-            (cwd / 'smoke-pass.txt').write_text('CBBG_FORGE_SMOKE_PASS\n')
-            return subprocess.CompletedProcess(command, 0)
 
         read_text = Path.read_text
 
@@ -696,7 +700,8 @@ class ForgeLauncherTests(unittest.TestCase):
                     side_effect=lambda command, **unused: 'a' * 40 if 'rev-parse' in command else ''),
               patch('forge_parity_runtime.shutil.disk_usage', return_value=SimpleNamespace(free=2 ** 31)),
               patch.object(Path, 'read_text', with_enough_memory),
-              patch('forge_parity_runtime.subprocess.run', side_effect=fake_client) as client):
+              patch('forge_parity_runtime.subprocess.run',
+                    side_effect=self.smoke_client(args, verified_runtime, logging_argument)) as client):
             verified_runtime.side_effect = ValueError('runtime mismatch')
             with self.assertRaisesRegex(ValueError, 'runtime mismatch'):
                 run(args)
