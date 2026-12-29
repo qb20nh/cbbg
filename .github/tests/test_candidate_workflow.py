@@ -32,7 +32,8 @@ class CandidateWorkflowTest(unittest.TestCase):
             {'id': '26.2-fabric', 'java': 8, 'buildJava': 21, 'minecraft': '26.2', 'loader': 'fabric'},
             {'id': '26.3-quilt', 'java': 25, 'minecraft': '26.3', 'loader': 'quilt'},
             {'id': '26.3-neoforge', 'java': 25, 'minecraft': '26.3', 'loader': 'neoforge'},
-            {'id': '1.20.1-forge', 'java': 17, 'buildJava': 21, 'minecraft': '1.20.1', 'loader': 'forge'},
+            {'id': '1.20.1-forge', 'java': 17, 'buildJava': 21, 'minecraft': '1.20.1', 'loader': 'forge',
+             'dependencies': {'earlyNeoForge': '47.1.106'}},
             {'id': '26.1-fabric', 'java': 25, 'minecraft': '26.1', 'loader': 'fabric',
              'compatibleMinecraft': ['26.1.1', '26.1.2']},
             {'id': '26.1.1-fabric', 'java': 25, 'minecraft': '26.1.1', 'loader': 'fabric',
@@ -64,7 +65,7 @@ class CandidateWorkflowTest(unittest.TestCase):
                             '    owner=catalog[catalog[target].get("artifactOf",target)]\n'
                             '    key=owner["id"]; loader=owner["loader"]\n'
                             '    row=rows.setdefault(key,{"id":key,"java":owner["java"],"loader":loader,\n'
-                            '                            "buildProfile":profiles.get(loader,"fabric-modern"),"runtimeTargets":[]})\n'
+                            '                            "buildProfile":owner.get("buildProfile",profiles.get(loader,"fabric-modern")),"runtimeTargets":[]})\n'
                             '    row["runtimeTargets"].append(target)\n'
                             '  output=next(a.split("=",1)[1] for a in args if a.startswith("-Poutput="))\n'
                             '  Path(output).write_text(json.dumps({"include":list(rows.values())}))\n'
@@ -237,6 +238,27 @@ class CandidateWorkflowTest(unittest.TestCase):
             self.assertEqual(args[-1], task)
         self.assertIn('-Ptargets=' + targets, bundle)
         self.assertEqual(bundle[-1], 'bundleCandidate')
+
+    def test_older_forge_targets_require_only_their_own_runtime_lock(self):
+        shutil.copyfile(ROOT / 'targets.json', self.root / 'targets.json')
+        for profile in ('forge-legacy', 'forge-classic'):
+            folder = self.root / 'build-config' / profile
+            folder.mkdir()
+            (folder / 'build.gradle').touch()
+        locks = self.root / 'runtime-locks'
+        for version in ('1.7.10', '1.12.2', '1.16.5', '1.18.2', '1.19.2'):
+            with self.subTest(version=version):
+                target = version + '-forge'
+                self.env['REQUESTED_TARGET'] = target
+                (locks / f'{target}-scenarios.json').touch()
+                runtime = locks / f'{target}-linux-x86_64.json'
+                missing = self.run_step('Validate release selection')
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn(runtime.name, missing.stdout)
+                runtime.touch()
+                ready = self.run_step('Validate release selection')
+                self.assertEqual(ready.returncode, 0, ready.stdout + ready.stderr)
+                self.assertEqual([row['id'] for row in self.release_matrix()], [target])
 
     def test_forge_selection_requires_both_runtime_locks(self):
         self.env['REQUESTED_TARGET'] = '26.3-fabric,1.20.1-forge'

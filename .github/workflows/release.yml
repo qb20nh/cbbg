@@ -95,8 +95,13 @@ jobs:
             contract="runtime-locks/$target-scenarios.json"
             if [[ "$product" == 'lib' ]]; then contract="runtime-locks/lib/$target-scenarios.json"; fi
             locks=("$contract" "runtime-locks/$target-linux-x86_64.json")
-            if [[ "$profile" == 'forge-classic' ]]; then
-              locks+=("runtime-locks/${target%-forge}-early-neoforge-linux-x86_64.json")
+            if [[ "$profile" == 'forge-legacy' || "$profile" == 'forge-classic' ]]; then
+              early_neoforge=$(jq -r --arg id "$target" '
+                .targets[] | select(.id == $id) | .dependencies.earlyNeoForge // empty
+              ' targets.json)
+              if [[ -n "$early_neoforge" ]]; then
+                locks+=("runtime-locks/${target%-forge}-early-neoforge-linux-x86_64.json")
+              fi
             else
               locks+=("runtime-locks/$target-mods.json")
             fi
