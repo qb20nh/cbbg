@@ -8,8 +8,10 @@ import java.nio.charset.Charset;
 
 /**
  * Supplies the Netty 4.1 methods missing from the 1.7.10 development SDK's PacketBuffer. Keep every
- * operation on the original buffer, including its indices and reference count.
+ * operation on the original buffer, including its indices and reference count. ByteBuf declares
+ * equals and hashCode abstract. Both game subclasses delegate them to this same buffer.
  */
+// skipcq: JAVA-W0100
 public abstract class LegacyPacketBuffer extends ByteBuf {
   private final ByteBuf wrapped;
 
