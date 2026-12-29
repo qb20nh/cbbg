@@ -1,3 +1,9 @@
-pluginManagement { includeBuild('../../build-logic') }
+pluginManagement {
+    includeBuild('../../build-logic')
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
 
 rootProject.name = 'cbbg-utilities'
