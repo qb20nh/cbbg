@@ -1,4 +1,6 @@
 import groovy.json.JsonSlurper
+import java.nio.file.FileSystems
+import java.nio.file.Files
 
 plugins {
     id 'java'
@@ -136,13 +138,18 @@ if (earlyLoader) {
     sourceSets.main.compileClasspath += bridge.output
     tasks.named('packagePatchedMc') { from(bridge.output) }
 } else {
-    // With newer ArrayUtils type hints Fernflower adds Object[] casts that break Forge's
-    // GameSettings patch. Keep patched Commons Lang on the compile and runtime classpaths.
-    tasks.named('decompileSrgJar') {
-        def hints = project.files(classpath.from.toList())
-        classpath.setFrom(hints.filter { !it.name.startsWith('commons-lang3-') })
-        // RFG's cache key omits the decompiler classpath.
-        cacheDir.set(cacheDir.get().dir('cbbg-1.12.2-no-lang-hint'))
+    // Fernflower sees Gradle's newer ArrayUtils even without explicit type hints. Restore
+    // the KeyBinding calls Forge expects in both generated GameSettings constructors.
+    tasks.named('cleanupDecompSrgJar') {
+        doLast {
+            FileSystems.newFileSystem(outputJar.get().asFile.toPath(), [:]).withCloseable { jar ->
+                def settings = jar.getPath('/net/minecraft/client/settings/GameSettings.java')
+                def original = Files.readString(settings)
+                def fixed = original.replace('ArrayUtils.addAll((Object[])(new KeyBinding[]', 'ArrayUtils.addAll(new KeyBinding[]')
+                        .replace('}), (Object[])this.field_151456_ac);', '}, this.field_151456_ac);')
+                if (fixed != original) Files.writeString(settings, fixed)
+            }
+        }
     }
 }
 tasks.named('decompressDecompiledSources', Copy) {
