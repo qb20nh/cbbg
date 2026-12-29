@@ -54,7 +54,7 @@ dependencies {
             "net.fabricmc:fabric-loader:${gameTarget.dependencies.loader}")
     add(remappedGame ? 'modImplementation' : 'implementation',
             "net.fabricmc.fabric-api:fabric-api:${gameTarget.dependencies.fabricApi}")
-    testImplementation platform('org.junit:junit-bom:6.1.3')
+    testImplementation platform('org.junit:junit-bom:5.14.5')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     add(remappedGame ? 'modCompileOnly' : 'compileOnly',
