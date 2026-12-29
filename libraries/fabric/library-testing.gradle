@@ -3,16 +3,9 @@ def testTarget = project.libraryTarget
 def remapped = project.libraryRemappedGame
 def repository = file('../..')
 def adapter = testTarget.minecraft == '26.2' ? 'adapters/fabric/26.2' : "renderers/${testTarget.renderer}"
-def helpers = [
+def helpers = project.libraryGpuFixtures + [
         'adapters/fabric/shared/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseUtilitiesGameTest.java',
-        "${adapter}/src/processedGametest/java/com/qb20nh/cbbg/gametest/UtilitiesBackend.java",
         "${adapter}/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseBackend.java",
-        testTarget.renderer == 'gl3' ?
-                'renderers/gl3/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseUtilityCalls.java' :
-                'adapters/fabric/shared/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseUtilityCalls.java',
-        testTarget.minecraft == '1.21.1' ?
-                'adapters/minecraft/1.21.1/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseImagePixels.java' :
-                'adapters/fabric/shared/src/processedGametest/java/com/qb20nh/cbbg/gametest/ReleaseImagePixels.java',
         testTarget.minecraft == '1.21.1' ?
                 'renderers/gl3/src/processedGametest/java/com/qb20nh/cbbg/gametest/mixin/ScenarioProgressMixin.java' :
                 'renderers/renderpearl/src/gametest/java/com/qb20nh/cbbg/gametest/mixin/ScenarioProgressMixin.java'

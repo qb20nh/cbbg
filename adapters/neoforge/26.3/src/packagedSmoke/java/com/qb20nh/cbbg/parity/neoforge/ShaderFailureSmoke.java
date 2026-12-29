@@ -39,8 +39,7 @@ final class ShaderFailureSmoke {
     var main = client.gameRenderer.mainRenderTarget();
     var input = Objects.requireNonNull(main.getColorTexture());
     var pass = read(PRESENTATION, PASS + " PASS", null);
-    var output =
-        (TextureTarget) read(PASS, "com.mojang.blaze3d.pipeline.TextureTarget output", pass);
+    var output = libraryOutput(pass);
     var previousOutput = Objects.requireNonNull(output.getColorTexture());
     var noise =
         (GpuTextureView)
@@ -131,6 +130,17 @@ final class ShaderFailureSmoke {
     }
     LOGGER.info("CBBG_SMOKE_SHADER_RECOVERY_OK format=RGBA16_FLOAT presentations={}", draws);
     return true;
+  }
+
+  // NeoForge packages the pass in the standalone library, outside the mod's ProGuard mapping.
+  private static TextureTarget libraryOutput(Object pass) {
+    try {
+      var field = pass.getClass().getDeclaredField("output");
+      field.setAccessible(true);
+      return (TextureTarget) Objects.requireNonNull(field.get(pass));
+    } catch (ReflectiveOperationException failure) {
+      throw new LinkageError("Cannot inspect the installed library output", failure);
+    }
   }
 
   private static boolean failed() {

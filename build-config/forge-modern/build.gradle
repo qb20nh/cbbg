@@ -134,7 +134,7 @@ dependencies {
     implementation mixinExtras
     jarJar mixinExtras
     add(embeddedUtilities.name, "com.qb20nh:cbbg-utilities:${utilitiesVersion}")
-    if (target.renderer in ['gl3', 'blaze-gpu-format']) compileOnly 'org.jetbrains:annotations:26.0.2'
+    if (target.renderer != 'renderpearl') compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly 'org.jspecify:jspecify:1.0.1'
 }
 

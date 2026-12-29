@@ -7,3 +7,6 @@ modId = "cbbg_lib"
 version = "${libraryVersion}"
 displayName = "CBBG Lib"
 description = "Noise generation and CPU/GPU dithering utilities."
+
+[[mixins]]
+config = "cbbg_lib.gl3.mixins.json"

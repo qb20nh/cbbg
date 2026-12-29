@@ -8,6 +8,7 @@ import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
+import proguard.gradle.ProGuardTask
 
 import javax.inject.Inject
 
@@ -35,6 +36,20 @@ class ReleaseOptimization {
         configurationFile = objects.fileProperty()
         libraryJars = objects.fileCollection()
         jdkLibraries = objects.fileCollection()
+    }
+
+    void addLibrariesTo(ProGuardTask task) {
+        libraryJars.files.each { task.libraryjars(it) }
+        if (jdkLibraries.files.isEmpty()) {
+            throw new org.gradle.api.GradleException('Release optimization requires target JDK libraries')
+        }
+        jdkLibraries.files.sort().each { library ->
+            if (library.name.endsWith('.jmod')) {
+                task.libraryjars(library, jarfilter: '!**.jar', filter: '!module-info.class')
+            } else {
+                task.libraryjars(library)
+            }
+        }
     }
 
     void targetJdk(JavaToolchainService toolchains, int javaVersion) {

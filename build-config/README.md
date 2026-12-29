@@ -39,7 +39,7 @@ to disable reuse. `ciCheck dev` checks and builds each artifact in one child pro
 | `checkPackages` | Builds and checks selected production and source JARs. |
 | `optimizeReleaseJar` | Shrinks, optimizes and obfuscates the selected targets' release JARs, with per-target mappings. |
 | `retrace` | `-Pcandidate=path -Ptarget=id -Pcrash=log-file -Poutput=new-file`; decodes a crash using that release's verified mapping. |
-| `candidateBuildOutputs` | CBBG: root task with `-Ptarget=id`, writes `build/targets/<owner>/candidate-build-outputs.json`. CBBG Lib: `./gradlew -p libraries/fabric -Ptarget=id -Plibrary_version=1.0.0 candidateBuildOutputs`, writes root `build/libraries/<owner>/candidate-build-outputs.json`. |
+| `candidateBuildOutputs` | CBBG: root task with `-Ptarget=id`, writes `build/targets/<owner>/candidate-build-outputs.json`. CBBG Lib: `./gradlew -p libraries/fabric -Ptarget=id -Plibrary_version=1.1.0 candidateBuildOutputs`, writes root `build/libraries/<owner>/candidate-build-outputs.json`. |
 | `releaseIdentity` | `-Prelease=tag -Poutput=path`; writes product, version, title and changelog path. Optional `-PrequireProduct=cbbg` or `lib`. |
 | `releaseNotes` | `-Prelease=tag -Ptarget=id` or `-Ptargets=id,id`, plus `-Poutput=path`; selects the product's changelog entry. |
 | `bundleCandidate` | `-PbuildOutputs=path -Pcontract=path -PruntimeLock=path -PdependencyLock=path -Prelease=tag -Poutput=new-directory`. Requires clean source matching the recorded build. |
@@ -54,7 +54,7 @@ to disable reuse. `ciCheck dev` checks and builds each artifact in one child pro
 
 CBBG versions come from root `gradle.properties` (`mod_version=1.5.0`); CBBG Lib
 versions come from `libraries/utilities/gradle.properties`
-(`library_version=1.0.0`). Release tags are `v<version>` and `lib/v<version>`,
+(`library_version=1.1.0`). Release tags are `v<version>` and `lib/v<version>`,
 respectively, with optional `+mc<minecraft>-<loader>` target scope. The shared
 parser selects `CHANGELOG.md` or `libraries/CHANGELOG.md`.
 

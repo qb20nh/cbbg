@@ -5,7 +5,6 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.TextureUtil;
 import com.qb20nh.cbbg.api.NoiseVolume;
-import net.fabricmc.fabric.api.client.gametest.v1.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import org.jspecify.annotations.NullMarked;
@@ -16,10 +15,6 @@ import org.lwjgl.opengl.GL11;
 @NullMarked
 final class UtilitiesBackend {
   private UtilitiesBackend() {}
-
-  static void checkBackend(ClientGameTestContext context) {
-    ReleaseGraphics.check(context);
-  }
 
   static @Nullable Screen screen(Minecraft client) {
     return client.screen;

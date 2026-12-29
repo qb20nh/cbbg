@@ -1,4 +1,4 @@
-package com.qb20nh.cbbg.mixin;
+package com.qb20nh.cbbg.mixin.library;
 
 import com.qb20nh.cbbg.render.CbbgShaders;
 import net.minecraft.client.renderer.GameRenderer;

@@ -371,7 +371,7 @@ class PackageChecksTest {
         Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],
                       renderer: gl3 ? 'gl3' : textureFormat ? 'blaze-texture-format' : minecraft == '26.2' ? 'blaze-gpu-format' : 'renderpearl']
         String mixinConfig = NeoForgeSources.mixinConfig(target)
-        String secondConfig = gl3 ? 'cbbg_lib.gl3.mixins.json' : 'cbbg.world-clear.mixins.json'
+        String secondConfig = 'cbbg.world-clear.mixins.json'
         String metadata = 'META-INF/neoforge.mods.toml'
         String transformer = 'META-INF/accesstransformer.cfg'
         String main = "adapters/neoforge/${minecraft in ['26.4', '26.4.1'] ? '26.3' : minecraft}/src/main"
@@ -423,7 +423,7 @@ class PackageChecksTest {
                 (mixinConfig): json(s.mixin + [compatibilityLevel: 'JAVA_' + java]),
                 'example/Client.class': header(java + 44), 'example/mixin/RenderMixin.class': header(java + 44)
         ] + shared
-        if (worldClear || gl3) {
+        if (worldClear) {
             entries[secondConfig] = json(s.mixin + [compatibilityLevel: 'JAVA_' + java, client: ['ExtraMixin']])
             entries['example/mixin/ExtraMixin.class'] = header(java + 44)
         }
@@ -440,9 +440,28 @@ class PackageChecksTest {
                     source_inventory: reference(s.inventoryFile), library: reference(library),
                     library_release: 'lib/v1.0.0-beta.2'], target, version, root)
         }
-        int mixinCount = worldClear || gl3 ? 2 : 1
+        ['Dithering', 'DitherOptions', 'NoiseVolume'].each {
+            libraryEntries['com/qb20nh/cbbg/api/' + it + '.class'] = header(java + 44)
+        }
+        fails('Missing CBBG Lib public API: com/qb20nh/cbbg/render/DitherPass.class') {
+            verify(entries, 'library/Lib.class')
+        }
+        libraryEntries['com/qb20nh/cbbg/render/DitherPass.class'] = header(java + 44)
+        if (minecraft == '26.2') {
+            libraryEntries['com/qb20nh/cbbg/render/DitherPipelines.class'] = header(java + 44)
+        }
+        if (gl3) {
+            libraryEntries['com/qb20nh/cbbg/render/CbbgShaders.class'] = header(java + 44)
+            fails('Missing or invalid resource: cbbg_lib.gl3.mixins.json') { verify(entries, 'library/Lib.class') }
+            libraryEntries['cbbg_lib.gl3.mixins.json'] = json(s.mixin + [compatibilityLevel: 'JAVA_21',
+                    'package': 'com.qb20nh.cbbg.mixin.library', client: ['GameRendererReloadShadersMixin']])
+            String mixin = 'com.qb20nh.cbbg.mixin.library.GameRendererReloadShadersMixin'
+            fails('Missing declared class: ' + mixin) { verify(entries, 'library/Lib.class') }
+            libraryEntries[mixin.replace('.', '/') + '.class'] = header(java + 44)
+        }
+        int mixinCount = worldClear ? 2 : 1
         assertEquals([declared_classes: mixinCount, mixin_configs: mixinCount], verify(entries, 'library/Lib.class').metadata)
-        if (worldClear || gl3) {
+        if (worldClear) {
             fails('Missing or invalid resource: ' + secondConfig) {
                 verify(entries.findAll { it.key != secondConfig }, 'library/Lib.class')
             }
@@ -463,6 +482,9 @@ class PackageChecksTest {
         }
         fails('Unexpected NeoForge JarJar') { verify(entries, 'library/Lib.class', true) }
         fails('split packages') { verify(entries, 'example/Lib.class') }
+        fails('split packages') {
+            verify(entries + ['com/qb20nh/cbbg/render/ModRenderer.class': header(java + 44)], 'library/Lib.class')
+        }
     }
 
     @Test void minecraft1211RequiresMixinExtrasForWrapMethod() {

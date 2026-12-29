@@ -30,7 +30,7 @@ dependencies {
     add(remappedGame ? 'modImplementation' : 'implementation', "net.fabricmc:fabric-loader:${target.dependencies.loader}")
     implementation "com.qb20nh:cbbg-utilities:${libraryVersion}"
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
-    if (target.renderer in ['gl3', 'blaze-gpu-format']) compileOnly 'org.jetbrains:annotations:26.0.2'
+    if (target.renderer != 'renderpearl') compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly 'org.jspecify:jspecify:1.0.1'
 }
 java {
@@ -153,6 +153,7 @@ configurations.create('releaseElements') {
 }
 tasks.named('assemble') { dependsOn tasks.named('optimizeReleaseJar') }
 ext.libraryTarget = target
+ext.libraryGpuFixtures = cbbg.gradle.FabricSources.libraryGpuFixtures(target)
 ext.libraryRemappedGame = remappedGame
 ext.fabricRemapTaskType = net.fabricmc.loom.task.RemapJarTask
 apply from: file('library-testing.gradle')

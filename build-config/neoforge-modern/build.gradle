@@ -1,5 +1,6 @@
 import cbbg.gradle.NeoForgeSources
 import groovy.json.JsonSlurper
+import proguard.gradle.ProGuardTask
 import java.util.zip.ZipFile
 
 plugins {
@@ -54,7 +55,6 @@ def sodiumApiVersion = mods.dependencies.sodium.version.replaceFirst(/^mc([0-9.]
 configurations.create('utilitiesRaw') { canBeConsumed = false; transitive = false }
 def jspecify = "org.jspecify:jspecify:${target.minecraft in ['1.21.1', '1.21.11', '26.1.2', '26.2'] ? '1.0.0' : '1.0.1'}"
 dependencies {
-    if (target.renderer in ['gl3', 'blaze-gpu-format']) compileOnly 'org.jetbrains:annotations:26.0.2'
     compileOnly jspecify
     compileOnly("net.caffeinemc:sodium-neoforge-api:${sodiumApiVersion}") { transitive = false }
     utilitiesRaw "com.qb20nh:cbbg-utilities:${libraryVersion}"
@@ -75,16 +75,24 @@ def smokeAdapter = hasNativeWindowSmoke ? 'adapters/neoforge/native-window/src' 
 def librarySourceRoot = NeoForgeSources.librarySourceRoot()
 cbbg.gradle.FabricSources.configure(project, repositoryRoot, layoutSources, 'main')
 
+def libraryGpuSources = tasks.register('prepareLibraryConsumerSources', Sync) {
+    from cbbg.gradle.FabricSources.libraryGpuFixtures(target).collect { new File(repositoryRoot, it) }
+    into layout.buildDirectory.dir('generated/library-consumer-sources')
+}
 def consumerRoot = 'adapters/neoforge/26.3/src/libraryConsumer'
 def consumerPlatform = gl3 ? '1.21.1' : (textureFormat ? '1.21.11' : '26.3')
 sourceSets {
     library {
         java.srcDir new File(repositoryRoot, librarySourceRoot + '/java')
+        layoutSources.libraryInputs.findAll { it.path.endsWith('/java') }.each {
+            java.srcDir new File(repositoryRoot, it.path)
+        }
         resources.srcDir new File(repositoryRoot, NeoForgeSources.libraryResources(target))
     }
     // A run sees CBBG only as the built JAR copied to its mods folder.
     packagedClient
     libraryConsumer {
+        java.srcDir libraryGpuSources
         java.srcDir new File(repositoryRoot, consumerRoot + '/java')
         java.srcDir new File(repositoryRoot, "adapters/neoforge/${consumerPlatform}/src/libraryConsumer/platform")
         resources.srcDir new File(repositoryRoot, (gl3 ? adapter + '/libraryConsumer' : consumerRoot) + '/resources')
@@ -104,6 +112,9 @@ sourceSets {
 }
 dependencies {
     libraryCompileOnly jspecify
+    libraryCompileOnly files(configurations.utilitiesRaw)
+    if (target.renderer != 'renderpearl') libraryCompileOnly 'org.jetbrains:annotations:26.0.2'
+    compileOnly sourceSets.library.output
     libraryConsumerCompileOnly jspecify
     packagedSmokeCompileOnly jspecify
 }
@@ -156,9 +167,6 @@ tasks.named('processResources') {
     inputs.properties(metadata)
     cbbg.gradle.FabricSources.copyResources(project, repositoryRoot, layoutSources, 'main', delegate)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
-    if (gl3) {
-        from(new File(repositoryRoot, 'libraries/fabric/src/gl3/resources')) { include 'cbbg_lib.gl3.mixins.json' }
-    }
     doLast {
         File descriptor = new File(destinationDir, mixinConfig)
         Map config = new JsonSlurper().parse(descriptor)
@@ -173,7 +181,7 @@ tasks.named('processLibraryResources') {
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
     def gpuFormatShaders = new File(repositoryRoot, 'libraries/fabric/src/blaze-gpu-format/resources')
     if (gl3) {
-        from(new File(repositoryRoot, 'libraries/fabric/src/gl3/resources')) { include 'assets/**' }
+        from(new File(repositoryRoot, 'libraries/fabric/src/gl3/resources'))
     } else if (textureFormat) {
         from(new File(repositoryRoot, 'libraries/fabric/src/gpu/resources'))
     } else {
@@ -316,12 +324,45 @@ def rawJar = tasks.named('jar', Jar) {
     destinationDirectory = layout.buildDirectory.dir('intermediates/raw-jar')
     from(new File(repositoryRoot, 'LICENSE'))
 }
+// NeoForge places the mod and Lib in separate modules. Only Lib may own the public render package.
+def rendererMapping = { task, boolean development ->
+    File mapping = new File(task.temporaryDir, 'renderer.map')
+    new ZipFile(rawJar.get().archiveFile.get().asFile).withCloseable { archive ->
+        def classes = archive.entries()*.name.findAll { it ==~ 'com/qb20nh/cbbg/render/[^/]+[.]class' }.sort()
+        mapping.withWriter('UTF-8') { writer ->
+            classes.eachWithIndex { path, index ->
+                String binaryName = path.substring(0, path.lastIndexOf('.')).replace('/', '.')
+                String name = development ? binaryName.tokenize('.').last() : 'r' + index
+                writer.write(binaryName + ' -> com.qb20nh.cbbg.internal.mod.render.' + name + ':\n')
+            }
+        }
+    }
+    mapping
+}
+def developmentJar = layout.buildDirectory.file("intermediates/dev/cbbg-${version}-dev.jar")
+def prepareDevelopmentJar = tasks.register('prepareDevelopmentJar', ProGuardTask) {
+    inputs.file(rawJar.flatMap { it.archiveFile })
+    inputs.files(releaseOptimization.libraryJars, releaseOptimization.jdkLibraries)
+    outputs.file(developmentJar)
+    dontshrink()
+    dontoptimize()
+    keepnames('class !com.qb20nh.cbbg.render.*,**')
+    keepclassmembernames('class ** { *; }')
+    keepattributes('*')
+    adaptclassstrings()
+    doFirst { task ->
+        injars(rawJar.get().archiveFile.get().asFile)
+        outjars(developmentJar.get().asFile)
+        releaseOptimization.addLibrariesTo(task)
+        applymapping(rendererMapping(task, true))
+    }
+    doLast { cbbg.gradle.ReproducibleJar.normalize(developmentJar.get().asFile) }
+}
 tasks.register('dev', Copy) {
     group = 'build'
     description = 'Assemble the local NeoForge JAR for installed-client testing.'
-    from(rawJar.flatMap { it.archiveFile })
+    from(prepareDevelopmentJar)
     into(layout.buildDirectory.dir('dev'))
-    rename { name -> name.replaceFirst(/\.jar$/, '-dev.jar') }
 }
 releaseOptimization {
     targetJdk(javaToolchains, target.java as int)
@@ -337,6 +378,7 @@ releaseOptimization {
     })
 }
 tasks.named('minifyReleaseJar') {
+    doFirst { task -> applymapping(rendererMapping(task, false)) }
     inputs.file(new File(repositoryRoot, 'build-config/proguard-release.pro'))
 }
 tasks.named('optimizeReleaseJar') { dependsOn rawJar }
@@ -346,9 +388,9 @@ if (!target.backends.contains(backend)) {
     throw new GradleException("Unsupported backend ${backend} for ${targetId}")
 }
 def runDirectory = layout.buildDirectory.dir("run/${backend}")
-def clientJar = rawJar.flatMap { it.archiveFile }
+def clientJar = prepareDevelopmentJar.map { developmentJar.get() }
 tasks.named('checkPackages') {
-    dependsOn tasks.named('optimizeReleaseJar')
+    dependsOn tasks.named('optimizeReleaseJar'), prepareDevelopmentJar
     dependsOn tasks.matching { it.name == 'releaseSourcesJar' }
     dependsOn 'sourceInventory'
     artifact.set(releaseOptimization.outputJar)
@@ -363,9 +405,11 @@ tasks.named('checkPackages') {
         def inventory = new JsonSlurper().parse(
                 layout.buildDirectory.file('source-inventory.json').get().asFile)
         cbbg.gradle.PackageChecks.verifySourceInventory(sources.get().asFile, inventory, repositoryRoot)
+        cbbg.gradle.PackageChecks.verifyNeoForgeMetadata(clientJar.get().asFile, libraryArchive,
+                target, project.version.toString(), libraryModVersion, repositoryRoot)
         cbbg.gradle.PackageChecks.verifyNeoForgeMetadata(artifact.get().asFile, libraryArchive,
                 target, project.version.toString(), libraryModVersion, repositoryRoot)
-        new ZipFile(clientJar.get().asFile).withCloseable { raw ->
+        new ZipFile(rawJar.get().archiveFile.get().asFile).withCloseable { raw ->
             new ZipFile(artifact.get().asFile).withCloseable { release ->
                 def metadataEntries = ['LICENSE', 'META-INF/neoforge.mods.toml', 'META-INF/accesstransformer.cfg',
                                        'META-INF/jarjar/metadata.json'] + NeoForgeSources.mixinConfigs(target)

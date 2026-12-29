@@ -8,6 +8,11 @@ import org.jspecify.annotations.NullMarked;
 final class ReleaseBackend {
   private ReleaseBackend() {}
 
+  static void checkBackend(
+      net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext context) {
+    ReleaseGraphics.check(context);
+  }
+
   static String[] identity() {
     var device = RenderSystem.getDevice();
     return new String[] {device.getBackendName(), device.getRenderer(), device.getVersion()};

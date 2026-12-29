@@ -28,7 +28,6 @@ final class NeoForgeSources {
 
     static List<String> mixinConfigs(Map target) {
         List<String> configs = [mixinConfig(target)]
-        if (target.renderer == 'gl3') configs.add('cbbg_lib.gl3.mixins.json')
         if (target.minecraft == '26.1.2') {
             configs.add('cbbg.world-clear.mixins.json')
         }
@@ -67,23 +66,18 @@ final class NeoForgeSources {
         }
         result.main.resources << [path: adapter + '/resources']
 
-        // The shader pipeline classes share the mod's render package.
-        result.main.java << [path: "libraries/fabric/src/${target.renderer}/java".toString()]
         if (textureFormat) {
             List<String> sharedLoader = loaderServices + [PACKAGE + 'CbbgClient.java', PACKAGE + 'ClientEvents.java']
             if (!validationTextures) {
                 sharedLoader << PACKAGE + 'render/NeoForgeHudText.java'
             }
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: sharedLoader]
-            result.main.java << [path: "libraries/fabric/src/${owner.minecraft}/java".toString()]
         } else if (target.renderer == 'gl3') {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: [PACKAGE + 'command/CommandPlatform.java']]
             result.main.java << [path: 'adapters/neoforge/1.21.11/src/main/java',
                                  includes: [PACKAGE + 'render/NeoForgeHudText.java']]
         } else if (nativeGpuFormat) {
             result.main.java << [path: EXISTING_ADAPTER + '/main/java', includes: loaderServices]
-        } else {
-            result.main.java << [path: "libraries/fabric/src/${TargetCatalog.renderPearlPipelineSources(owner)}/java".toString()]
         }
         result
     }

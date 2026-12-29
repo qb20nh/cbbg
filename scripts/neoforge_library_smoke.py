@@ -76,13 +76,14 @@ def observe(log, backend, shader_sha256, target_id=None):
     else:
         standalone = (f'cbbg_lib (jar(mods/{LIBRARY_JAR}))' in log
                       and f'cbbg_neoforge_library_consumer (jar(mods/{CONSUMER_JAR}))' in log)
-    marker = f'CBBG_NEOFORGE_LIBRARY_OK backend={launcher.BACKENDS[backend]} algorithm=3 shaderSha256={shader_sha256}'
+    marker = (f'CBBG_NEOFORGE_LIBRARY_OK backend={launcher.BACKENDS[backend]} algorithm=3 '
+              f'gpuCases=33 shaderSha256={shader_sha256}')
     markers = re.findall(r'CBBG_NEOFORGE_LIBRARY_OK[^\r\n]*', log)
     if (len(renderer) != 1 or renderer[0][0] != launcher.BACKENDS[backend] or markers != [marker]
             or not standalone
             or re.search(r'^ - cbbg \(jar\(', log, re.M)):
-        raise ValueError('Missing or mismatched standalone library, backend, CPU API, or shader evidence')
-    return {'graphics_driver': renderer[0][1], 'shader_sha256': shader_sha256}
+        raise ValueError('Missing or mismatched standalone library, backend, CPU/GPU, or shader evidence')
+    return {'graphics_driver': renderer[0][1], 'gpu_cases': 33, 'shader_sha256': shader_sha256}
 
 
 def verify_case(inputs, results, backend):
