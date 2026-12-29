@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "通过 STBN 抖动降低可见色带。",
   "cbbg.config.notify.chat": "聊天提示",
   "cbbg.config.notify.toast": "Toast 提示",
+  "cbbg.config.preload_pipelines": "预加载渲染管线",
+  "cbbg.config.tooltip.preload_pipelines": "在加载时准备渲染管线，减少游戏中的卡顿。可能增加加载时间和显存占用。下次重新加载资源或重启游戏后生效。",
   "cbbg.config.seed.label": "种子",
   "cbbg.config.size.label": "大小",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg 因渲染错误已禁用（详见日志）",

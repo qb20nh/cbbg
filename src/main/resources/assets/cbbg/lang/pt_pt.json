@@ -58,6 +58,8 @@
   "cbbg.config.mode.tooltip.enabled": "Redução completa da profundidade de cor com dithering STBN.",
   "cbbg.config.notify.chat": "Aviso chat",
   "cbbg.config.notify.toast": "Aviso toast",
+  "cbbg.config.preload_pipelines": "Pré-carga de GPU",
+  "cbbg.config.tooltip.preload_pipelines": "Prepara os pipelines de renderização durante o carregamento para reduzir as quebras de fluidez no jogo. Pode aumentar o tempo de carregamento e o uso de memória gráfica. Aplica-se ao recarregar os recursos ou reiniciar o jogo.",
   "cbbg.config.seed.label": "Semente",
   "cbbg.config.size.label": "Tamanho",
   "cbbg.config.status.disabled_render_error": "⚠ cbbg desativado devido a erro de renderização (ver registo)",

@@ -61,6 +61,28 @@ class CbbgConfigPersistenceTest {
   }
 
   @Test
+  void preloadOptionPreservesIndependentNotificationSettings() throws Exception {
+    Path path = write("{\"notifyChat\":false,\"preloadPipelines\":true,\"notifyToast\":true}");
+    CbbgConfig config = CbbgConfig.load(path, (message, error) -> fail(message));
+    assertTrue(config.preloadPipelines());
+    assertFalse(config.notifyChat());
+    assertTrue(config.notifyToast());
+    CbbgConfig.save(path, config, (message, error) -> fail(message));
+    assertEquals(config, CbbgConfig.load(path, (message, error) -> fail(message)));
+  }
+
+  @Test
+  void emptyConfigKeepsTheOriginalFile() throws Exception {
+    String input = "  \n";
+    Path path = write(input);
+    List<String> warnings = new ArrayList<>();
+    CbbgConfig config = CbbgConfig.load(path, (message, error) -> warnings.add(message));
+    assertFalse(config.preloadPipelines());
+    assertEquals(1, warnings.size());
+    assertEquals(input, new String(Files.readAllBytes(path), StandardCharsets.UTF_8));
+  }
+
+  @Test
   void oldPartialConfigKeepsNewFieldDefaults() throws Exception {
     Path path = write("{\"mode\":\"DISABLED\"}");
     assertEquals(

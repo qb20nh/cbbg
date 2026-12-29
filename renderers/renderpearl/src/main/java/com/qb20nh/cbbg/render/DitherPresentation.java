@@ -35,6 +35,8 @@ public final class DitherPresentation {
   }
 
   public static @Nullable TextureTarget screenshot(GpuTextureView input) {
+    // A screenshot reads this texture, which may differ from the marked presentation frame.
+    if (input.texture().getFormat() == GpuFormat.RGBA8_UNORM) return null;
     return DitherController.render(false, () -> draw(input));
   }
 
