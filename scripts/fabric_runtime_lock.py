@@ -9,6 +9,30 @@ from pathlib import Path
 import re
 
 
+# Client XML from Mojang's 1.7.10 and 1.12.2–1.16.5 version manifests.
+# The runtime locks cover the profiles and JARs, not assets/log_configs.
+CLIENT_112_LOGGING = ('client-1.12.xml', '03e30ee5bd5c1fc723d1049e2e4e8b3ad4c4992514f3206fc4b54637488b83e4')
+LEGACY_LOGGING = {
+    '1.7.10': ('client-1.7.xml', 'dca9a1804df74776ddcb5f50ddc3f86fff51a656352f7990ede50fe74c988eea'),
+    '1.12.2': CLIENT_112_LOGGING,
+    '1.16.5': CLIENT_112_LOGGING,
+}
+
+
+def verify_legacy_logging(runtime, profile, command):
+    runtime = Path(runtime)
+    metadata = json.loads((runtime / 'versions' / profile / (profile + '.json')).read_bytes())
+    name, expected = LEGACY_LOGGING[metadata['inheritsFrom']]
+    path = runtime / 'assets' / 'log_configs' / name
+    options = [arg for arg in command
+               if arg.partition('=')[0] in ('-Dlog4j.configurationFile', '-Dlog4j2.configurationFile')]
+    if (options != ['-Dlog4j.configurationFile=' + str(path)]
+            or command.index(options[0]) >= command.index(metadata['mainClass'])):
+        raise ValueError('Expected only the Mojang client logging configuration')
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError('Missing or changed Mojang client logging configuration')
+
+
 def profile_sha256(data, *, exclude_timestamps):
     if exclude_timestamps:
         metadata = json.loads(data)

@@ -16,6 +16,45 @@ import fabric_parity_runtime as launcher
 
 
 class TargetArgumentTests(unittest.TestCase):
+    def test_client_ignores_inherited_jvm_options(self):
+        variables = dict.fromkeys(('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'), 'ambient')
+        args = types.SimpleNamespace(xdg_runtime_dir=Path('.'), wayland_display=None, x_display=':99')
+        with patch.dict(launcher.os.environ, variables):
+            environment = launcher._launch_environment(args, False)
+        self.assertFalse(variables.keys() & environment.keys())
+        self.assertEqual(environment['DISPLAY'], ':99')
+
+    def test_legacy_client_enables_the_verified_vendor_logging_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            runtime = Path(root)
+            lock = runtime / 'lock.json'
+            lock.write_text('{}')
+            profile = runtime / 'versions/legacy/legacy.json'
+            profile.parent.mkdir(parents=True)
+            profile.write_text(json.dumps({'inheritsFrom': '1.7.10', 'mainClass': 'Main'}))
+            config = runtime / 'assets/log_configs/client-1.7.xml'
+            config.parent.mkdir(parents=True)
+            config.write_bytes(b'legacy')
+            args = types.SimpleNamespace(java=Path('java'), runtime_lock=lock)
+            target = {'java': 8, 'minecraft': '1.7.10'}
+
+            def launcher_command(identity, path, options):
+                self.assertTrue(options['enableLoggingConfig'])
+                return ['java', '-Dlog4j.configurationFile=' + str(config), 'Main']
+
+            with (patch.object(launcher, 'verify_runtime'),
+                  patch.object(launcher, 'resolve_fabric_command', side_effect=lambda r, i, cmd: cmd),
+                  patch.dict('fabric_runtime_lock.LEGACY_LOGGING',
+                             {'1.7.10': (config.name, launcher.digest(config))})):
+                def build():
+                    return launcher._build_launch_command(
+                        args, launcher_command, target, None, False, runtime, runtime, runtime,
+                        'legacy', None, None, legacy=True)
+                build()
+                config.write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'logging configuration'):
+                    build()
+
     def test_accepts_the_26_2_fabric_target(self):
         result = subprocess.run(
             [sys.executable, launcher.__file__, '--target', '26.2-fabric', '--help'],

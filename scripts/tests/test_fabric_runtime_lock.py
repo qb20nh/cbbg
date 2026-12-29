@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from fabric_runtime_lock import capture_runtime, fabric_1165_libraries, resolve_fabric_command, verify_runtime
+from fabric_runtime_lock import (capture_runtime, fabric_1165_libraries, resolve_fabric_command,
+                                 verify_legacy_logging, verify_runtime)
 
 
 class RuntimeLockTests(unittest.TestCase):
@@ -30,6 +32,30 @@ class RuntimeLockTests(unittest.TestCase):
                         '-cp', os.pathsep.join(str(self.root / name) for name in
                         ('libraries/loader.jar', 'versions/base/base.jar')), 'Main',
                         '--accessToken', 'must-not-be-recorded']
+
+    def test_legacy_log4j_requires_the_pinned_jvm_option_and_unchanged_file(self):
+        (self.root / 'versions/fabric/fabric.json').write_text(json.dumps({
+            'inheritsFrom': '1.7.10', 'mainClass': 'Main'}))
+        config = self.root / 'assets/log_configs/client-1.7.xml'
+        config.parent.mkdir(parents=True)
+        config.write_bytes(b'known good client config')
+        option = '-Dlog4j.configurationFile=' + str(config)
+        pinned = hashlib.sha256(config.read_bytes()).hexdigest()
+        with patch.dict('fabric_runtime_lock.LEGACY_LOGGING', {'1.7.10': (config.name, pinned)}):
+            verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
+            for options in ([], [option + '.bak'], [option, option],
+                            [option, '-Dlog4j2.configurationFile=other.xml']):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    verify_legacy_logging(self.root, 'fabric', ['java', *options, 'Main'])
+            for args in (['java', 'Main', option], ['java', option, '-Dlog4j.configurationFile', 'Main']):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    verify_legacy_logging(self.root, 'fabric', args)
+            config.write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
+            config.unlink()
+            with self.assertRaises(ValueError):
+                verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
 
     def test_round_trip_excludes_credentials_and_keeps_classpath_order(self):
         lock = capture_runtime(self.root, 'fabric', self.command)
