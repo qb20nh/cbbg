@@ -200,6 +200,11 @@ class FabricProfileTests(unittest.TestCase):
         profile = dict(self.profile, id=profile_id, inheritsFrom='1.7.10', time='first',
                        libraries=[{'name': 'net.fabricmc:fabric-loader:0.18.3'}])
         profile_name = f'versions/{profile_id}/{profile_id}.json'
+        lwjgl = [{'name': f'org.lwjgl.lwjgl:{name}:2.9.4+legacyfabric.18',
+                  'url': 'https://maven.legacyfabric.net/'} for name in ('lwjgl', 'lwjgl_util', 'lwjgl-platform')]
+        lwjgl[-1].update(extract={'exclude': ['META-INF/']},
+                         natives={'linux': 'natives-linux', 'osx': 'natives-osx', 'windows': 'natives-windows'})
+        profile['libraries'].extend(lwjgl)
         response = types.SimpleNamespace(content=json.dumps(profile).encode(), json=lambda: profile,
                                          raise_for_status=lambda: None)
         requests = types.ModuleType('requests')
@@ -211,7 +216,9 @@ class FabricProfileTests(unittest.TestCase):
             lock = Path(temp) / 'lock.json'
             lock.write_text(json.dumps({'profile': profile_id,
                 'profileTimestampFieldsExcluded': ['time', 'releaseTime'],
-                'files': {profile_name: installer.profile_sha256(response.content, exclude_timestamps=True)}}))
+                'files': {profile_name: installer.profile_sha256(response.content, exclude_timestamps=True),
+                          'libraries/org/lwjgl/lwjgl/lwjgl/2.9.4+legacyfabric.18/lwjgl-2.9.4+legacyfabric.18.jar':
+                              '1' * 64}}))
             running = ['installer', '--target', target['id'], '--runtime', str(runtime), '--runtime-lock', str(lock)]
             with (patch.object(sys, 'argv', running),
                   patch.object(installer, 'version', return_value='8.0'),
@@ -234,16 +241,21 @@ class FabricProfileTests(unittest.TestCase):
                     installer.main()
                 (runtime / 'assets').unlink()
                 profile['time'] = 'updated by the server'
+                # Legacy Meta can omit the entire LWJGL section when the game manifest is unavailable.
+                del profile['libraries'][-3:]
                 response.content = json.dumps(profile).encode()
                 with self.assertRaisesRegex(OSError, 'interrupted'):
                     installer.main()
                 self.assertEqual(2, stage.call_count)
-                profile['libraries'].append({'name': 'test:changed:1'})
-                response.content = json.dumps(profile).encode()
-                with self.assertRaisesRegex(ValueError, 'differs from the runtime lock'):
-                    installer.main()
-                self.assertEqual(2, stage.call_count)
-                profile['libraries'].pop()
+                self.assertEqual(lwjgl, stage.call_args.args[1]['libraries'][-3:])
+                self.assertEqual(lwjgl, json.loads((runtime / profile_name).read_bytes())['libraries'][-3:])
+                for extra in (lwjgl[0], {'name': 'test:changed:1'}):
+                    profile['libraries'].append(extra)
+                    response.content = json.dumps(profile).encode()
+                    with self.assertRaisesRegex(ValueError, 'differs from the runtime lock'):
+                        installer.main()
+                    self.assertEqual(2, stage.call_count)
+                    profile['libraries'].pop()
                 response.content = json.dumps(profile).encode()
                 loader = runtime / 'libraries/net/fabricmc/fabric-loader/0.18.3/fabric-loader-0.18.3.jar'
                 loader.parent.mkdir(parents=True)
