@@ -25,7 +25,7 @@ class PackagingPlugin implements Plugin<Project> {
             outputs.file(optimization.mappingFile)
             outputs.file(optimization.usageFile)
             outputs.file(optimization.configurationFile)
-            doFirst {
+            doFirst { task ->
                 File output = optimization.optimizedJar.get().asFile
                 File mapping = optimization.mappingFile.get().asFile
                 File usage = optimization.usageFile.get().asFile
@@ -36,17 +36,7 @@ class PackagingPlugin implements Plugin<Project> {
                 configurationDump.parentFile.mkdirs()
                 injars(optimization.inputJar.get().asFile)
                 outjars(output)
-                optimization.libraryJars.files.each { libraryjars(it) }
-                if (optimization.jdkLibraries.files.isEmpty()) {
-                    throw new org.gradle.api.GradleException('Release optimization requires target JDK libraries')
-                }
-                optimization.jdkLibraries.files.sort().each { library ->
-                    if (library.name.endsWith('.jmod')) {
-                        libraryjars(library, jarfilter: '!**.jar', filter: '!module-info.class')
-                    } else {
-                        libraryjars(library)
-                    }
-                }
+                optimization.addLibrariesTo(task)
                 configuration(optimization.rulesFile.get().asFile)
                 printmapping(mapping)
                 printusage(usage)

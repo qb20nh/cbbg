@@ -15,16 +15,18 @@ LOG = (
     ' - cbbg_lib (jar(mods/cbbg-lib.jar))\n'
     ' - cbbg_neoforge_library_consumer (jar(mods/cbbg-library-consumer.jar))\n'
     'Using graphics backend OpenGL, using drivers: NVIDIA\n'
-    f'CBBG_NEOFORGE_LIBRARY_OK backend=OpenGL algorithm=3 shaderSha256={SHADER_SHA256}\n'
+    f'CBBG_NEOFORGE_LIBRARY_OK backend=OpenGL algorithm=3 gpuCases=33 shaderSha256={SHADER_SHA256}\n'
 )
 
 
 class NeoForgeLibrarySmokeTests(unittest.TestCase):
     def test_requires_exact_library_marker_and_backend(self):
         self.assertEqual(observe(LOG, 'opengl', SHADER_SHA256),
-                         {'graphics_driver': 'NVIDIA', 'shader_sha256': SHADER_SHA256})
+                         {'graphics_driver': 'NVIDIA', 'gpu_cases': 33, 'shader_sha256': SHADER_SHA256})
         for log, backend in (
             (LOG, 'vulkan'),
+            (LOG.replace('gpuCases=33 ', ''), 'opengl'),
+            (LOG.replace('gpuCases=33', 'gpuCases=32'), 'opengl'),
             (LOG.replace(SHADER_SHA256, 'b' * 64), 'opengl'),
             (LOG.replace('algorithm=3', 'algorithm=2'), 'opengl'),
             (LOG + ' - cbbg (jar(mods/cbbg.jar))\n', 'opengl'),

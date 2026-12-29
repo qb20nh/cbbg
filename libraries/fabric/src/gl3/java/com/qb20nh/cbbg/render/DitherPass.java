@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.qb20nh.cbbg.api.DitherOptions;
 import java.nio.ByteBuffer;
 import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.opengl.GL;
@@ -111,8 +112,9 @@ public final class DitherPass implements AutoCloseable {
     }
   }
 
-  /** Keeps utility and screenshot passes from leaking framebuffer or raster state. */
-  static final class GlState implements AutoCloseable {
+  /** Internal state guard shared with CBBG's presentation pass. */
+  @ApiStatus.Internal
+  public static final class GlState implements AutoCloseable {
     private final int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
     private final int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
     private final int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -151,7 +153,7 @@ public final class DitherPass implements AutoCloseable {
       GlStateManager._activeTexture(GL13.GL_TEXTURE0);
     }
 
-    GlState() {
+    public GlState() {
       GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
       var mask = org.lwjgl.BufferUtils.createByteBuffer(4);
       GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);

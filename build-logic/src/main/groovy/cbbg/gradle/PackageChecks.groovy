@@ -220,17 +220,7 @@ class PackageChecks {
                 if (present.any { it.startsWith('com/qb20nh/cbbg/config/') || it == 'com/qb20nh/cbbg/CbbgClient.class' }) {
                     throw new GradleException('CBBG Lib must not contain CBBG client settings or initialization')
                 }
-                ['com/qb20nh/cbbg/api/Dithering.class', 'com/qb20nh/cbbg/api/DitherOptions.class',
-                 'com/qb20nh/cbbg/api/NoiseVolume.class', 'com/qb20nh/cbbg/render/DitherPass.class'].each { name ->
-                    if (!present.contains(name)) {
-                        throw new GradleException('Missing CBBG Lib public API: ' + name)
-                    }
-                }
-                String helper = target.minecraft == '26.2' ? 'DitherPipelines' :
-                        target.renderer == 'gl3' ? 'CbbgShaders' : null
-                if (helper != null) {
-                    checkClass(present, 'com.qb20nh.cbbg.render.' + helper)
-                }
+                verifyLibraryApi(present, target)
                 List<String> resources = target.renderer == 'gl3' ?
                         ['assets/minecraft/shaders/core/cbbg_dither.fsh', 'assets/minecraft/shaders/core/cbbg_demo.fsh',
                          'assets/minecraft/shaders/include/cbbg_dither.glsl'] :
@@ -249,14 +239,7 @@ class PackageChecks {
                     if (metadata.mixins != ['cbbg_lib.gl3.mixins.json']) {
                         throw new GradleException('Unexpected CBBG Lib mixins')
                     }
-                    Map config = jsonResource(zip, present, 'cbbg_lib.gl3.mixins.json')
-                    if (config.required != true || config.compatibilityLevel != 'JAVA_' + target.java ||
-                            config[PACKAGE] != 'com.qb20nh.cbbg.mixin' ||
-                            config.client != ['GameRendererReloadShadersMixin'] ||
-                            config.get('mixins', []) != [] || config.get('server', []) != []) {
-                        throw new GradleException('Invalid CBBG Lib shader lifecycle mixin')
-                    }
-                    checkClass(present, 'com.qb20nh.cbbg.mixin.GameRendererReloadShadersMixin')
+                    verifyLibraryShaderMixin(zip, present, target)
                 } else if (metadata.mixins != null && metadata.mixins != []) {
                     throw new GradleException('Unexpected CBBG Lib mixins')
                 }
@@ -433,6 +416,31 @@ class PackageChecks {
         }
     }
 
+    private static void verifyLibraryApi(Set<String> present, Map target) {
+        ['com/qb20nh/cbbg/api/Dithering.class', 'com/qb20nh/cbbg/api/DitherOptions.class',
+         'com/qb20nh/cbbg/api/NoiseVolume.class', 'com/qb20nh/cbbg/render/DitherPass.class'].each { name ->
+            if (!present.contains(name)) {
+                throw new GradleException('Missing CBBG Lib public API: ' + name)
+            }
+        }
+        String helper = target.minecraft == '26.2' ? 'DitherPipelines' :
+                target.renderer == 'gl3' ? 'CbbgShaders' : null
+        if (helper != null) {
+            checkClass(present, 'com.qb20nh.cbbg.render.' + helper)
+        }
+    }
+
+    private static void verifyLibraryShaderMixin(ZipFile zip, Set<String> present, Map target) {
+        Map config = jsonResource(zip, present, 'cbbg_lib.gl3.mixins.json')
+        if (config.required != true || config.compatibilityLevel != 'JAVA_' + target.java ||
+                config[PACKAGE] != 'com.qb20nh.cbbg.mixin.library' ||
+                config.client != ['GameRendererReloadShadersMixin'] ||
+                config.get('mixins', []) != [] || config.get('server', []) != []) {
+            throw new GradleException('Invalid CBBG Lib shader lifecycle mixin')
+        }
+        checkClass(present, 'com.qb20nh.cbbg.mixin.library.GameRendererReloadShadersMixin')
+    }
+
     static Map verifyNeoForgeLibrary(File artifact, Map target, String version, File sourceRoot) {
         String entry = 'META-INF/neoforge.mods.toml'
         File template = new File(sourceRoot, "${NeoForgeSources.libraryResources(target)}/${entry}")
@@ -442,7 +450,10 @@ class PackageChecks {
             if (manifest.mainAttributes.getValue('Automatic-Module-Name') != 'com.qb20nh.cbbg.lib') {
                 throw new GradleException('Unexpected NeoForge library module name')
             }
+            Set<String> present = productionEntries(zip) as Set
+            verifyLibraryApi(present, target)
             if (target.renderer == 'gl3') {
+                verifyLibraryShaderMixin(zip, present, target)
                 String core = 'assets/minecraft/shaders/core/'
                 String include = 'assets/minecraft/shaders/include/cbbg_dither.glsl'
                 Map shaders = [(include): 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl']
@@ -463,7 +474,8 @@ class PackageChecks {
                     }
                 }
             }
-            [declared_classes: 0, mixin_configs: 0]
+            int mixins = target.renderer == 'gl3' ? 1 : 0
+            [declared_classes: mixins, mixin_configs: mixins]
         }
     }
 

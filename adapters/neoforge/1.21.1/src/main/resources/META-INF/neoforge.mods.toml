@@ -14,9 +14,6 @@ iconFile = "assets/cbbg/icon.png"
 [[mixins]]
 config = "cbbg.gl3.mixins.json"
 
-[[mixins]]
-config = "cbbg_lib.gl3.mixins.json"
-
 [[dependencies.cbbg]]
 modId = "minecraft"
 type = "required"

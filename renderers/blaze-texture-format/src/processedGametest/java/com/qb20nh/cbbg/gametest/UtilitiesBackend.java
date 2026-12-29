@@ -17,11 +17,6 @@ import org.jspecify.annotations.Nullable;
 final class UtilitiesBackend {
   private UtilitiesBackend() {}
 
-  static void checkBackend(
-      net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext context) {
-    ReleaseGraphics.check(context);
-  }
-
   static @Nullable Screen screen(Minecraft client) {
     return client.screen;
   }

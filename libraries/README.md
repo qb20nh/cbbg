@@ -25,8 +25,9 @@ above for Minecraft 1.21.1, 1.21.11, 26.1.2, 26.2 or 26.3.
 
 On **NeoForge**, use `cbbg-lib-1.1.0+mc<version>-neoforge.jar` for the exact
 Minecraft version. Builds are available for 1.21.1, 1.21.11, 26.1.2, 26.2,
-26.3, 26.4 and 26.4.1. They include the CPU APIs and GLSL resources.
-The Java `DitherPass` wrapper is available on Fabric and Quilt only.
+26.3, 26.4 and 26.4.1. Each includes the same `DitherPass` API as the matching
+Fabric build, along with the CPU APIs and GLSL resources. The library works
+without the main CBBG mod.
 
 The mod ID is `cbbg_lib`. CBBG bundles the matching library JAR. If you also
 install that same version separately, Fabric loads one instance. Put binary
@@ -76,6 +77,29 @@ Minecraft, Fabric Loader and Java requirements:
 ```
 
 Add Fabric API if your own code uses its events or other features.
+
+## Develop a NeoForge mod
+
+Put the library JAR for your Minecraft version in `libs/`. For example, on
+Minecraft 26.3 with ModDevGradle, add this to `build.gradle`.
+
+```groovy
+dependencies {
+    implementation files('libs/cbbg-lib-1.1.0+mc26.3-neoforge.jar')
+}
+```
+
+For a separate required download, install the JAR in `mods/` and declare
+`cbbg_lib` in `META-INF/neoforge.mods.toml`. Replace `yourmod` with your mod ID.
+
+```toml
+[[dependencies.yourmod]]
+modId = "cbbg_lib"
+type = "required"
+versionRange = "[1.1.0,2.0.0)"
+ordering = "AFTER"
+side = "CLIENT"
+```
 
 ## Generate noise
 
@@ -156,7 +180,7 @@ Only `FrameDithering.markAlreadyQuantized()` is part of the frame API. CBBG
 handles frame resets. Classes under `com.qb20nh.cbbg.lib.internal` are for
 CBBG integration and can change between releases.
 
-## Add a GPU pass on Fabric or Quilt
+## Add a GPU pass on Fabric, Quilt or NeoForge
 
 Compile against `com.qb20nh.cbbg.render.DitherPass` from your Minecraft variant.
 Integrate it into your renderer or a Minecraft rendering hook. After Minecraft
@@ -194,7 +218,7 @@ the same source pixels, noise frame and options.
 
 Create, render and close on Minecraft's render thread. `close()` releases the
 pass's resources; the instance can be reused afterward. The pass works
-independently of CBBG's enabled state or shader-mod suspension. The 26.2, 26.3 and 26.4
+independently of CBBG's enabled state or shader-mod suspension. The 26.2 through 26.4.1
 variants support Minecraft's OpenGL and native Vulkan backends.
 
 ## Check your integration

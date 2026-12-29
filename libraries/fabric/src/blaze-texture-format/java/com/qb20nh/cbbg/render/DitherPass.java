@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -95,7 +96,9 @@ public final class DitherPass implements AutoCloseable {
     return render(input, noise, new DitherOptions(strength, scaleX, scaleY, demo));
   }
 
-  void renderInto(
+  /** Internal draw into the presentation attachment owned by CBBG. */
+  @ApiStatus.Internal
+  public void renderInto(
       GpuTextureView input,
       GpuTextureView noise,
       float strength,

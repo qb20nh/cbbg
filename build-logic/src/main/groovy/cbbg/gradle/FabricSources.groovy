@@ -42,6 +42,17 @@ class FabricSources {
                 legacy ? classes('platform/Text') : [])
     }
 
+    static List<String> libraryGpuFixtures(Map target) {
+        String backend = target.minecraft == '26.2' ? 'adapters/fabric/26.2' : "renderers/${target.renderer}"
+        String tests = '/src/processedGametest/java/' + PACKAGE + 'gametest/'
+        String shared = 'adapters/fabric/shared'
+        boolean gl3 = target.renderer == 'gl3'
+        [shared + tests + 'ReleaseUtilityProbe.java',
+         backend + tests + 'UtilitiesBackend.java',
+         (gl3 ? backend : shared) + tests + 'ReleaseUtilityCalls.java',
+         (gl3 ? 'adapters/minecraft/1.21.1' : shared) + tests + 'ReleaseImagePixels.java']
+    }
+
     static Map layout(Map target, Map owner) {
         if (!(owner.buildProfile in ['fabric-modern', FABRIC_UPSTREAM])) {
             return null
@@ -178,7 +189,7 @@ class FabricSources {
                 processed << tree('renderers/renderpearl/src/gametest/java', classes('gametest/mixin/ScenarioProgressMixin'))
                 processed << tree('adapters/fabric/shared/src/processedGametest/java',
                         classes('gametest/ReleaseMapping', 'gametest/ReleaseGraphics',
-                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
                                 'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels'))
             } else if (target.id == '26.3-fabric') {
                 processed << tree('renderers/renderpearl/src/processedGametest/java')
@@ -211,7 +222,7 @@ class FabricSources {
             processed << tree(CORE_TEST_SUPPORT_SOURCES, classes('reference/DitherReference'))
             processed << tree('adapters/fabric/shared/src/processedGametest/java',
                     owner.renderer == 'gl3' ? classes('gametest/ReleaseCacheGameTest',
-                            'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest',
+                            'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
                             'gametest/ReleaseControlsGameTest',
@@ -251,7 +262,7 @@ class FabricSources {
                             classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform')))
             if (!usesSubpasses) processed << tree('adapters/fabric/shared/src/processedGametest/java',
                     classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
-                            'gametest/ReleaseUtilitiesGameTest',
+                            'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseGuiInput',

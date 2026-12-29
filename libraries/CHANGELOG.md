@@ -21,7 +21,7 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### NeoForge
 
-- Download a dedicated JAR for Minecraft 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 or 26.4.1. These builds include noise generation, CPU dithering and GLSL resources. The Java `DitherPass` wrapper is available on Fabric and Quilt only.
+- Download a dedicated JAR for Minecraft 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 or 26.4.1. Use `com.qb20nh.cbbg.render.DitherPass` for GPU dithering with or without the main CBBG mod. Each JAR also includes noise generation, CPU dithering and GLSL resources.
 
 ### Changed
 
