@@ -11,21 +11,28 @@ Download your Minecraft variant from the
 [GitHub releases](https://github.com/qb20nh/cbbg/releases) and put its binary JAR
 in `mods/`.
 
-| Minecraft | Library JAR for 1.0.0 | Java |
+| Minecraft | Fabric JAR for 1.1.0 | Java |
 | --- | --- | --- |
-| 1.21.1 | `cbbg-lib-1.0.0+mc1.21.1-fabric.jar` | 21+ |
-| 1.21.11 | `cbbg-lib-1.0.0+mc1.21.11-fabric.jar` | 21+ |
-| 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.0.0+mc26.1-fabric.jar` | 25+ |
-| 26.2 | `cbbg-lib-1.0.0+mc26.2-fabric.jar` | 25+ |
-| 26.3 | `cbbg-lib-1.0.0+mc26.3-fabric.jar` | 25+ |
-| 26.4, 26.4.1 | `cbbg-lib-1.0.0+mc26.4-fabric.jar` | 25+ |
+| 1.21.1 | `cbbg-lib-1.1.0+mc1.21.1-fabric.jar` | 21+ |
+| 1.21.11 | `cbbg-lib-1.1.0+mc1.21.11-fabric.jar` | 21+ |
+| 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.1.0+mc26.1-fabric.jar` | 25+ |
+| 26.2 | `cbbg-lib-1.1.0+mc26.2-fabric.jar` | 25+ |
+| 26.3 | `cbbg-lib-1.1.0+mc26.3-fabric.jar` | 25+ |
+| 26.4, 26.4.1 | `cbbg-lib-1.1.0+mc26.4-fabric.jar` | 25+ |
 
-The library requires Fabric Loader; Fabric API is optional. Its mod ID is
-`cbbg_lib`. CBBG bundles the matching library JAR. If you also install that same
-version separately, Fabric loads one instance. Put binary mod JARs in `mods/`
-and attach `*-sources.jar` files in your IDE.
+On **Fabric**, Fabric API is optional. On **Quilt**, use the Fabric JAR listed
+above for Minecraft 1.21.1, 1.21.11, 26.1.2, 26.2 or 26.3.
 
-For Java applications, add `cbbg-utilities-1.0.0.jar` to your classpath. It provides
+On **NeoForge**, use `cbbg-lib-1.1.0+mc<version>-neoforge.jar` for the exact
+Minecraft version. Builds are available for 1.21.1, 1.21.11, 26.1.2, 26.2,
+26.3, 26.4 and 26.4.1. They include the CPU APIs and GLSL resources.
+The Java `DitherPass` wrapper is available on Fabric and Quilt only.
+
+The mod ID is `cbbg_lib`. CBBG bundles the matching library JAR. If you also
+install that same version separately, Fabric loads one instance. Put binary
+mod JARs in `mods/` and attach `*-sources.jar` files in your IDE.
+
+For Java applications, add `cbbg-utilities-1.1.0.jar` to your classpath. It provides
 noise generation, CPU dithering and reusable GLSL on Java 8 and newer, with no
 Minecraft dependency or mod entrypoint. The GPU pass requires a Minecraft
 library variant.
@@ -33,14 +40,14 @@ library variant.
 Download the standalone library, utilities and their sources from the
 [CBBG Lib GitHub releases](https://github.com/qb20nh/cbbg/releases?q=lib%2F).
 
-## Develop a mod
+## Develop a Fabric mod
 
 Start with a Fabric Loom project for your Minecraft version and Java runtime.
 Download the binary library JAR into your mod project's `libs/` directory.
 For Minecraft 26.3, add this to `build.gradle`:
 
 ```groovy
-def cbbgLib = files('libs/cbbg-lib-1.0.0+mc26.3-fabric.jar')
+def cbbgLib = files('libs/cbbg-lib-1.1.0+mc26.3-fabric.jar')
 
 dependencies {
     implementation cbbgLib
@@ -63,7 +70,7 @@ Minecraft, Fabric Loader and Java requirements:
 {
   "environment": "client",
   "depends": {
-    "cbbg_lib": ">=1.0.0 <2.0.0"
+    "cbbg_lib": ">=1.1.0 <2.0.0"
   }
 }
 ```
@@ -149,7 +156,7 @@ Only `FrameDithering.markAlreadyQuantized()` is part of the frame API. CBBG
 handles frame resets. Classes under `com.qb20nh.cbbg.lib.internal` are for
 CBBG integration and can change between releases.
 
-## Add a GPU pass
+## Add a GPU pass on Fabric or Quilt
 
 Compile against `com.qb20nh.cbbg.render.DitherPass` from your Minecraft variant.
 Integrate it into your renderer or a Minecraft rendering hook. After Minecraft
