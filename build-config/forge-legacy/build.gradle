@@ -59,6 +59,7 @@ dependencies {
 ext.sharedProjects = [project(':core'), project(':core:rendering'), project(':core:legacy')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
 apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
+cbbg.gradle.LegacyGameTransform.configure(project)
 
 // RFG turns local dependencies back into Maven coordinates for reobfuscation.
 // Resolve those coordinates to the same projects instead of querying repositories.
@@ -128,6 +129,7 @@ def earlyLoader = target.minecraft == '1.7.10'
 if (earlyLoader) {
     // Compile our buffer adapter separately so CodeQL can trace it with the mod.
     def bridge = sourceSets.create('legacyNetty') {
+        java.setSrcDirs([new File(repositoryRoot, 'build-config/legacy-netty/src/main/java')])
         compileClasspath += configurations.vanilla_minecraft
     }
     sourceSets.patchedMc.compileClasspath += bridge.output
@@ -181,10 +183,11 @@ dependencies {
     compileOnly(mixinProvider) { transitive = false }
     runtimeOnly(mixinProvider) { transitive = false }
     annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
-    annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
-    annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
+    annotationProcessor 'org.spongepowered:mixin:0.8.7'
+    annotationProcessor 'org.ow2.asm:asm-commons:9.9.1'
+    annotationProcessor 'org.ow2.asm:asm-util:9.9.1'
     annotationProcessor 'com.google.guava:guava:33.8.0-jre'
-    annotationProcessor 'com.google.code.gson:gson:2.8.9'
+    annotationProcessor 'com.google.code.gson:gson:2.15.0'
     mixinProviderArtifact(mixinProvider) { transitive = false }
 }
 def refmap = layout.buildDirectory.file('generated/mixins/cbbg.refmap.json')
