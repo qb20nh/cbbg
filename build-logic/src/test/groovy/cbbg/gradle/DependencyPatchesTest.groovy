@@ -10,6 +10,54 @@ class DependencyPatchesTest {
     @TempDir File directory
 
     @Test
+    void restoresDependenciesMissingFromLegacyLoomLaunches() {
+        Map<String, String> modules = [
+                'io.netty:netty-all:4.1.137.Final': 'io.netty:netty-buffer:4.1.137.Final',
+                'com.google.guava:guava:33.8.0-jre': 'com.google.guava:failureaccess:1.0.3',
+                'org.apache.commons:commons-compress:1.28.0': 'commons-codec:commons-codec:1.19.0',
+                'com.example:unchanged:1': 'com.example:absent:1'
+        ]
+        (modules.keySet() + modules.values().findAll { !it.endsWith(':absent:1') }).each { String id ->
+            def (group, name, version) = id.tokenize(':')
+            File repo = new File(directory, "repo/${group.replace('.', '/')}/${name}/${version}")
+            repo.mkdirs()
+            new JarOutputStream(new FileOutputStream(new File(repo, "${name}-${version}.jar"))).close()
+            def (g, n, v) = modules[id]?.tokenize(':') ?: []
+            String dependency = g ? "<dependency><groupId>${g}</groupId><artifactId>${n}</artifactId><version>${v}</version></dependency>" : ''
+            new File(repo, "${name}-${version}.pom").text = """<project><modelVersion>4.0.0</modelVersion>
+<groupId>${group}</groupId><artifactId>${name}</artifactId><version>${version}</version>
+<dependencies>${dependency}</dependencies></project>"""
+        }
+        new File(directory, 'settings.gradle').text = "rootProject.name = 'loom-libraries'\n"
+        new File(directory, 'patches.gradle').text = new File(System.getProperty('cbbg.repository'),
+                'build-config/game-classpaths.gradle').text
+        new File(directory, 'build.gradle').text = '''
+repositories { maven { url = uri('repo') } }
+apply from: 'patches.gradle'
+configurations {
+    minecraftClientLibraries { transitive = false }
+    minecraftServerLibraries { transitive = false }
+    runtimeClasspath { extendsFrom minecraftClientLibraries, minecraftServerLibraries }
+}
+dependencies {
+    minecraftClientLibraries('io.netty:netty-all:4.1.25.Final') { transitive = false }
+    minecraftServerLibraries('com.google.guava:guava:15.0') { transitive = false }
+    minecraftClientLibraries('org.apache.commons:commons-compress:1.8.1') { transitive = false }
+    minecraftClientLibraries('com.example:unchanged:1') { transitive = false }
+}
+tasks.register('verifyLaunch') {
+    doLast {
+        assert configurations.runtimeClasspath.files*.name.sort() == [
+            'commons-codec-1.19.0.jar', 'commons-compress-1.28.0.jar', 'failureaccess-1.0.3.jar',
+            'guava-33.8.0-jre.jar', 'netty-all-4.1.137.Final.jar', 'netty-buffer-4.1.137.Final.jar', 'unchanged-1.jar'
+        ]
+    }
+}
+'''
+        GradleRunner.create().withProjectDir(directory).withArguments('verifyLaunch', '--offline').build()
+    }
+
+    @Test
     void resolvesCompilerToolsAndStrictGameLibrariesWithoutDowngradingNewerVersions() {
         // Only the expected artifacts exist. Resolving the configurations also verifies
         // that a substitution actually supplies the file, even for an exact constraint.
@@ -31,7 +79,7 @@ class DependencyPatchesTest {
             new JarOutputStream(new FileOutputStream(new File(repo, "${name}-${version}.jar"))).close()
         }
         new File(directory, 'settings.gradle').text = "rootProject.name = 'patched-inputs'\n"
-        File script = new File(System.getProperty('cbbg.repository'), 'build-config/forge-classpaths.gradle')
+        File script = new File(System.getProperty('cbbg.repository'), 'build-config/game-classpaths.gradle')
         new File(directory, 'patches.gradle').text = script.text
         new File(directory, 'build.gradle').text = '''
 repositories { maven { url = uri('repo'); metadataSources { artifact() } } }

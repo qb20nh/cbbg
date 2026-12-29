@@ -58,7 +58,7 @@ dependencies {
 }
 ext.sharedProjects = [project(':core'), project(':core:rendering'), project(':core:legacy')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
-apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 
 // RFG turns local dependencies back into Maven coordinates for reobfuscation.
 // Resolve those coordinates to the same projects instead of querying repositories.

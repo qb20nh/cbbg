@@ -22,6 +22,7 @@ def launchesClient = gradle.startParameter.taskNames.any {
 def gameTarget = launchesClient ? target : artifactOwner
 def remappedGame = gameTarget.java < 25
 apply plugin: remappedGame ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 def modProperties = new Properties()
 new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.load(it) }
 version = cbbg.gradle.CandidateManifest.packageVersion(
