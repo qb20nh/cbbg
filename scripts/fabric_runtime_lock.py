@@ -111,10 +111,10 @@ def fabric_1165_libraries():
     for group, name, old, new, digest in (
         ('net/sf/jopt-simple', 'jopt-simple', '5.0.3', '5.0.4',
          'df26cc58f235f477db07f753ba5a3ab243ebe5789d9f89ecf68dd62ea9a66c28'),
-        ('org/apache/logging/log4j', 'log4j-api', '2.8.1', '2.25.3',
-         'e886682920fa0fb9d6eb6395dcb4de088443f8646c89c5e5846e168e327f406f'),
-        ('org/apache/logging/log4j', 'log4j-core', '2.8.1', '2.25.3',
-         '362b7fcb65b73aa46cc4bc53abf4eb216f444a83b5d1a037cb6fdfff0ae9f0f9'),
+        ('org/apache/logging/log4j', 'log4j-api', '2.8.1', '2.26.1',
+         'f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822'),
+        ('org/apache/logging/log4j', 'log4j-core', '2.8.1', '2.26.1',
+         '2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb'),
     ):
         directory = Path(group, name)
         yield directory / old / f'{name}-{old}.jar', directory / new / f'{name}-{new}.jar', digest

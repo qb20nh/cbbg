@@ -54,13 +54,15 @@ class RuntimeLockTests(unittest.TestCase):
             verify_runtime(self.root, 'fabric', self.command, lock)
 
     def test_1165_installer_hashes_match_the_locked_classpath(self):
-        lock_path = Path(__file__).resolve().parents[2] / 'runtime-locks/1.16.5-fabric-linux-x86_64.json'
-        lock = json.loads(lock_path.read_text())
-        for old, new, digest in fabric_1165_libraries():
-            self.assertNotIn('libraries/' + old.as_posix(), lock['classpath'])
-            path = 'libraries/' + new.as_posix()
-            self.assertEqual(lock['classpath'].count(path), 1)
-            self.assertEqual(lock['files'][path], digest)
+        locks = Path(__file__).resolve().parents[2] / 'runtime-locks'
+        for loader in ('fabric', 'quilt'):
+            with self.subTest(loader=loader):
+                lock = json.loads((locks / f'1.16.5-{loader}-linux-x86_64.json').read_text())
+                for old, new, digest in fabric_1165_libraries():
+                    self.assertNotIn('libraries/' + old.as_posix(), lock['classpath'])
+                    path = 'libraries/' + new.as_posix()
+                    self.assertEqual(lock['classpath'].count(path), 1)
+                    self.assertEqual(lock['files'][path], digest)
 
     def test_1165_replaces_only_exact_vanilla_library_paths_in_place(self):
         (self.root / 'versions/fabric/fabric.json').write_text(json.dumps({'inheritsFrom': '1.16.5'}))
@@ -70,7 +72,7 @@ class RuntimeLockTests(unittest.TestCase):
         paths = [str(self.root / 'libraries' / jar) for jar in jars]
         other = str(self.root / 'libraries/other/log4j-core-2.8.1.jar')
         command = ['java', '-cp', os.pathsep.join([other, *paths]), 'Main']
-        expected = [p.replace('5.0.3', '5.0.4').replace('2.8.1', '2.25.3') for p in paths]
+        expected = [p.replace('5.0.3', '5.0.4').replace('2.8.1', '2.26.1') for p in paths]
         self.assertEqual(resolve_fabric_command(self.root, 'fabric', command),
                          ['java', '-cp', os.pathsep.join([other, *expected]), 'Main'])
 
