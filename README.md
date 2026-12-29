@@ -1,6 +1,5 @@
 # cbbg 🥬
 
-[![Modloader Fabric](https://qb20nh.github.io/githubstatic/dist/ModLoader-Fabric-DBD0B4.svg)](https://modrinth.com/mod/cbbg)
 [![Available on modrinth](https://img.shields.io/badge/dynamic/json?color=158000&label=downloads&prefix=+%20&query=downloads&url=https://api.modrinth.com/v2/project/UBlXUQbC&logo=modrinth)](https://modrinth.com/mod/cbbg)
 [![Available on curseforge](https://cf.way2muchnoise.eu/full_1408371_downloads.svg)](https://www.curseforge.com/minecraft/mc-mods/cbbg)
 [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/qb20nh/cbbg/gradle.yml?logo=github)](https://github.com/qb20nh/cbbg/actions/workflows/gradle.yml)
@@ -8,7 +7,7 @@
 
 color banding be gone - Remove pesky color banding from Minecraft
 
-**cbbg**<sup>/'kabij/</sup> is a client-side Fabric mod that reduces visible color banding by:
+**cbbg**<sup>/'kabij/</sup> is a client-side Minecraft mod that reduces visible color banding by:
 
 - Using a **higher-precision render target** (RGBA16F)
 - Applying **STBN blue-noise dithering** to the final image
@@ -27,17 +26,30 @@ This reduces banding in:
 
 ## Installation
 
-- Minecraft 26.2 requires Java 25. If your launcher manages Java automatically, use its runtime for 26.2; otherwise select Java 25 for this instance.
-- Install **Fabric Loader** and **Fabric API** for your Minecraft version.
-- Put the `cbbg-x.x.x.jar` into your `.minecraft/mods` folder.
+Install your preferred mod loader. Choose a CBBG download that lists that loader
+and your Minecraft version. Put one copy of the JAR in your client's `mods/`
+folder. CBBG includes the library code it needs.
 
-Install this **client-only** mod on your Minecraft client.
+| Loader | Installation notes |
+| --- | --- |
+| Fabric | Fabric API for your Minecraft version |
+| Quilt | Install Fabric API. Use the Fabric JAR for versions that list Quilt. |
+| Legacy Fabric | Legacy Fabric API for 1.7.10 or 1.12.2 |
+| Forge 1.7.10 | [UniMixins 0.3.2](https://github.com/LegacyModdingMC/UniMixins/releases/tag/0.3.2) or newer. Choose the `+unimixins-all` JAR. |
+| Forge 1.12.2 | [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer |
+| Other Forge versions and NeoForge | Choose the matching Forge or NeoForge JAR. These builds work without Fabric API. |
+
+Use the launcher's bundled Java runtime when available. For a manual setup,
+use Java 8 for 1.7.10, 1.12.2 and 1.16.5, Java 17 for 1.18.2, 1.19.2 and 1.20.1,
+Java 21 for 1.21.1 and 1.21.11, and Java 25 for 26.x.
 
 ## Configuration
 
 ### In-game (recommended)
 
-If you have **Mod Menu** installed, open cbbg's config screen and select:
+Open CBBG from **Mod Menu** on Fabric, Legacy Fabric or Quilt, or from the
+**Mods** screen on Forge or NeoForge. Compatible Sodium versions also offer
+a CBBG page in **Video Settings**. Choose a mode.
 
 - **Enabled**
 - **Disabled**
@@ -74,9 +86,8 @@ Valid values: `ENABLED`, `DISABLED`, `DEMO`.
 ## CBBG Lib
 
 Use [CBBG Lib](libraries/README.md) for noise generation, CPU image dithering and
-GPU dithering in your own mod or Java application. CBBG bundles its Minecraft
-library variant; the library and plain Java utilities are also released separately.
-The library README includes dependency setup and CPU/GPU integration examples.
+GPU integration in your own mod. The guide lists the standalone JARs for each
+loader and the plain Java utilities for applications outside Minecraft.
 
 ## Development
 

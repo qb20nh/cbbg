@@ -1,37 +1,42 @@
 # CBBG Lib
 
-CBBG Lib generates spatiotemporal blue noise and dithers images on the CPU or
-Minecraft's GPU. Your code supplies the images, noise and rendering schedule.
-Installation loads shader support; your code decides when to generate noise or
-apply dithering.
+CBBG Lib provides spatiotemporal blue noise, CPU dithering and shader resources.
+The Fabric JAR also provides a GPU pass for Fabric and Quilt. Your code decides
+when to generate noise and apply dithering.
 
 ## Install
 
-Download your Minecraft variant from the
-[GitHub releases](https://github.com/qb20nh/cbbg/releases) and put its binary JAR
-in `mods/`.
+If you only play with CBBG, the mod already includes the library code it needs.
+For standalone use, download one binary JAR from the
+[CBBG Lib releases](https://github.com/qb20nh/cbbg/releases?q=lib%2F) and put it
+in the client's `mods/` folder. Attach `*-sources.jar` files in your IDE.
 
-| Minecraft | Library JAR for 1.0.0 | Java |
+| Loader | Minecraft | CBBG Lib 1.0.0 JAR |
 | --- | --- | --- |
-| 1.21.1 | `cbbg-lib-1.0.0+mc1.21.1-fabric.jar` | 21+ |
-| 1.21.11 | `cbbg-lib-1.0.0+mc1.21.11-fabric.jar` | 21+ |
-| 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.0.0+mc26.1-fabric.jar` | 25+ |
-| 26.2 | `cbbg-lib-1.0.0+mc26.2-fabric.jar` | 25+ |
-| 26.3 | `cbbg-lib-1.0.0+mc26.3-fabric.jar` | 25+ |
-| 26.4, 26.4.1 | `cbbg-lib-1.0.0+mc26.4-fabric.jar` | 25+ |
+| Fabric | 1.21.1 | `cbbg-lib-1.0.0+mc1.21.1-fabric.jar` |
+| Fabric | 1.21.11 | `cbbg-lib-1.0.0+mc1.21.11-fabric.jar` |
+| Fabric | 26.1, 26.1.1, 26.1.2 | `cbbg-lib-1.0.0+mc26.1-fabric.jar` |
+| Fabric | 26.2 | `cbbg-lib-1.0.0+mc26.2-fabric.jar` |
+| Fabric | 26.3 | `cbbg-lib-1.0.0+mc26.3-fabric.jar` |
+| Fabric | 26.4, 26.4.1 | `cbbg-lib-1.0.0+mc26.4-fabric.jar` |
+| NeoForge | 1.21.1 | `cbbg-lib-1.0.0+mc1.21.1-neoforge.jar` |
+| NeoForge | 1.21.11 | `cbbg-lib-1.0.0+mc1.21.11-neoforge.jar` |
+| NeoForge | 26.1.2 | `cbbg-lib-1.0.0+mc26.1.2-neoforge.jar` |
+| NeoForge | 26.2 | `cbbg-lib-1.0.0+mc26.2-neoforge.jar` |
+| NeoForge | 26.3 | `cbbg-lib-1.0.0+mc26.3-neoforge.jar` |
+| NeoForge | 26.4 | `cbbg-lib-1.0.0+mc26.4-neoforge.jar` |
+| NeoForge | 26.4.1 | `cbbg-lib-1.0.0+mc26.4.1-neoforge.jar` |
 
-The library requires Fabric Loader; Fabric API is optional. Its mod ID is
-`cbbg_lib`. CBBG bundles the matching library JAR. If you also install that same
-version separately, Fabric loads one instance. Put binary mod JARs in `mods/`
-and attach `*-sources.jar` files in your IDE.
+**Quilt** uses the Fabric JAR for 1.21.1, 1.21.11, 26.1.2, 26.2 and 26.3.
+For example, install the `26.1-fabric` JAR on Quilt 26.1.2.
+
+The mod ID is `cbbg_lib`. Use Java 21 or newer for 1.21.1 and 1.21.11, and
+Java 25 or newer for 26.x. Fabric API is optional for the standalone library.
+When CBBG bundles the same library version, Fabric loads one instance.
 
 For Java applications, add `cbbg-utilities-1.0.0.jar` to your classpath. It provides
 noise generation, CPU dithering and reusable GLSL on Java 8 and newer, with no
-Minecraft dependency or mod entrypoint. The GPU pass requires a Minecraft
-library variant.
-
-Download the standalone library, utilities and their sources from the
-[CBBG Lib GitHub releases](https://github.com/qb20nh/cbbg/releases?q=lib%2F).
+Minecraft dependency or mod entrypoint.
 
 ## Develop a mod
 
@@ -151,9 +156,11 @@ CBBG integration and can change between releases.
 
 ## Add a GPU pass
 
-Compile against `com.qb20nh.cbbg.render.DitherPass` from your Minecraft variant.
-Integrate it into your renderer or a Minecraft rendering hook. After Minecraft
-loads shaders, create one pass on the render thread and reuse it across frames.
+On NeoForge, use the bundled shader resources in your own rendering pass.
+
+On Fabric and Quilt, compile against `com.qb20nh.cbbg.render.DitherPass` from
+the Fabric JAR. After Minecraft loads shaders, create one pass on the render
+thread and reuse it across frames.
 
 | Minecraft | Input image | Noise image |
 | --- | --- | --- |
@@ -187,8 +194,8 @@ the same source pixels, noise frame and options.
 
 Create, render and close on Minecraft's render thread. `close()` releases the
 pass's resources; the instance can be reused afterward. The pass works
-independently of CBBG's enabled state or shader-mod suspension. The 26.2, 26.3 and 26.4
-variants support Minecraft's OpenGL and native Vulkan backends.
+independently of CBBG's enabled state or shader-mod suspension. Minecraft 26.2 through
+26.4.1 supports both OpenGL and native Vulkan.
 
 ## Check your integration
 
@@ -213,11 +220,13 @@ Use Java 25 to run Gradle from the CBBG repository root:
 ```sh
 ./gradlew -p libraries/utilities check utilitiesSourcesJar
 ./gradlew -p libraries/fabric -Ptarget=26.3-fabric check checkPackages
+./gradlew -p build-config/neoforge-modern -Ptarget=26.3-neoforge checkLibraryPackages
 ```
 
-Choose `<minecraft>-fabric` for your Minecraft version. The three 26.1 runtimes
-share the `26.1-fabric` artifact. Utilities outputs are in
-`libraries/utilities/build/libs`; mod outputs are in `build/libraries/<target>/libs`.
+Choose the target from the JAR filename above. For example, Fabric 26.4.1 uses
+`26.4-fabric` and NeoForge 26.4.1 uses `26.4.1-neoforge`. Find the utilities in
+`libraries/utilities/build/libs`, Fabric JARs in `build/libraries/<target>/libs`
+and NeoForge JARs in `build/targets/<target>/intermediates/library`.
 The utilities JAR includes its math implementation and the GLSL resource
 `com/qb20nh/cbbg/api/shaders/dither.glsl`.
 
