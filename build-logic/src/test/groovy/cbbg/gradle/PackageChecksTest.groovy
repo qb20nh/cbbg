@@ -447,7 +447,9 @@ class PackageChecksTest {
             verify(entries, 'library/Lib.class')
         }
         libraryEntries['com/qb20nh/cbbg/render/DitherPass.class'] = header(java + 44)
-        if (minecraft == '26.2') libraryEntries['com/qb20nh/cbbg/render/DitherPipelines.class'] = header(java + 44)
+        if (minecraft == '26.2') {
+            libraryEntries['com/qb20nh/cbbg/render/DitherPipelines.class'] = header(java + 44)
+        }
         if (gl3) {
             libraryEntries['com/qb20nh/cbbg/render/CbbgShaders.class'] = header(java + 44)
             fails('Missing or invalid resource: cbbg_lib.gl3.mixins.json') { verify(entries, 'library/Lib.class') }

@@ -12,6 +12,8 @@ class FabricSources {
     private static final String RENDER_SCALE_TEST_ACCESS = 'gametest/RenderScaleTestAccess'
     private static final String IRIS_IMAGE_PIXELS = 'gametest/IrisImagePixels'
     private static final String RENDER_SCALE_TARGET_FORMAT = 'gametest/RenderScaleTargetFormat'
+    private static final String RELEASE_UTILITIES_TEST = 'gametest/ReleaseUtilitiesGameTest'
+    private static final String RELEASE_UTILITY_PROBE = 'gametest/ReleaseUtilityProbe'
     private static final String MAIN_TARGETS = 'render/MainTargets'
     private static final String FABRIC_UPSTREAM = 'fabric-upstream'
     private static final String MODERN_GAMETEST_SOURCES = 'renderers/modern/src/gametest/java'
@@ -44,13 +46,13 @@ class FabricSources {
 
     static List<String> libraryGpuFixtures(Map target) {
         String backend = target.minecraft == '26.2' ? 'adapters/fabric/26.2' : "renderers/${target.renderer}"
-        String tests = '/src/processedGametest/java/' + PACKAGE + 'gametest/'
+        String tests = '/src/processedGametest/java/' + PACKAGE
         String shared = 'adapters/fabric/shared'
         boolean gl3 = target.renderer == 'gl3'
-        [shared + tests + 'ReleaseUtilityProbe.java',
-         backend + tests + 'UtilitiesBackend.java',
-         (gl3 ? backend : shared) + tests + 'ReleaseUtilityCalls.java',
-         (gl3 ? 'adapters/minecraft/1.21.1' : shared) + tests + 'ReleaseImagePixels.java']
+        [shared + tests + RELEASE_UTILITY_PROBE + '.java',
+         backend + tests + 'gametest/UtilitiesBackend.java',
+         (gl3 ? backend : shared) + tests + 'gametest/ReleaseUtilityCalls.java',
+         (gl3 ? 'adapters/minecraft/1.21.1' : shared) + tests + 'gametest/ReleaseImagePixels.java']
     }
 
     static Map layout(Map target, Map owner) {
@@ -189,7 +191,7 @@ class FabricSources {
                 processed << tree('renderers/renderpearl/src/gametest/java', classes('gametest/mixin/ScenarioProgressMixin'))
                 processed << tree('adapters/fabric/shared/src/processedGametest/java',
                         classes('gametest/ReleaseMapping', 'gametest/ReleaseGraphics',
-                                'gametest/ReleaseLibraryResolutionGameTest', 'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
+                                'gametest/ReleaseLibraryResolutionGameTest', RELEASE_UTILITIES_TEST, RELEASE_UTILITY_PROBE,
                                 'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels'))
             } else if (target.id == '26.3-fabric') {
                 processed << tree('renderers/renderpearl/src/processedGametest/java')
@@ -222,7 +224,7 @@ class FabricSources {
             processed << tree(CORE_TEST_SUPPORT_SOURCES, classes('reference/DitherReference'))
             processed << tree('adapters/fabric/shared/src/processedGametest/java',
                     owner.renderer == 'gl3' ? classes('gametest/ReleaseCacheGameTest',
-                            'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
+                            'gametest/ReleaseSettingsGuiGameTest', RELEASE_UTILITIES_TEST, RELEASE_UTILITY_PROBE,
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
                             'gametest/ReleaseControlsGameTest',
@@ -262,7 +264,7 @@ class FabricSources {
                             classes('config/gui/ConfigScreenPlatform', 'render/HudPlatform')))
             if (!usesSubpasses) processed << tree('adapters/fabric/shared/src/processedGametest/java',
                     classes('gametest/ReleaseSodiumConfigGameTest', 'gametest/SodiumSettingsPage',
-                            'gametest/ReleaseUtilitiesGameTest', 'gametest/ReleaseUtilityProbe',
+                            RELEASE_UTILITIES_TEST, RELEASE_UTILITY_PROBE,
                             'gametest/ReleaseLibraryResolutionGameTest',
                             'gametest/ReleaseUtilityCalls', 'gametest/ReleaseImagePixels',
                             'gametest/ReleaseSettingsGuiGameTest', 'gametest/ReleaseGuiInput',
