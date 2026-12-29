@@ -119,7 +119,7 @@ dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.7:processor'
     annotationProcessor 'org.ow2.asm:asm-debug-all:5.2'
     annotationProcessor 'com.google.guava:guava:21.0'
-    annotationProcessor 'com.google.code.gson:gson:2.8.0'
+    annotationProcessor 'com.google.code.gson:gson:2.8.9'
     mixinProviderArtifact(mixinProvider) { transitive = false }
 }
 def refmap = layout.buildDirectory.file('generated/mixins/cbbg.refmap.json')
