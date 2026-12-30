@@ -26,7 +26,7 @@ dependencies {
     def jspecify = 'org.jspecify:jspecify:1.0.1'
     compileOnly jspecify
     utilitiesTestAnnotations jspecify
-    utilitiesTestAnnotations 'org.jetbrains:annotations:26.0.2'
+    utilitiesTestAnnotations 'org.jetbrains:annotations:26.1.0'
     // Streaming JSON preserves duplicate-key rejection in candidate records.
     implementation 'com.google.code.gson:gson:2.15.0'
     implementation 'com.guardsquare:proguard-gradle:7.10.0'
@@ -79,6 +79,18 @@ gradlePlugin {
 }
 
 test {
+    // TestKit runs nested builds with an isolated Gradle user home. Share only the CI mirror.
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        def mirror = file('../gradle/ci-maven.init.gradle')
+        def kit = layout.buildDirectory.dir('ci-test-kit').get().asFile
+        inputs.file(mirror).withPathSensitivity(PathSensitivity.NONE)
+        systemProperty 'org.gradle.testkit.dir', kit.absolutePath
+        doFirst {
+            def init = new File(kit, 'init.d/cbbg-maven.gradle')
+            init.parentFile.mkdirs()
+            init.bytes = mirror.bytes
+        }
+    }
     def annotations = configurations.utilitiesTestAnnotations
     inputs.files(annotations)
     doFirst {
