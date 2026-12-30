@@ -34,7 +34,7 @@ tasks.withType(Jar).configureEach { preserveFileTimestamps = false; reproducible
 
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
-apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 
 def adapter = "adapters/forge/${cbbg.gradle.PackageChecks.forgeAdapter(target)}/src"
 def adapterCode = renderPearl ? 'adapters/forge/26.3/src' : adapter

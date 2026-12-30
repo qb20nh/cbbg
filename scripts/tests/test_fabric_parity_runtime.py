@@ -125,6 +125,45 @@ class LauncherFailureTests(unittest.TestCase):
     def receipt(self):
         return json.loads((self.game / 'probe.json').read_text())
 
+    def test_client_ignores_inherited_jvm_options(self):
+        variables = dict.fromkeys(('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'), 'ambient')
+        self.run.side_effect = subprocess.TimeoutExpired(['java'], 240)
+        with patch.dict(launcher.os.environ, variables), self.assertRaises(subprocess.TimeoutExpired):
+            launcher.main()
+        environment = self.run.call_args.kwargs['env']
+        self.assertFalse(variables.keys() & environment.keys())
+        self.assertEqual(environment['DISPLAY'], ':99')
+
+    def test_legacy_client_enables_the_verified_vendor_logging_file(self):
+        args = sys.argv + ['--target', '1.7.10-legacy-fabric']
+        index = args.index('--gametest-api')
+        del args[index:index + 2]
+        with zipfile.ZipFile(self.driver, 'w') as jar:
+            jar.writestr('fabric.mod.json', json.dumps({'id': 'cbbg_optimized_smoke'}))
+        identity = 'fabric-loader-0.18.3-1.7.10'
+        profile = self.root / 'versions' / identity / (identity + '.json')
+        profile.parent.mkdir(parents=True)
+        profile.write_text(json.dumps({'inheritsFrom': '1.7.10', 'mainClass': 'fixture.Main'}))
+        config = self.root / 'assets/log_configs/client-1.7.xml'
+        config.parent.mkdir(parents=True)
+        config.write_bytes(b'legacy')
+        option = '-Dlog4j.configurationFile=' + str(config)
+        module = sys.modules['minecraft_launcher_lib.command']
+        with (patch.object(sys, 'argv', args),
+              patch.object(module, 'get_minecraft_command', return_value=['java', option, 'fixture.Main']) as command,
+              patch.dict('fabric_runtime_lock.LEGACY_LOGGING', {'1.7.10': (config.name, launcher.digest(config))})):
+            config.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'logging configuration'):
+                launcher.main()
+            self.run.assert_not_called()
+            config.write_bytes(b'legacy')
+            self.run.side_effect = subprocess.TimeoutExpired(['java'], 240)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                launcher.main()
+        self.assertEqual(command.call_args.args[:2], (identity, str(self.root)))
+        self.assertTrue(command.call_args.args[2]['enableLoggingConfig'])
+        self.assertIn(option, self.run.call_args.args[0])
+
     def test_patch_target_uses_selected_runtime_and_dependencies(self):
         self.run.side_effect = subprocess.TimeoutExpired(['java', 'fixture.Main'], 240)
         with (patch.object(sys, 'argv', sys.argv + ['--target', '26.1.2-fabric']),

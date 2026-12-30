@@ -199,14 +199,28 @@ def parse_installation_options(argv=None):
     return args, target, args.runtime_lock is not None
 
 
-def _locked_profile(path, identity, profile_hash):
+def _legacy_profile(profile, files):
+    # Legacy Meta omits this section if it cannot read Mojang's manifest.
+    # Restore only a missing group. The entire profile still has to match its lock.
+    libraries = profile['libraries']
+    if any(lib['name'].startswith('org.lwjgl.lwjgl:') for lib in libraries):
+        return profile
+    versions = [path.split('/')[-2] for path in files if path.startswith('libraries/org/lwjgl/lwjgl/lwjgl/')]
+    if len(versions) != 1:
+        return profile
+    lwjgl = [{'name': f'org.lwjgl.lwjgl:{name}:{versions[0]}', 'url': 'https://maven.legacyfabric.net/'}
+             for name in ('lwjgl', 'lwjgl_util', 'lwjgl-platform')]
+    lwjgl[-1].update(extract={'exclude': ['META-INF/']},
+                     natives={system: 'natives-' + system for system in ('linux', 'osx', 'windows')})
+    return dict(profile, libraries=libraries + lwjgl)
+
+
+def _runtime_lock(path, identity):
     if path is None:
         return None, None
     lock_data = path.read_bytes()
     lock = json.loads(lock_data)
-    if (lock["profile"] != identity
-            or lock.get("profileTimestampFieldsExcluded") != ["time", "releaseTime"]
-            or lock["files"][f"versions/{identity}/{identity}.json"] != profile_hash):
+    if lock["profile"] != identity or lock.get("profileTimestampFieldsExcluded") != ["time", "releaseTime"]:
         raise ValueError("Loader profile differs from the runtime lock")
     return lock, lock_data
 
@@ -301,8 +315,13 @@ def main():
         profile = response.json()
         profile_bytes = response.content
     identity = validate_profile(profile, target, loader)
+    lock, lock_bytes = _runtime_lock(args.runtime_lock, identity)
+    if target['loader'] == 'legacy-fabric':
+        profile = _legacy_profile(profile, lock['files'])
+        profile_bytes = json.dumps(profile, indent=2).encode()
     profile_hash = profile_sha256(profile_bytes, exclude_timestamps=locked)
-    lock, lock_bytes = _locked_profile(args.runtime_lock, identity, profile_hash)
+    if locked and lock["files"][f"versions/{identity}/{identity}.json"] != profile_hash:
+        raise ValueError("Loader profile differs from the runtime lock")
     runtime = args.runtime.resolve()
     receipt_path = runtime / "cbbg-install-receipt.json"
     receipt = {"target": target["id"], "profile": identity, "source": url,

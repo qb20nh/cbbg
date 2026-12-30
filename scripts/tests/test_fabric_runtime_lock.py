@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from fabric_runtime_lock import capture_runtime, fabric_1165_libraries, resolve_fabric_command, verify_runtime
+from fabric_runtime_lock import (capture_runtime, fabric_1165_libraries, resolve_fabric_command,
+                                 verify_legacy_logging, verify_runtime)
 
 
 class RuntimeLockTests(unittest.TestCase):
@@ -31,6 +33,30 @@ class RuntimeLockTests(unittest.TestCase):
                         ('libraries/loader.jar', 'versions/base/base.jar')), 'Main',
                         '--accessToken', 'must-not-be-recorded']
 
+    def test_legacy_log4j_requires_the_pinned_jvm_option_and_unchanged_file(self):
+        (self.root / 'versions/fabric/fabric.json').write_text(json.dumps({
+            'inheritsFrom': '1.7.10', 'mainClass': 'Main'}))
+        config = self.root / 'assets/log_configs/client-1.7.xml'
+        config.parent.mkdir(parents=True)
+        config.write_bytes(b'known good client config')
+        option = '-Dlog4j.configurationFile=' + str(config)
+        pinned = hashlib.sha256(config.read_bytes()).hexdigest()
+        with patch.dict('fabric_runtime_lock.LEGACY_LOGGING', {'1.7.10': (config.name, pinned)}):
+            verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
+            for options in ([], [option + '.bak'], [option, option],
+                            [option, '-Dlog4j2.configurationFile=other.xml']):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    verify_legacy_logging(self.root, 'fabric', ['java', *options, 'Main'])
+            for args in (['java', 'Main', option], ['java', option, '-Dlog4j.configurationFile', 'Main']):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    verify_legacy_logging(self.root, 'fabric', args)
+            config.write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
+            config.unlink()
+            with self.assertRaises(ValueError):
+                verify_legacy_logging(self.root, 'fabric', ['java', option, 'Main'])
+
     def test_round_trip_excludes_credentials_and_keeps_classpath_order(self):
         lock = capture_runtime(self.root, 'fabric', self.command)
         verify_runtime(self.root, 'fabric', self.command, lock)
@@ -54,13 +80,15 @@ class RuntimeLockTests(unittest.TestCase):
             verify_runtime(self.root, 'fabric', self.command, lock)
 
     def test_1165_installer_hashes_match_the_locked_classpath(self):
-        lock_path = Path(__file__).resolve().parents[2] / 'runtime-locks/1.16.5-fabric-linux-x86_64.json'
-        lock = json.loads(lock_path.read_text())
-        for old, new, digest in fabric_1165_libraries():
-            self.assertNotIn('libraries/' + old.as_posix(), lock['classpath'])
-            path = 'libraries/' + new.as_posix()
-            self.assertEqual(lock['classpath'].count(path), 1)
-            self.assertEqual(lock['files'][path], digest)
+        locks = Path(__file__).resolve().parents[2] / 'runtime-locks'
+        for loader in ('fabric', 'quilt'):
+            with self.subTest(loader=loader):
+                lock = json.loads((locks / f'1.16.5-{loader}-linux-x86_64.json').read_text())
+                for old, new, digest in fabric_1165_libraries():
+                    self.assertNotIn('libraries/' + old.as_posix(), lock['classpath'])
+                    path = 'libraries/' + new.as_posix()
+                    self.assertEqual(lock['classpath'].count(path), 1)
+                    self.assertEqual(lock['files'][path], digest)
 
     def test_1165_replaces_only_exact_vanilla_library_paths_in_place(self):
         (self.root / 'versions/fabric/fabric.json').write_text(json.dumps({'inheritsFrom': '1.16.5'}))
@@ -70,7 +98,7 @@ class RuntimeLockTests(unittest.TestCase):
         paths = [str(self.root / 'libraries' / jar) for jar in jars]
         other = str(self.root / 'libraries/other/log4j-core-2.8.1.jar')
         command = ['java', '-cp', os.pathsep.join([other, *paths]), 'Main']
-        expected = [p.replace('5.0.3', '5.0.4').replace('2.8.1', '2.25.3') for p in paths]
+        expected = [p.replace('5.0.3', '5.0.4').replace('2.8.1', '2.26.1') for p in paths]
         self.assertEqual(resolve_fabric_command(self.root, 'fabric', command),
                          ['java', '-cp', os.pathsep.join([other, *expected]), 'Main'])
 

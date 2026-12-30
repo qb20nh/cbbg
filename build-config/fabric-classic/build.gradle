@@ -6,6 +6,7 @@ plugins {
 
 def repositoryRoot = file('../..')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 def targetId = providers.gradleProperty('target').getOrElse('1.20.1-fabric')
 def target = cbbg.gradle.TargetCatalog.read(new File(repositoryRoot, 'targets.json')).select(targetId).first()
 if (target.buildProfile != 'fabric-classic' || !(target.id in ['1.16.5-fabric', '1.18.2-fabric', '1.19.2-fabric', '1.20.1-fabric'])) {

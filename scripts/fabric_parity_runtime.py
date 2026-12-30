@@ -28,7 +28,7 @@ from fabric_classic_scenarios import (CLASSIC_CACHE_FRAMES, CLASSIC_CACHE_MANIFE
 from fabric_dependency_lock import verify_dependencies, verify_gametest_api
 from fabric_legacy_scenarios import (LEGACY_CONFIG, LEGACY_EVIDENCE, LEGACY_OPTIONS,
                                      legacy_result, legacy_scenarios)
-from fabric_runtime_lock import resolve_fabric_command, verify_runtime
+from fabric_runtime_lock import resolve_fabric_command, verify_legacy_logging, verify_runtime
 from fabric_scenario_evidence import (STARTUP_CACHE_FILES, STARTUP_DRIVER, graphics_identity,
                                       validate_scenarios, validate_shutdown, validate_startup)
 from runtime_catalog import load_catalog, loader_profile, select_targets, uses_classic_fabric_driver
@@ -80,9 +80,16 @@ def source_dirty(root):
                             ':(top,exclude)docs/**'))
 
 
+def java_environment():
+    environment = os.environ.copy()
+    for name in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
+        environment.pop(name, None)
+    return environment
+
+
 def java_identity(executable, *, legacy=False):
     executable = Path(executable).resolve()
-    result = subprocess.run([str(executable), '-version'], capture_output=True,
+    result = subprocess.run([str(executable), '-version'], capture_output=True, env=java_environment(),
                             text=True, check=True, timeout=15)
     home = executable.parent.parent
     version_output = (result.stdout + result.stderr).strip()
@@ -329,7 +336,7 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
     command = get_minecraft_command(identity, str(runtime), {
         'username': 'CbbgParity', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': str(args.java.resolve()), 'gameDirectory': str(game),
-        'jvmArguments': jvm_arguments, 'customResolution': True,
+        'jvmArguments': jvm_arguments, 'customResolution': True, 'enableLoggingConfig': legacy,
         'resolutionWidth': str(width), 'resolutionHeight': str(height)})
     if legacy or target.get('minecraft') == '1.16.5':
         command = resolve_fabric_command(runtime, identity, command)
@@ -337,6 +344,8 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
         command += ['--graphicsBackend', args.backend, '--vulkanValidation', '--renderDebugLabels']
     runtime_bytes = args.runtime_lock.read_bytes()
     verify_runtime(runtime, identity, command, json.loads(runtime_bytes))
+    if legacy:
+        verify_legacy_logging(runtime, identity, command)
     # LWJGL extracts verified native jars on first use. Keep those generated files
     # in the fresh game directory so launching cannot change the installed lock.
     command = [argument for argument in command
@@ -346,7 +355,7 @@ def _build_launch_command(args, get_minecraft_command, target, gametest_target, 
 
 
 def _launch_environment(args, classic):
-    environment = dict(os.environ, XDG_RUNTIME_DIR=str(args.xdg_runtime_dir.resolve()),
+    environment = dict(java_environment(), XDG_RUNTIME_DIR=str(args.xdg_runtime_dir.resolve()),
                        ALSOFT_DRIVERS='null', DISABLE_MANGOHUD='1', DISABLE_VKBASALT='1',
                        DISABLE_GAMESCOPE_WSI='1')
     environment.pop('DISPLAY', None)
@@ -644,6 +653,7 @@ def main():
         receipt['exitCode'] = result.returncode
         if legacy:
             verify_runtime(runtime, identity, command, json.loads(runtime_bytes))
+            verify_legacy_logging(runtime, identity, command)
         log_text = log_path.read_text()
         _verify_launch_result(args, game, evidence, receipt, classic, expected, log_text, result, probe_agent,
                               legacy=legacy)

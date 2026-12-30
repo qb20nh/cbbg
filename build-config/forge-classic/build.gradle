@@ -79,7 +79,7 @@ dependencies {
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 if (gl2) sharedProjects.add(project(':core:legacy'))
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
-apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 
 def legacyForge = target.minecraft == '1.18.2'
 sourceSets.main {

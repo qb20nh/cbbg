@@ -141,6 +141,8 @@ class ChangeImpactTest {
     void includesFilteredSharedSourcesOnlyWhereConsumed() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
         Map<String, List<String>> cases = [
+                'build-config/legacy-netty/src/main/java/com/qb20nh/cbbg/dev/LegacyPacketBuffer.java':
+                        ['1.7.10-legacy-fabric', '1.7.10-forge'],
                 'renderers/renderpearl/src/gametest/java/com/qb20nh/cbbg/gametest/mixin/ScenarioProgressMixin.java':
                         ['1.21.11-fabric', '26.1-fabric', '26.2-fabric', '26.3-fabric'],
                 'renderers/modern/src/main/java/com/qb20nh/cbbg/render/Rgba8Capture.java':

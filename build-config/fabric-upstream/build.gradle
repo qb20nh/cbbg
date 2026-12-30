@@ -17,6 +17,7 @@ loom.accessWidenerPath = new File(repositoryRoot,
         'adapters/fabric/26.2/src/main/resources/cbbg.window.accesswidener')
 layout.buildDirectory = new File(repositoryRoot, 'build')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 apply from: new File(repositoryRoot, 'build-config/upstream-packaging.gradle')
 
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
