@@ -18,7 +18,8 @@ from fabric_classic_scenarios import (
     opengl_shader_captures, packaged_locale_counts, pixel_cache_files, prepare_classic_cache,
     retain_classic_cache, validate_classic_gl_context, validate_opengl_allocation, verify_classic_locales,
 )
-from fabric_parity_runtime import java_identity, source_dirty
+from fabric_parity_runtime import java_environment, java_identity, source_dirty
+from fabric_runtime_lock import verify_legacy_logging
 from forge_runtime_lock import launchwrapper_command, verify_runtime
 from parity_evidence import digest, read_json
 from runtime_catalog import ROOT, load_catalog, select_targets
@@ -663,11 +664,13 @@ def prepare_launch(args, target, game, runtime, phase, profile, gameplay, option
         'username': 'CbbgSmoke', 'uuid': '00000000000000000000000000000001', 'token': '0',
         'executablePath': java['executable'], 'gameDirectory': str(game),
         'nativesDirectory': str(game / 'natives'), 'jvmArguments': jvm, 'customResolution': True,
-        'resolutionWidth': str(width), 'resolutionHeight': str(height),
+        'resolutionWidth': str(width), 'resolutionHeight': str(height), 'enableLoggingConfig': legacy,
     })
     if target['id'] in MIXIN_BOOTSTRAPS:
         command = launchwrapper_command(runtime, version_id, command)
     verify_runtime(runtime, version_id, command, args.installer, read_json(lock))
+    if legacy:
+        verify_legacy_logging(runtime, version_id, command)
     return command, version_id, lock, java
 
 
@@ -754,9 +757,8 @@ def prepare_game(game, args, profile, gameplay, sources, options):
 
 
 def launch_environment(display, mesa_gl3):
-    environment = os.environ.copy()
-    for name in ('WAYLAND_DISPLAY', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
-        environment.pop(name, None)
+    environment = java_environment()
+    environment.pop('WAYLAND_DISPLAY', None)
     environment.update(DISPLAY=display, XDG_SESSION_TYPE='x11', SDL_VIDEODRIVER='x11')
     if mesa_gl3:
         environment.pop('MESA_GLSL_VERSION_OVERRIDE', None)

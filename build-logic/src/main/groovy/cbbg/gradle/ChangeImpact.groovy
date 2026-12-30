@@ -109,6 +109,9 @@ class ChangeImpact {
         if (owner.buildProfile in ['forge-legacy', 'legacy-fabric']) {
             String adapter = owner.loader == 'forge' ? 'adapters/forge/legacy' : 'adapters/legacy-fabric'
             groups += ['renderers/gl2', adapter + '/common', adapter + '/' + owner.minecraft]
+            if (owner.minecraft == '1.7.10') {
+                groups << 'build-config/legacy-netty'
+            }
         } else if (owner.buildProfile in ['forge-classic', 'fabric-classic']) {
             return classicInputs(owner)
         } else if (owner.buildProfile in ['forge-modern', 'neoforge-modern']) {

@@ -8,6 +8,8 @@ plugins {
 
 def repositoryRoot = file('../..')
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
+cbbg.gradle.LegacyGameTransform.configure(project)
 def catalog = new JsonSlurper().parse(new File(repositoryRoot, 'targets.json'))
 def targetId = providers.gradleProperty('target').getOrElse('1.12.2-legacy-fabric')
 def target = catalog.targets.find { it.id == targetId }
@@ -76,6 +78,18 @@ dependencies {
     compileOnly 'org.jspecify:jspecify:1.0.1'
     implementation utilities
     add(embeddedUtilities.name, utilities)
+}
+
+// The 1.7.10 client lacks the buffer methods introduced by Netty 4.1.
+if (target.minecraft == '1.7.10') {
+    def bridge = sourceSets.create('legacyNetty') {
+        java.setSrcDirs([new File(repositoryRoot, 'build-config/legacy-netty/src/main/java')])
+    }
+    configurations.named(bridge.compileClasspathConfigurationName) {
+        extendsFrom configurations.minecraftLibraries
+    }
+    sourceSets.main.compileClasspath += bridge.output
+    sourceSets.main.runtimeClasspath += bridge.output
 }
 
 def sourceGroups = ['renderers/gl2', 'adapters/legacy-fabric/common', "adapters/legacy-fabric/${target.minecraft}"]

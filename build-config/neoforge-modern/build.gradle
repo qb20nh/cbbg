@@ -40,7 +40,7 @@ layout.buildDirectory = new File(repositoryRoot, "build/targets/${targetId}")
 apply from: new File(repositoryRoot, 'build-config/local-runtime.gradle')
 ext.sharedProjects = [project(':core'), project(':core:rendering')]
 apply from: new File(repositoryRoot, 'build-config/shared-code.gradle')
-apply from: new File(repositoryRoot, 'build-config/forge-classpaths.gradle')
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 
 repositories {
     mavenCentral()

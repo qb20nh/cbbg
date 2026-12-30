@@ -15,6 +15,7 @@ if (target.loader != 'fabric' || !(target.buildProfile in ['fabric-modern', 'fab
 }
 def remappedGame = (target.java as int) < 25
 apply plugin: remappedGame ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+apply from: new File(repositoryRoot, 'build-config/game-classpaths.gradle')
 def libraryProperties = new Properties()
 new File(repositoryRoot, 'libraries/utilities/gradle.properties').withInputStream { libraryProperties.load(it) }
 def libraryVersion = providers.gradleProperty('library_version').getOrElse(libraryProperties.library_version)
