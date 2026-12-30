@@ -6,12 +6,17 @@ import os
 import re
 from pathlib import Path
 import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 
 
 PROFILE = Path("build-config/forge-modern")
 GRADLE = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+# Keep warm v1 entries readable while newly prepared owners use the compact bundle.
 PREFIX = "cbbg-forge-v1-"
+JAR_LIMIT = 256 * 1024 * 1024
 
 
 def tool_pins(mc):
@@ -59,14 +64,60 @@ def outputs(root, target):
                 yield path.relative_to(root)
 
 
+def unpack_jars(bundle, destination, target):
+    # A full owner is currently below 150 MiB. Bound decoding and reject links.
+    remaining = JAR_LIMIT
+    extracted = set()
+    with subprocess.Popen(["zstd", "-qdc", "--memory=64MB", bundle], stdout=subprocess.PIPE) as process:
+        with tarfile.open(fileobj=process.stdout, mode="r|") as stream:
+            for member in stream:
+                remaining -= member.size
+                path = Path(member.name)
+                if (member.size < 0 or remaining < 0 or not member.isreg() or member.issparse() or
+                        path.suffix != ".jar" or path.is_absolute() or ".." in path.parts or path in extracted):
+                    raise ValueError("Invalid Forge cache member")
+                # Preserve Mavenizer timestamps, never ownership or executable bits.
+                data = member.replace(uid=None, gid=None, uname=None, gname=None,
+                                      mode=member.mode & 0o644, deep=False)
+                stream.extract(data, destination, filter="data")
+                extracted.add(path)
+        # Consume the tar padding so zstd can check its frame checksum.
+        padding = process.stdout.read(tarfile.RECORDSIZE + 1)
+        if len(padding) > tarfile.RECORDSIZE or padding.strip(b"\0") or process.wait():
+            raise ValueError("Damaged Forge cache stream")
+    if not extracted or extracted != set(outputs(destination, target)):
+        raise ValueError("Unexpected Forge cache contents")
+
+
 def transfer(target, key, stage):
     live = GRADLE / "caches/minecraftforge/forgegradle/mavenizer/caches/forge"
     archive = Path.home() / ".cache/cbbg-forge" / key
+    bundle = archive / "jars.zst"
+    if stage or not bundle.exists():
+        return transfer_files(target, key, live, archive, stage)
+    with tempfile.TemporaryDirectory(dir=archive.parent) as directory:
+        try:
+            if bundle.is_symlink() or not bundle.is_file():
+                raise ValueError("Invalid Forge cache bundle")
+            unpack_jars(bundle, Path(directory), target)
+        except (OSError, ValueError, EOFError, OverflowError, tarfile.TarError):
+            print(f"::warning::Ignoring damaged Forge cache for {target['id']}")
+            return False
+        return transfer_files(target, key, live, archive, stage, Path(directory))
+
+
+def transfer_files(target, key, live, archive, stage, unpacked=None):
     source, destination = (live, archive) if stage else (archive, live)
     manifest = archive / "files.json"
     files = {}
-    for path in outputs(source, target):
-        with (source / path).open("rb") as stream:
+    paths = {path: source / path for path in outputs(source, target)}
+    if unpacked:
+        if any(path.suffix == ".jar" for path in paths):
+            print(f"::warning::Mixed Forge cache formats for {target['id']}")
+            return False
+        paths.update({path: unpacked / path for path in outputs(unpacked, target)})
+    for path, original in paths.items():
+        with original.open("rb") as stream:
             files[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
     for marker in ("decompile/decompile.jar", f"official/{target['minecraft']}/recompiled.jar",
                    "metadata.zip.variants"):
@@ -82,10 +133,23 @@ def transfer(target, key, stage):
         if not valid:
             print(f"::warning::Ignoring damaged Forge cache for {target['id']}")
             return False
-    for path in files:
+    jars = [p for p in paths if p.suffix == ".jar"] if stage else []
+    if stage and sum(paths[p].stat().st_size for p in jars) > JAR_LIMIT:
+        print(f"::warning::Skipping oversized Forge preparation for {target['id']}")
+        return False
+    for path, original in paths.items():
+        if stage and path.suffix == ".jar":
+            continue
         (destination / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source / path, destination / path)
+        if unpacked and original.is_relative_to(unpacked):
+            shutil.move(original, destination / path)
+        else:
+            shutil.copy2(original, destination / path)
     if stage:
+        # Keep similar JARs within a 64 MiB window, even when their ZIP headers differ.
+        jars.sort(key=lambda p: (-paths[p].stat().st_size, p))
+        subprocess.run(["tar", "--posix", "--hard-dereference", "-I", "zstd -1 --long=26 --single-thread",
+                        "-cf", archive / "jars.zst", "-C", live, "--", *jars], check=True)
         manifest.write_text(json.dumps(record, sort_keys=True))
     print(f"{'Staged' if stage else 'Restored'} {len(files)} files for {target['id']}")
     return True
