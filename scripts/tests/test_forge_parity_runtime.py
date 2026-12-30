@@ -120,6 +120,21 @@ class ForgeLauncherTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 launcher.observe_gl2(self.game, invalid)
 
+    def test_gl2_accepts_mojang_console_messages_without_relaxing_the_smoke_checks(self):
+        lines = [line.split('[STDOUT/]: ')[1] for line in self.gl2_log().splitlines()]
+        lines.insert(0, '[com.qb20nh.cbbg.parity.InstalledSmoke:checkProfile:42]: CBBG_FORGE_PROFILE_PASS nothirium')
+        xml = '\n'.join(f'    <log4j:Message><![CDATA[{line}]]></log4j:Message>' for line in lines)
+        for target, profile in (('1.7.10-forge', 'none'), ('1.12.2-forge', 'nothirium')):
+            with self.subTest(target=target):
+                result, _ = observe(self.game, xml, None, profile, target_id=target)
+                self.assertEqual(result['renderer'], 'Hardware GPU')
+                for bad in (xml.replace('GL2 PASS', 'GL2 FAIL'), xml.replace('34842', '32856'),
+                            xml.replace(']]></log4j:Message>', ']]>'), xml + '\n' + xml):
+                    with self.assertRaises(ValueError):
+                        observe(self.game, bad, None, profile, target_id=target)
+        with self.assertRaisesRegex(ValueError, 'Nothirium'):
+            observe(self.game, xml.replace('nothirium', 'none'), None, 'nothirium', target_id='1.12.2-forge')
+
     def test_gl2_embeddium_requires_loader_evidence(self):
         args = SimpleNamespace(target='1.16.5-forge', loader='forge', compat='embeddium')
         target = launcher.selected_target(launcher.load_catalog(), args)

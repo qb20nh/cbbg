@@ -259,6 +259,8 @@ def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pix
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
     if target_id in GL2_TARGETS:
+        # Mojang's legacy logging configuration wraps stdout in one XML message per line.
+        log = re.sub(r'^ *<log4j:Message><!\[CDATA\[(.*)\]\]></log4j:Message>$', r'\1', log, flags=re.M)
         verify_gl2_profile(log, profile)
         return observe_gl2(game, log, settings=target_id == GL2_TARGET)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
