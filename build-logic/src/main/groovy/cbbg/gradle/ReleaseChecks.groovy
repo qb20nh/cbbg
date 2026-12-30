@@ -220,6 +220,14 @@ class ReleaseChecks {
         }
     }
 
+    static Map publicationRequest(ReleaseIdentity identity, String body) {
+        Map request = [draft: false, body: body]
+        if (identity.product == 'lib') {
+            request.make_latest = 'false'
+        }
+        request
+    }
+
     static Map finalizeCandidate(File manifest, Map results, File sourceRoot, String repo, String tag,
                                   File notes, File output, boolean publish, Closure run) {
         repository(repo)
@@ -289,7 +297,7 @@ class ReleaseChecks {
             overwrite(output, report)
             File request = File.createTempFile('cbbg-release-request-', '.json')
             try {
-                request.setText(JsonOutput.toJson([draft: false, body: body]), UTF8)
+                request.setText(JsonOutput.toJson(publicationRequest(candidate.identity, body)), UTF8)
                 try {
                     run(['gh', 'api', '--method', 'PATCH', endpoint + '/releases/' + snapshot.id,
                          '--input', request.absolutePath], sourceRoot)
