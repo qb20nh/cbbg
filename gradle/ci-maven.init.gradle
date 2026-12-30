@@ -5,6 +5,8 @@ def excludePortalPlugins = {
     excludeModule('net.ltgt.gradle', 'gradle-errorprone-plugin')
     excludeModule('gradle.plugin.org.jetbrains.gradle.plugin.idea-ext', 'gradle-idea-ext')
     excludeModule('org.cyclonedx', 'cyclonedx-gradle-plugin')
+    excludeModule('com.modrinth.minotaur', 'com.modrinth.minotaur.gradle.plugin')
+    excludeModule('com.modrinth.minotaur', 'Minotaur')
 }
 def mirrorCentral = { repositories ->
     repositories.withType(MavenArtifactRepository).whenObjectAdded { repo ->

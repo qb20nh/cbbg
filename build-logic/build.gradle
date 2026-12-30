@@ -79,6 +79,18 @@ gradlePlugin {
 }
 
 test {
+    // TestKit runs nested builds with an isolated Gradle user home. Share only the CI mirror.
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        def mirror = file('../gradle/ci-maven.init.gradle')
+        def kit = layout.buildDirectory.dir('ci-test-kit').get().asFile
+        inputs.file(mirror).withPathSensitivity(PathSensitivity.NONE)
+        systemProperty 'org.gradle.testkit.dir', kit.absolutePath
+        doFirst {
+            def init = new File(kit, 'init.d/cbbg-maven.gradle')
+            init.parentFile.mkdirs()
+            init.bytes = mirror.bytes
+        }
+    }
     def annotations = configurations.utilitiesTestAnnotations
     inputs.files(annotations)
     doFirst {

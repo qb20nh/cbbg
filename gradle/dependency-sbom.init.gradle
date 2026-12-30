@@ -4,7 +4,13 @@ import org.cyclonedx.gradle.CyclonedxAggregateTask
 
 initscript {
     repositories {
-        mavenCentral()
+        // Init-script dependencies resolve before the settings and project repository hooks.
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        }
+        mavenCentral {
+            content { excludeModule('org.cyclonedx', 'cyclonedx-gradle-plugin') }
+        }
         gradlePluginPortal()
     }
     dependencies {
