@@ -25,5 +25,14 @@ def mirrorCentral = { repositories ->
     }
 }
 
-beforeSettings { settings -> mirrorCentral(settings.pluginManagement.repositories) }
+beforeSettings { settings ->
+    def plugins = settings.pluginManagement.repositories
+    mirrorCentral(plugins)
+    // Forge Maven mirrors Central. Keep unrelated plugins and their dependencies off that mirror.
+    plugins.withType(MavenArtifactRepository).whenObjectAdded { repo ->
+        if (repo.url.toString() == 'https://maven.minecraftforge.net/') {
+            repo.content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
+        }
+    }
+}
 beforeProject { project -> mirrorCentral(project.repositories) }

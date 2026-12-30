@@ -18,19 +18,19 @@ class ForgeMavenizerCacheTest {
     private int requests
     private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
 
-    private File fixture() {
+    private File fixture(String artifact = ARTIFACT) {
         File lock = new File(directory, 'runtime-locks/26.3-forge-linux-x86_64.json')
         lock.parentFile.mkdirs()
-        lock.text = JsonOutput.toJson([profile: '26.3-forge-66.1.9', classpath: ['libraries/' + ARTIFACT],
-                                      modulePath: [], files: [('libraries/' + ARTIFACT): SHA256]])
+        lock.text = JsonOutput.toJson([profile: '26.3-forge-66.1.9', classpath: ['libraries/' + artifact],
+                                      modulePath: [], files: [('libraries/' + artifact): SHA256]])
         File tools = new File(directory, 'build-config/forge-modern/mavenizer.sha256')
         tools.parentFile.mkdirs()
         tools.text = ''
-        new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven/forge/' + ARTIFACT)
+        new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven/forge/' + artifact)
     }
 
-    private URI repository(String payload, int delay = 0, List<Integer> errors = []) {
-        server.createContext('/' + ARTIFACT) { exchange ->
+    private URI repository(String payload, int delay = 0, List<Integer> errors = [], String artifact = ARTIFACT) {
+        server.createContext('/' + artifact) { exchange ->
             if (++requests <= errors.size()) {
                 exchange.sendResponseHeaders(errors[requests - 1], -1)
                 exchange.close()
@@ -58,6 +58,17 @@ class ForgeMavenizerCacheTest {
         assertEquals('abc', cached.text)
         ForgeMavenizerCache.prepare(directory, directory, TARGET, new URI('http://127.0.0.1:1/'))
         assertEquals('abc', cached.text)
+    }
+
+    @Test
+    void preparesLockedMixinFromSpongeInTheForgeCache() {
+        String mixin = 'org/spongepowered/mixin/0.8.7/mixin-0.8.7.jar'
+        File cached = fixture(mixin)
+        URI unavailable = new URI('http://127.0.0.1:1/')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, unavailable, repository('abc', 0, [], mixin))
+        assertEquals('abc', cached.text)
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, unavailable, unavailable)
+        assertEquals(1, requests)
     }
 
     @Test
@@ -155,6 +166,7 @@ class ForgeMavenizerCacheTest {
                     paths.findAll { it.startsWith('forge/net/minecraftforge/forge/') } as Set)
             assertTrue(paths.any { it.startsWith('mcp-tools/org/vineflower/vineflower/') })
             assertTrue(paths.any { it.startsWith('forge/net/minecraftforge/bootstrap/') })
+            assertTrue(paths.any { it.startsWith('forge/org/spongepowered/mixin/') }, target.id as String)
             assertTrue(paths.any { it.startsWith('forge/de/oceanlabs/mcp/mcp_config/' + target.minecraft + '-') })
         }
     }

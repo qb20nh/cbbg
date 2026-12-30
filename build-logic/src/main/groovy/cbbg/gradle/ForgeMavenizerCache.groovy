@@ -12,16 +12,18 @@ import java.util.concurrent.Executors
 
 /** ForgeGradle 7.0.17 runs Mavenizer with a fixed five-second HTTP timeout, outside Gradle's repositories. */
 class ForgeMavenizerCache {
+    private static final String MIXIN = 'org/spongepowered/mixin/'
     private static final Logger LOG = Logging.getLogger(ForgeMavenizerCache)
 
     static void prepare(File root, File gradleHome, Map target,
-                        URI repository = new URI('https://maven.minecraftforge.net/')) {
+                        URI repository = new URI('https://maven.minecraftforge.net/'),
+                        URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/')) {
         File cache = new File(gradleHome, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         List<Callable> missing = []
         // Forge and MCP can request the same tool in two separate cache directories.
         def artifacts = inputs(root, target).groupBy { path, digest -> path.substring(path.indexOf('/') + 1) }
         artifacts.each { coordinate, pins ->
-            URI source = repository.resolve(coordinate)
+            URI source = (coordinate.startsWith(MIXIN) ? sponge : repository).resolve(coordinate)
             if (pins.values().toSet().size() != 1) {
                 throw new GradleException("Conflicting checksums for ${source}")
             }
@@ -64,7 +66,8 @@ class ForgeMavenizerCache {
         }
         // Older userdev profiles use universal-srg instead of the launcher's universal.
         (lock.classpath + lock.modulePath).each { name ->
-            if (!name.startsWith('libraries/net/minecraftforge/') || name.endsWith('-client.jar')) {
+            boolean hosted = name.startsWith('libraries/net/minecraftforge/') || name.startsWith('libraries/' + MIXIN)
+            if (!hosted || name.endsWith('-client.jar')) {
                 return
             }
             String path = 'forge/' + name.substring('libraries/'.length())
