@@ -227,7 +227,9 @@ class ReleasePlugin implements Plugin<Project> {
             if (tag.contains('+mc') && !CandidateFiles.targetedRelease(tag)) {
                 ReleaseChecks.prepareLegacyPublication(*(arguments + [null, selection]))
             } else {
-                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true', selection]))
+                String snapshot = project.providers.environmentVariable('CBBG_VERIFIED_DRAFT').orNull
+                Map draft = snapshot ? CandidateFiles.parse(new StringReader(snapshot)) as Map : null
+                ReleaseChecks.preparePublication(*(arguments + [null, dryRun == 'true', selection, draft]))
             }
         }
         task('selectPublication', 'Recheck release files and select one artifact for upload.') {

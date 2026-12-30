@@ -452,7 +452,7 @@ class ReleaseChecks {
 
     static Map preparePublication(String tag, String repo, File sourceRoot, File assets, File output,
                                   File githubOutput, String services, Closure run, Closure fetch = null,
-                                  boolean dryRun = false, Map selection = [:]) {
+                                  boolean dryRun = false, Map selection = [:], Map verifiedDraft = null) {
         repository(repo)
         ReleaseIdentity.parse(tag).requireProduct('cbbg')
         File source = sourceRoot.canonicalFile
@@ -477,9 +477,12 @@ class ReleaseChecks {
         if (api(tagEndpoint, source, run).sha != commit) {
             throw new IllegalArgumentException(TAG_MISMATCH_MESSAGE)
         }
-        Map published = releaseApi(releaseEndpoint, source, run)
+        Map published = verifiedDraft != null ? verifiedDraft : releaseApi(releaseEndpoint, source, run)
         String candidateRun = candidateRunId(published.body as String)
         boolean draft = published.draft == true && dryRun
+        if (verifiedDraft != null && (!draft || !candidateRun)) {
+            throw new IllegalArgumentException('A verified draft requires a dry run and a candidate workflow')
+        }
         Map snapshot = draft ? draftSnapshot(published, tag, null) : publishedSnapshot(published, tag)
         assetDir.mkdirs()
         if (candidateRun) {
@@ -499,6 +502,9 @@ class ReleaseChecks {
         Map<String, String> releaseFiles = candidateRun ? publicFiles(candidate) : files
         if (draft) {
             draftSnapshot(published, tag, releaseFiles)
+            if (verifiedDraft != null && snapshot.assets.values().any { !it.digest }) {
+                throw new IllegalArgumentException('Missing verified draft asset digest')
+            }
         }
         else {
             publishedSnapshot(published, tag, releaseFiles)
@@ -508,7 +514,8 @@ class ReleaseChecks {
         }
         // Preflight always compares the downloaded public bytes. Immutable retries can use
         // GitHub's complete digest set, checked against this freshly downloaded candidate above.
-        if (candidateRun && (!selection || draft || snapshot.assets.containsValue(null))) {
+        // For a workflow draft the isolated reader has already hashed each public file.
+        if (verifiedDraft == null && candidateRun && (!selection || draft || snapshot.assets.containsValue(null))) {
             File publicDir = Files.createTempDirectory('cbbg-public-assets-').toFile()
             try {
                 run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
@@ -526,7 +533,8 @@ class ReleaseChecks {
         }
         Map metadata = Publication.resolve(Publication.metadata(manifest, source, snapshot.body as String),
                                             services, fetch)
-        Map current = releaseApi(releaseEndpoint, source, run)
+        // The isolated reader compares the live draft again after all dry-run jobs.
+        Map current = verifiedDraft != null ? verifiedDraft : releaseApi(releaseEndpoint, source, run)
         if (api(tagEndpoint, source, run).sha != commit ||
                 (draft ? draftSnapshot(current, tag, releaseFiles) : publishedSnapshot(current, tag, releaseFiles)) != snapshot) {
             throw new IllegalArgumentException('Release changed during preflight')
