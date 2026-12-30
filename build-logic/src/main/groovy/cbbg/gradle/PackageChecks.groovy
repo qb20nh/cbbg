@@ -309,8 +309,23 @@ class PackageChecks {
         TargetCatalog.usesRenderSubpasses(target) ? '26.4' : target.minecraft
     }
 
+    static Map legacyForgeMixin(Map target) {
+        Map deps = target.dependencies
+        if (target.minecraft == '1.7.10' && deps.unimixins) {
+            return [id: 'unimixins', minimum: deps.unimixinsMinimum ?: deps.unimixins]
+        }
+        if (target.minecraft == '1.12.2' && deps.mixinBooter) {
+            return [id: 'mixinbooter', minimum: deps.mixinBooter]
+        }
+        throw new GradleException('Missing legacy Forge Mixin provider for ' + target.minecraft)
+    }
+
     static Map forgeMetadataValues(Map target, String version) {
-        if (target.buildProfile == 'forge-legacy') return [modVersion: version, minecraftVersion: target.minecraft]
+        if (target.buildProfile == 'forge-legacy') {
+            Map provider = legacyForgeMixin(target)
+            return [modVersion: version, minecraftVersion: target.minecraft,
+                    mixinDependency: provider.id + '@[' + provider.minimum + ',)']
+        }
         String forge = target.dependencies.forge
         if (target.buildProfile == 'forge-modern') {
             return [version: version, loader_major: forge.tokenize('.').first(),

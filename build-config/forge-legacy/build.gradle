@@ -21,6 +21,7 @@ new File(repositoryRoot, 'gradle.properties').withInputStream { modProperties.lo
 version = "${providers.gradleProperty('mod_version').getOrElse(modProperties.mod_version)}+mc${target.minecraft}-${target.loader}"
 group = modProperties.maven_group
 base.archivesName = modProperties.archives_base_name
+def metadata = cbbg.gradle.PackageChecks.forgeMetadataValues(target, project.version.toString())
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(target.java as int)
@@ -31,8 +32,7 @@ minecraft {
     mcpMappingChannel.set('stable')
     mcpMappingVersion.set(target.dependencies.mcp)
     injectedTags.put('VERSION', project.version.toString())
-    if (target.dependencies.unimixins) injectedTags.put('UNIMIXINS', target.dependencies.unimixins)
-    if (target.dependencies.mixinBooter) injectedTags.put('MIXIN_BOOTER', target.dependencies.mixinBooter)
+    injectedTags.put('MIXIN_DEPENDENCY', metadata.mixinDependency)
 }
 tasks.named('injectTags') { outputClassName.set('com.qb20nh.cbbg.BuildInfo') }
 // RFG fixes the patched Forge SDK by Minecraft version; fail if catalog and SDK drift.
@@ -83,10 +83,9 @@ sourceSets.main {
     resources.srcDir(new File(repositoryRoot, 'renderers/gl2/src/forge/resources'))
 }
 tasks.named('processResources') {
-    inputs.property('modVersion', project.version)
-    inputs.property('minecraftVersion', target.minecraft)
+    inputs.properties(metadata)
     filesMatching('mcmod.info') {
-        expand(modVersion: project.version, minecraftVersion: target.minecraft)
+        expand(metadata)
     }
     from(new File(utilitiesRoot, 'src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
         into 'assets/cbbg/shaders/include'

@@ -5,6 +5,8 @@
     "description": "color banding be gone",
     "version": "${modVersion}",
     "mcversion": "${minecraftVersion}",
+    "requiredMods": ["${mixinDependency}"],
+    "dependencies": ["${mixinDependency}"],
     "clientSideOnly": true
   }
 ]
