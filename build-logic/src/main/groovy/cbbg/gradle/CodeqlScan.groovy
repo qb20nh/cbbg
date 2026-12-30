@@ -252,6 +252,9 @@ abstract class CodeqlScan extends DefaultTask {
             gradleArgs.add('-Ptarget=' + target.id)
         }
         if (cpu != null) {
+            // These single-use JVMs otherwise spend their one CPU optimizing short-lived build code.
+            String options = System.getenv('JAVA_TOOL_OPTIONS') ?: ''
+            gradleArgs = ['env', 'JAVA_TOOL_OPTIONS=' + (options + ' -XX:TieredStopAtLevel=1').trim()] + gradleArgs
             gradleArgs.add('--max-workers=1')
         }
         if (job.offline) {

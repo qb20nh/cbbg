@@ -113,6 +113,7 @@ class CodeqlScanTest {
 import json, os, pathlib, sys, time
 args = sys.argv[1:]
 if 'PARALLEL' and 'compileJava' in args and '--dry-run' not in args:
+    assert '-XX:TieredStopAtLevel=1' in os.environ['JAVA_TOOL_OPTIONS'].split()
     cpus = os.sched_getaffinity(0)
     assert len(cpus) == 1 and '--max-workers=1' in args
     root = pathlib.Path.cwd()
