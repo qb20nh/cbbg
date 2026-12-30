@@ -772,6 +772,25 @@ class ReleaseChecksTest {
             assertTrue(commands.any { it.take(3) == ['gh', 'attestation', 'verify'] })
             commands.count { it.take(3) == ['gh', 'release', 'download'] }
         }
+        Map draft = release + [draft: true, immutable: false]
+        Closure prepareDraft = { String label, boolean dryRun, Map snapshot ->
+            commands.clear()
+            ReleaseChecks.preparePublication(fixture.manifest.release, 'owner/repo', fixture.root,
+                    new File(directory, label), new File(directory, label + '.json'),
+                    new File(directory, label + '.txt'), 'modrinth', run, modrinthLabels(),
+                    dryRun, [:], snapshot)
+        }
+        assertTrue(prepareDraft('dry-snapshot', true, draft).dry_run_only)
+        assertFalse(commands.any { it.take(3) == ['gh', 'release', 'download'] })
+        assertTrue(commands.any { it.take(3) == ['gh', 'run', 'download'] })
+        assertTrue(commands.any { it.take(3) == ['gh', 'attestation', 'verify'] })
+        assertThrows(IllegalArgumentException) { prepareDraft('real', false, draft) }
+        assertThrows(IllegalArgumentException) { prepareDraft('wrong-channel', true, release) }
+        assertThrows(IllegalArgumentException) { prepareDraft('no-run', true, draft + [body: 'No candidate']) }
+        for (String invalid : [null, 'sha256:' + '0' * 64]) {
+            Map damaged = draft + [assets: [draft.assets[0] + [digest: invalid]] + draft.assets.tail()]
+            assertThrows(IllegalArgumentException) { prepareDraft('bad-hash-' + (invalid == null), true, damaged) }
+        }
         assertEquals(0, recheck('all-digests'))
         def digest = release.assets[0].digest
         release.assets[0].digest = null

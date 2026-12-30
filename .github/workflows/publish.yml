@@ -42,10 +42,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub hides drafts from a read-only GITHUB_TOKEN. Neither job with draft
+  # access checks out code or runs actions. Only the read-only jobs run Gradle.
+  draft:
+    if: ${{ inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      snapshot: ${{ steps.read.outputs.snapshot }}
+    steps: &draft-steps
+      - name: Verify draft assets
+        id: read
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          releases="repos/$GH_REPO/releases"
+          fields='{id, tag_name, draft, prerelease, name, body,
+                   assets: [.assets[] | {id, name, state, size, digest, updated_at}]}'
+          release="$(gh api --paginate --slurp "$releases?per_page=100" |
+            jq -c --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] |
+              if length > 1 then error("Duplicate releases for tag") else .[0] end')"
+          if ! jq -e '.draft == true' <<<"$release" >/dev/null; then
+            test -z "${EXPECTED_DRAFT:-}"
+            exit 0
+          fi
+          snapshot="$(jq -ce "$fields" <<<"$release")"
+          if [[ -n "${EXPECTED_DRAFT:-}" ]]; then
+            [[ "$snapshot" == "$EXPECTED_DRAFT" ]] || { echo "::error::Draft changed during dry run"; exit 1; }
+            exit 0
+          fi
+          jq -e '(.assets | length > 0) and all(.assets[];
+            .state == "uploaded" and (.digest | test("^sha256:[0-9a-f]{64}$")))' <<<"$snapshot" >/dev/null
+          jq -r '.assets[] | [.id, .digest] | @tsv' <<<"$snapshot" |
+          while IFS=$'\t' read -r id digest; do
+            [[ "$id" =~ ^[1-9][0-9]*$ ]]
+            hash="$(gh api -H 'Accept: application/octet-stream' "$releases/assets/$id" | sha256sum)"
+            [[ "sha256:${hash%% *}" == "$digest" ]] || { echo "::error::Draft asset $id changed"; exit 1; }
+          done
+          id="$(jq -r '.id' <<<"$snapshot")"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          current="$(gh api "$releases/$id" | jq -ce "$fields")"
+          [[ "$snapshot" == "$current" ]] || { echo "::error::Draft changed during download"; exit 1; }
+          printf 'snapshot=%s\n' "$snapshot" >> "$GITHUB_OUTPUT"
+
   preflight:
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: "build and publish"
     outputs:
+      snapshot: ${{ needs.draft.outputs.snapshot }}
       matrix: ${{ steps.publication.outputs.matrix }}
       digest: ${{ steps.publication.outputs.digest }}
     steps:
@@ -63,6 +113,7 @@ jobs:
 
       - name: Validate release tag
         env:
+          CBBG_VERIFIED_DRAFT: ${{ needs.draft.outputs.snapshot }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -86,6 +137,10 @@ jobs:
               error "Could not verify release tag '$RELEASE_TAG' in $GH_REPO: $details"
             fi
             exit 1
+          fi
+          if [[ "$DRY_RUN" == 'true' && -n "${CBBG_VERIFIED_DRAFT:-}" ]]; then
+            jq -e --arg tag "$RELEASE_TAG" '.draft == true and .tag_name == $tag' <<<"$CBBG_VERIFIED_DRAFT" >/dev/null
+            exit 0
           fi
           if ! release="$(gh release view --repo "$GH_REPO" --json isDraft -- "$RELEASE_TAG" 2>"$error_file")"; then
             details="$(<"$error_file")"
@@ -129,6 +184,7 @@ jobs:
       - name: Prepare publication
         id: publication
         env:
+          CBBG_VERIFIED_DRAFT: ${{ needs.draft.outputs.snapshot }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -183,6 +239,7 @@ jobs:
 
   publish:
     needs: preflight
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-latest
     environment: "build and publish"
     strategy:
@@ -221,6 +278,7 @@ jobs:
       - name: Recheck publication
         id: publication
         env:
+          CBBG_VERIFIED_DRAFT: ${{ needs.preflight.outputs.snapshot }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -397,3 +455,13 @@ jobs:
             build/curseforge-action-receipt.json
             build/publishing/**/modrinth-plan.json
             build/publishing/**/modrinth-result.json
+
+  confirm-draft:
+    needs: [draft, publish]
+    if: ${{ inputs.dry_run && github.ref == 'refs/heads/main' && needs.draft.outputs.snapshot != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      EXPECTED_DRAFT: ${{ needs.draft.outputs.snapshot }}
+    steps: *draft-steps
