@@ -539,6 +539,14 @@ class ReleaseChecksTest {
     }
 
     @Test
+    void libraryPublicationLeavesLatestForTheMod() {
+        ['lib/v1.1.0', 'lib/v1.1.1-rc.1', 'lib/v1.1.1+mc26.3-fabric'].each { tag ->
+            assertEquals([draft: false, body: 'Release notes', make_latest: 'false'],
+                    ReleaseChecks.publicationRequest(ReleaseIdentity.parse(tag), 'Release notes'))
+        }
+    }
+
+    @Test
     void confirmedPublicationUsesSameDraftAssetsAndRecordsUrl() {
         Map fixture = CandidateFixture.create(directory)
         File notes = new File(directory, 'notes.md')
@@ -553,6 +561,8 @@ class ReleaseChecksTest {
         Closure fake = { List<String> command, File cwd ->
             if (command.contains('PATCH')) {
                 commands << command
+                File request = new File(command[command.indexOf('--input') + 1])
+                assertEquals([draft: false, body: notes.text], CandidateFiles.read(request))
                 patched = true
                 return '{}'
             }
