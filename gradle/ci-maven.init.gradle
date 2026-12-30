@@ -28,6 +28,8 @@ def routeRepositories = { repositories, boolean plugins ->
                 if (!plugins) {
                     includeGroup 'cpw.mods'
                     includeGroup 'de.oceanlabs.mcp'
+                    // Forge 1.19.2 uses the Forge fork, which is absent from Central.
+                    includeModule 'net.jodah', 'typetools'
                 }
             }
             repo.content(forgeModules)
@@ -59,4 +61,22 @@ def routeRepositories = { repositories, boolean plugins ->
 }
 
 beforeSettings { settings -> routeRepositories(settings.pluginManagement.repositories, true) }
-beforeProject { project -> routeRepositories(project.repositories, false) }
+beforeProject { project ->
+    routeRepositories(project.repositories, false)
+    // JarJar 0.2.3 otherwise downloads this worker directly, outside Gradle's repositories.
+    project.pluginManager.withPlugin('net.minecraftforge.jarjar') {
+        project.tasks.configureEach { task ->
+            if (task.name != 'jarJarMetadata') return
+            def tool = project.dependencies.create('net.minecraftforge:JarJarMetadata:0.3.33:fatjar@jar')
+            def worker = project.configurations.detachedConfiguration(tool)
+            task.workerClasspath.setFrom(project.providers.provider {
+                File jar = worker.singleFile
+                def digest = java.security.MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+                if (digest != '1359f85b264cf49630e980af5e46cbe2c016e067ce1f611d91d3d53f79473024') {
+                    throw new GradleException('JarJarMetadata checksum mismatch')
+                }
+                jar
+            })
+        }
+    }
+}

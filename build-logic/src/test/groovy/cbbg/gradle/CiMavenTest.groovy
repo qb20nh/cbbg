@@ -53,6 +53,7 @@ dependencies {
     probe 'cpw.mods:modlauncher:1'
     probe 'cpw.mods:securejarhandler:1'
     probe 'cpw.mods:bootstraplauncher:1'
+    probe 'net.jodah:typetools:1'
     probe 'org.spongepowered:mixin:1'
     probe 'io.netty:netty-buffer:1'
     probe 'net.minecraftforge.gradle:net.minecraftforge.gradle.gradle.plugin:1'
@@ -65,6 +66,7 @@ tasks.register('verifyRouting') {
                 'modlauncher-1.jar': 'ForgeReleases',
                 'securejarhandler-1.jar': 'ForgeReleases',
                 'bootstraplauncher-1.jar': 'NeoForgeBootstrap',
+                'typetools-1.jar': 'ForgeReleases',
                 'mixin-1.jar': 'SpongeMixin',
                 'netty-buffer-1.jar': 'MavenRepo',
                 'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
@@ -85,6 +87,7 @@ tasks.register('verifyRouting') {
         // Some Forge libraries have no metadata at all on the root endpoint.
         module('ForgeReleases', 'cpw/mods', 'securejarhandler')
         module('NeoForgeBootstrap', 'cpw/mods', 'bootstraplauncher')
+        module('ForgeReleases', 'net/jodah', 'typetools')
         // A project's Forge mirror can offer metadata for unrelated libraries.
         missingJar('ForgeLibraries', 'io.netty', 'netty-buffer')
         missingJar('ForgeLibraries', 'org.spongepowered', 'mixin')
@@ -106,13 +109,40 @@ tasks.register('verifyRouting') {
             module(repo, 'org/cyclonedx', 'cyclonedx-core-java')
             if (repo != 'MavenRepo') module(repo, 'fixture', 'fallback')
         }
+        runner('verifyRouting').build()
+    }
+
+    @Test void rejectsAnUnexpectedJarJarWorkerBeforeExecution() {
+        // Register the same plugin ID and worker input without making TestKit download Forge.
+        new File(directory, 'settings.gradle').text = "rootProject.name = 'jarjar'"
+        File marker = new File(directory, 'plugin/META-INF/gradle-plugins/net.minecraftforge.jarjar.properties')
+        marker.parentFile.mkdirs()
+        marker.text = 'implementation-class=org.gradle.api.plugins.BasePlugin'
+        File tool = new File(directory, 'repo/net/minecraftforge/JarJarMetadata/0.3.33/JarJarMetadata-0.3.33-fatjar.jar')
+        tool.parentFile.mkdirs()
+        tool.text = 'unexpected'
+        new File(directory, 'build.gradle').text = '''
+buildscript { dependencies { classpath files('plugin') } }
+apply plugin: 'net.minecraftforge.jarjar'
+repositories { maven { url = uri('repo'); metadataSources { artifact() } } }
+abstract class Metadata extends DefaultTask {
+    @Classpath abstract ConfigurableFileCollection getWorkerClasspath()
+}
+tasks.register('jarJarMetadata', Metadata) {
+    doLast { throw new GradleException('Unverified worker reached execution') }
+}
+'''
+        assert runner('jarJarMetadata').buildAndFail().output.contains('JarJarMetadata checksum mismatch')
+    }
+
+    private GradleRunner runner(String task) {
         // CI must supply the mirror to TestKit itself, including builds without explicit init scripts.
-        def args = ['--offline', 'verifyRouting']
+        def args = ['--offline', task]
         if (System.getenv('GITHUB_ACTIONS') != 'true') {
             def init = new File(System.getProperty('cbbg.repository'), 'gradle/ci-maven.init.gradle')
             args.addAll(['--init-script', init.absolutePath])
         }
-        GradleRunner.create().withProjectDir(directory).withArguments(args).build()
+        GradleRunner.create().withProjectDir(directory).withArguments(args)
     }
 
     private void missingJar(String repo, String group, String name) {
