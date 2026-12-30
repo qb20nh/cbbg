@@ -10,13 +10,14 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
-/** ForgeGradle 7.0.17 runs Mavenizer with a fixed five-second HTTP timeout, outside Gradle's repositories. */
+/** Stages verified Forge inputs for CI, including Mavenizer's separate five-second downloader. */
 class ForgeMavenizerCache {
+    private static final URI FORGE = new URI('https://maven.minecraftforge.net/')
     private static final String MIXIN = 'org/spongepowered/mixin/'
     private static final Logger LOG = Logging.getLogger(ForgeMavenizerCache)
 
     static void prepare(File root, File gradleHome, Map target,
-                        URI repository = new URI('https://maven.minecraftforge.net/'),
+                        URI repository = FORGE,
                         URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/'),
                         URI central = new URI('https://maven-central.storage-download.googleapis.com/maven2/')) {
         File cache = new File(gradleHome, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
@@ -24,15 +25,10 @@ class ForgeMavenizerCache {
         // Forge and MCP can request the same tool in two separate cache directories.
         def artifacts = inputs(root, target).groupBy { path, digest -> path.substring(path.indexOf('/') + 1) }
         artifacts.each { coordinate, pins ->
-            URI origin = repository
-            if (coordinate.startsWith(MIXIN)) {
-                origin = sponge
-            } else if (coordinate.startsWith('org/vineflower/vineflower/')) {
-                origin = central
-            }
-            URI source = origin.resolve(coordinate)
-            // Use an independent mirror on retry when both Forge paths cache the same failure.
-            URI retry = origin == repository ? sponge.resolve(coordinate) : source
+            boolean vineflower = coordinate.startsWith('org/vineflower/vineflower/')
+            URI source = (vineflower ? central : sponge).resolve(coordinate)
+            // The two Forge URLs often share the same timeout. Try the independent copy first.
+            URI retry = vineflower || coordinate.startsWith(MIXIN) ? source : repository.resolve(coordinate)
             if (pins.values().toSet().size() != 1) {
                 throw new GradleException("Conflicting checksums for ${source}")
             }
@@ -61,11 +57,42 @@ class ForgeMavenizerCache {
         }
     }
 
-    static Map<String, String> inputs(File root, Map target) {
+    // Forge alone publishes this fork. Never let the mirror resolve dependencies or choose versions.
+    static File prepareTypeTools(File root, File gradleHome, Map target, URI repository = FORGE,
+                                 URI mirror = new URI('https://repo.azisaba.net/repository/maven-public/')) {
+        String module = 'net/jodah/typetools/0.8.3/typetools-0.8.3'
+        Map lock = runtimeLock(root, target)
+        String jar = 'libraries/' + module + '.jar'
+        if (!(jar in lock.classpath || jar in lock.modulePath)) {
+            return null
+        }
+        File local = new File(gradleHome, 'caches/cbbg/forge-typetools')
+        Map pins = [jar: lock.files[jar],
+                    pom: '86de7f0197fa656d4a7723a0113afccd9f3e8307f07e944e336e3bc6b128cb71',
+                    module: '4f82b442e0b16503c2a1121e8b365a6876733979164d4604e748ae8f74cd85de']
+        pins.each { extension, digest ->
+            String path = module + '.' + extension
+            File file = new File(local, path)
+            URI source = repository.resolve(path)
+            if (file.isFile()) {
+                verify(file, digest, source)
+            } else {
+                fetch(file, source, mirror.resolve(path), digest, cachedModule(gradleHome, path, digest))
+            }
+        }
+        local
+    }
+
+    private static Map runtimeLock(File root, Map target) {
         Map lock = CandidateFiles.read(new File(root, "runtime-locks/${target.id}-linux-x86_64.json")) as Map
         if (lock.profile != "${target.minecraft}-forge-${target.dependencies.forge}") {
             throw new GradleException("Unexpected Forge profile for ${target.id}")
         }
+        lock
+    }
+
+    static Map<String, String> inputs(File root, Map target) {
+        Map lock = runtimeLock(root, target)
         Map<String, String> inputs = [:]
         new File(root, 'build-config/forge-modern/mavenizer.sha256').eachLine('UTF-8') { line ->
             def (digest, path, versions) = line.tokenize()

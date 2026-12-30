@@ -30,13 +30,14 @@ repositories {
     mavenCentral()
     gradlePluginPortal()
     withType(MavenArtifactRepository).configureEach { repo ->
-        repo.url = uri("fixture/${repo.name}")
-        def mirrors = ['https://maven.minecraftforge.net/releases/': 'ForgeReleases',
+        def mirrors = ['https://maven.minecraftforge.net/': 'ForgeOrigin',
+                       'https://maven.minecraftforge.net/releases/': 'ForgeReleases',
                        'https://repo.spongepowered.org/repository/maven-public/': 'SpongeForge']
+        repo.url = uri('fixture/' + (mirrors[repo.url.toString()] ?: repo.name))
         repo.setArtifactUrls(repo.artifactUrls.collect { mirrors[it.toString()] }.findAll().collect { uri('fixture/' + it) })
         repo.metadataSources {
             mavenPom()
-            if (repo.name != 'ForgeLibraries') artifact()
+            artifact()
         }
     }
 }
@@ -52,6 +53,7 @@ dependencies {
     probe 'net.minecraftforge:forgegradle:1'
     probe 'net.minecraftforge:jarjar-gradle:1'
     probe 'net.minecraftforge:unsafe:1'
+    probe 'de.oceanlabs.mcp:mcp_config:1'
     probe 'cpw.mods:modlauncher:1'
     probe 'cpw.mods:securejarhandler:1'
     probe 'cpw.mods:bootstraplauncher:1'
@@ -66,14 +68,15 @@ tasks.register('verifyRouting') {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
         assert origins == ['forgegradle-1.jar': 'ForgeReleases',
                 'jarjar-gradle-1.jar': 'SpongeForge',
-                'unsafe-1.jar': 'SpongeForge',
+                'unsafe-1.jar': 'ForgeOrigin',
+                'mcp_config-1.jar': 'ForgeReleases',
                 'modlauncher-1.jar': 'ForgeReleases',
                 'securejarhandler-1.jar': 'ForgeReleases',
                 'bootstraplauncher-1.jar': 'NeoForgeBootstrap',
                 'typetools-1.jar': 'ForgeReleases',
                 'mixin-1.jar': 'SpongeForge',
                 'netty-buffer-1.jar': 'MavenRepo',
-                'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
+                'net.minecraftforge.gradle.gradle.plugin-1.jar': 'SpongeForge',
                 'proguard-gradle-1.jar': 'MavenRepo',
                 'gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
                 'cyclonedx-gradle-plugin-1.jar': 'Gradle Central Plugin Repository',
@@ -84,26 +87,29 @@ tasks.register('verifyRouting') {
     }
 }
 '''
-        // The plugin repository must serve Forge itself, even when it also mirrors Central.
-        // Simulate a missing JAR after the mirror has already served the POM.
-        missingJar('ForgePlugins', 'net.minecraftforge', 'forgegradle')
-        missingJar('ForgeLibraries', 'cpw.mods', 'modlauncher')
-        // Both Forge endpoints can cache a 404 for a published artifact or its descriptor.
-        missingJar('ForgePlugins', 'net.minecraftforge', 'jarjar-gradle', 'SpongeForge')
-        module('SpongeForge', 'net/minecraftforge', 'unsafe')
-        // Some Forge libraries have no metadata at all on the root endpoint.
+        // A timeout stops resolution, so prefer the independent copy over both Forge endpoints.
+        missingJar('SpongeForge', 'net.minecraftforge', 'forgegradle')
+        module('SpongeForge', 'net/minecraftforge', 'jarjar-gradle')
+        module('ForgeOrigin', 'net/minecraftforge', 'jarjar-gradle')
+        // A missing descriptor still falls through to the original repository.
+        module('ForgeOrigin', 'net/minecraftforge', 'unsafe')
+        // The unversioned MCP alias can differ on a mirror. Use only official copies.
+        module('SpongeForge', 'de/oceanlabs/mcp', 'mcp_config')
+        module('ForgeReleases', 'de/oceanlabs/mcp', 'mcp_config')
+        missingJar('ForgeOrigin', 'cpw.mods', 'modlauncher')
         module('ForgeReleases', 'cpw/mods', 'securejarhandler')
         module('NeoForgeBootstrap', 'cpw/mods', 'bootstraplauncher')
+        module('ForgeOrigin', 'cpw/mods', 'bootstraplauncher')
         module('ForgeReleases', 'net/jodah', 'typetools')
-        // A project's Forge mirror can offer metadata for unrelated libraries.
-        missingJar('ForgeLibraries', 'io.netty', 'netty-buffer')
-        missingJar('ForgeLibraries', 'org.spongepowered', 'mixin')
+        missingJar('ForgeOrigin', 'io.netty', 'netty-buffer')
+        missingJar('ForgeOrigin', 'org.spongepowered', 'mixin')
         module('MavenRepo', 'io/netty', 'netty-buffer')
         module('SpongeForge', 'org/spongepowered', 'mixin')
         module('NeoForgeBootstrap', 'io/netty', 'netty-buffer')
         module('SpongeForge', 'io/netty', 'netty-buffer')
-        module('ForgePlugins', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
-        module('ForgePlugins', 'com/guardsquare', 'proguard-gradle')
+        module('SpongeForge', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
+        module('ForgeOrigin', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
+        module('ForgeOrigin', 'com/guardsquare', 'proguard-gradle')
         module('MavenRepo', 'com/guardsquare', 'proguard-gradle')
 
         // Deliberate shadows make a lookup at either Central endpoint observable offline.

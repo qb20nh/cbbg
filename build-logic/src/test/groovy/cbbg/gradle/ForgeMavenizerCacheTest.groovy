@@ -57,11 +57,32 @@ class ForgeMavenizerCacheTest {
     }
 
     @Test
+    void leavesTheCentralTypeToolsVersionAlone() {
+        fixture('net/jodah/typetools/0.6.3/typetools-0.6.3.jar')
+        assertNull(ForgeMavenizerCache.prepareTypeTools(directory, directory, TARGET))
+    }
+
+    @Test
+    void checksTheForgeTypeToolsForkAgainstTheRuntimeLockBeforeReadingMetadata() {
+        String path = 'net/jodah/typetools/0.8.3/typetools-0.8.3.jar'
+        fixture(path)
+        URI forge = repository('wrong', 0, [404], path)
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepareTypeTools(directory, directory, TARGET, forge, forge.resolve('sponge/'))
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
+        assertEquals(2, requests)
+    }
+
+    @Test
     void preparesColdInputsAndReusesThemWithoutNetwork() {
         File cached = fixture()
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        URI forge = repository('abc')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
+        assertEquals('/sponge/' + ARTIFACT, lastPath)
         assertEquals('abc', cached.text)
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, new URI('http://127.0.0.1:1/'))
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
+        assertEquals(1, requests)
         assertEquals('abc', cached.text)
     }
 
@@ -79,18 +100,19 @@ class ForgeMavenizerCacheTest {
     @Test
     void acceptsAResponseSlowerThanMavenizersFiveSecondTimeout() {
         File cached = fixture()
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 5250))
+        URI source = repository('abc', 5250)
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, source, source)
         assertEquals('abc', cached.text)
     }
 
     @Test
-    void retriesMissingForgeInputsAtAnIndependentMirror() {
+    void retriesMissingMirrorInputsAtForge() {
         File cached = fixture()
         URI forge = repository('abc', 0, [404])
         ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
         assertEquals('abc', cached.text)
         assertEquals(2, requests)
-        assertEquals('/sponge/' + ARTIFACT, lastPath)
+        assertEquals('/' + ARTIFACT, lastPath)
     }
 
     @Test
@@ -107,7 +129,7 @@ class ForgeMavenizerCacheTest {
     }
 
     @Test
-    void rejectsAnIncorrectMirrorResponse() {
+    void rejectsAnIncorrectRetryResponse() {
         File cached = fixture()
         URI forge = repository('wrong', 0, [404])
         def failure = assertThrows(GradleException) {
@@ -122,7 +144,8 @@ class ForgeMavenizerCacheTest {
     void neverPublishesAnUnverifiedDownload() {
         File cached = fixture()
         def failure = assertThrows(GradleException) {
-            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('wrong'))
+            URI source = repository('wrong')
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, source, source)
         }
         assertTrue(failure.message.contains('checksum mismatch'))
         assertEquals([], cached.parentFile.list().toList())
@@ -135,7 +158,8 @@ class ForgeMavenizerCacheTest {
         cached.parentFile.mkdirs()
         cached.text = 'corrupt'
         def failure = assertThrows(GradleException) {
-            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+            URI source = repository('abc')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, source, source)
         }
         assertTrue(failure.message.contains('checksum mismatch'))
         assertEquals('corrupt', cached.text)
@@ -199,7 +223,8 @@ class ForgeMavenizerCacheTest {
         File jar = new File(module, 'a9993e364706816aba3e25717850c26c9cd0d89d/bootstrap-2.1.8.jar')
         jar.parentFile.mkdirs()
         jar.text = 'abc'
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('unexpected'))
+        URI source = repository('unexpected')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, source, source)
         assertEquals('abc', cached.text)
         assertEquals(0, requests)
     }
@@ -209,7 +234,8 @@ class ForgeMavenizerCacheTest {
         File cached = fixture()
         new File(directory, 'build-config/forge-modern/mavenizer.sha256').text =
                 "${SHA256}  mcp-tools/${ARTIFACT}  26.3\n"
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        URI source = repository('abc')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, source, source)
         assertEquals('abc', cached.text)
         File cache = new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         assertEquals('abc', new File(cache, 'mcp-tools/' + ARTIFACT).text)
