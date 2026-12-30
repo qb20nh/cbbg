@@ -84,15 +84,14 @@ abstract class CodeqlScan extends DefaultTask {
                     !new File(profile, 'build.gradle').isFile()) {
                 throw new GradleException('Invalid CodeQL build profile: ' + target.buildProfile)
             }
-            List<String> build = TargetBuild.wrapperCommand(root, profile, windows) +
-                    ['-p', profile.absolutePath, 'compileJava', '--rerun-tasks', '--no-build-cache',
-                     '--no-daemon', '--no-watch-fs', '--project-cache-dir',
+            List<String> gradleArgs = TargetBuild.wrapperCommand(root, profile, windows) +
+                    ['-p', profile.absolutePath, '--no-daemon', '--no-watch-fs', '--project-cache-dir',
                      new File(root, '.gradle/codeql/' + target.id).absolutePath]
             if (target.buildProfile != 'fabric-upstream') {
-                build.add('-Ptarget=' + target.id)
+                gradleArgs.add('-Ptarget=' + target.id)
             }
             if (project.gradle.startParameter.offline) {
-                build.add('--offline')
+                gradleArgs.add('--offline')
             }
             File javaHome = toolchains.launcherFor { spec ->
                 spec.languageVersion.set(JavaLanguageVersion.of(target.buildJava as int))
@@ -108,7 +107,13 @@ abstract class CodeqlScan extends DefaultTask {
                     spec.commandLine(args)
                 }.assertNormalExitValue()
             }
-            if (target.buildProfile == 'forge-modern') {
+            List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
+            if (target.buildProfile == 'forge-legacy') {
+                // RFG compiles decompiled Minecraft as a prerequisite of CBBG. Keep only
+                // that compiler invocation outside the trace, even on a cold runner.
+                run(gradleArgs + [':compilePatchedMcJava'])
+                build.addAll(['-x', ':compilePatchedMcJava'])
+            } else if (target.buildProfile == 'forge-modern') {
                 // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
                 run(build + ['--dry-run'])
             }

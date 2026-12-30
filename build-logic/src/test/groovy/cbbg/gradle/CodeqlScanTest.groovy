@@ -110,9 +110,10 @@ import json, os, sys
 args = sys.argv[1:]
 with open('gradle.jsonl', 'a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
-if '--dry-run' in args and 'FAIL_PREPARE':
+if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args and 'FAIL_SDK'):
     sys.exit(9)
 '''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
+                .replace('FAIL_SDK', failure == 'sdk' ? 'yes' : '')
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
@@ -194,6 +195,14 @@ elif args[1] == 'analyze':
             if (command.contains(new File(root, 'build-config/forge-modern').canonicalPath)) {
                 expectedGradle.add([args: command.drop(1) + ['--dry-run'], java: call.java])
             }
+            if (command.contains(new File(root, 'build-config/forge-legacy').canonicalPath)) {
+                assertEquals(['-x', ':compilePatchedMcJava'], command.takeRight(2))
+                List<String> preparation = command.drop(1).dropRight(2) - ['--rerun-tasks', '--no-build-cache']
+                preparation[preparation.indexOf('compileJava')] = ':compilePatchedMcJava'
+                expectedGradle.add([args: preparation, java: call.java])
+            } else {
+                assertFalse(command.contains('-x'))
+            }
             expectedGradle.add([args: command.drop(1), java: call.java])
             assertFalse(command.contains('clean'))
             assertTrue(command.containsAll(['compileJava', '--rerun-tasks', '--no-build-cache']))
@@ -214,6 +223,15 @@ elif args[1] == 'analyze':
         })
         runner(root).build()
         assertEquals(8 * owners.size(), new File(root, 'calls.jsonl').readLines().size())
+    }
+
+    @Test
+    void failsBeforeTracingWhenTheGeneratedMinecraftBuildFails() {
+        File root = fixture('sdk')
+        String output = runner(root).buildAndFail().output
+        assertTrue(output.contains('non-zero exit value 9'), output)
+        def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it) }
+        assertFalse(calls.any { it.args[1] == 'trace-command' && it.args.contains(new File(root, 'build-config/forge-legacy').canonicalPath) })
     }
 
     @Test
