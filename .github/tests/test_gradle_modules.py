@@ -160,22 +160,37 @@ class GradleModulesTest(unittest.TestCase):
         self.assertEqual(shared.read_bytes(), b"test")
         self.assertEqual(private.read_bytes(), b"test")
 
-    def test_measured_overlap_counts_only_identical_existing_jars(self):
-        same = self.artifact("org.example", b"common")
-        different = self.artifact("org.example", b"one", version="1.3")
-        absent = self.artifact("org.example", b"new", version="1.4")
-        alias = self.artifact("org.example", b"common", version="1.5")
-        self.run_script("stage", "java")
-        same.write_bytes(b"common")
-        different.write_bytes(b"two")
-        alias.symlink_to(same)
-        result = self.run_script("restore", "java")
-        self.assertIn("ready=true", result)
-        self.assertIn("Already present: 1 java JARs (6 bytes)", result)
-        self.assertNotIn("org.example", result)
-        self.assertEqual(different.read_bytes(), b"two")
-        self.assertEqual(absent.read_bytes(), b"new")
-        self.assertTrue(alias.is_symlink())
+    def test_shared_import_checks_every_occupied_path_before_moving_any_jar(self):
+        new = self.artifact("org.junit.jupiter", b"new")
+        existing = self.artifact("org.yaml", b"valid")
+        self.run_script("stage", "tools")
+        existing.write_bytes(b"other")
+        result = self.run_script("restore", "tools")
+        self.assertNotIn("ready=true", result)
+        self.assertIn("::warning::", result)
+        self.assertFalse(new.exists())
+        self.assertEqual(existing.read_bytes(), b"other")
+
+    def test_shared_import_rejects_an_occupied_link_even_if_the_content_matches(self):
+        path = self.artifact("org.yaml")
+        self.run_script("stage", "tools")
+        local = self.home / "unrelated.jar"
+        local.write_bytes(b"test")
+        path.symlink_to(local)
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(local.read_bytes(), b"test")
+
+    def test_shared_archive_cannot_supply_a_target_only_coordinate(self):
+        path = self.artifact("org.yaml")
+        self.run_script("stage", "tools")
+        group = self.archive / "org.yaml"
+        group.rename(self.archive / "net.minecraftforge")
+        index = self.archive / "index.json"
+        index.write_text(index.read_text().replace("org.yaml/", "net.minecraftforge/"))
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertFalse(path.exists())
+        self.assertFalse((self.live / "net.minecraftforge").exists())
 
     def test_import_rejects_injected_parent_directory_and_untracked_links(self):
         path = self.artifact("net.sourceforge.pmd")
