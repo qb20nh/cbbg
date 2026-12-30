@@ -4,6 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/codeql.yml':
+        - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
@@ -15,11 +16,13 @@ workflows:
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
         - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     '.github/workflows/dev.yml':
+        - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
         - 'gradle/actions@v6.5.0'
     '.github/workflows/gradle.yml':
+        - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
