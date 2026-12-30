@@ -181,20 +181,37 @@ class PackageChecksTest {
         fails('public API') { PackageChecks.verifyFabricMetadata(artifact, target, metadata.version, 'lib') }
     }
 
-    @Test void fabric1165RequiresTheOriginalFabricApiId() {
+    @ParameterizedTest
+    @ValueSource(strings = ['1.16.5', '1.18.2', '1.19.2', '1.20.1'])
+    void classicFabricRequiresTheApiIdSharedByItsReleases(String minecraft) {
         Map s = specimen()
-        s.target.minecraft = '1.16.5'
-        s.target.java = 8
-        s.metadata.depends.minecraft = '1.16.5'
-        s.metadata.depends.java = '>=8'
-        s.binary['cbbg.mixins.json'] = json(s.mixin + [compatibilityLevel: 'JAVA_8'])
+        int java = minecraft == '1.16.5' ? 8 : 17
+        Map target = TargetCatalog.read(new File('../targets.json')).select(minecraft + '-fabric').first()
+        s.target.minecraft = minecraft
+        s.target.fabricApiId = target.fabricApiId
+        s.target.java = java
+        s.metadata.depends.minecraft = minecraft
+        s.metadata.depends.java = '>=' + java
+        s.binary['cbbg.mixins.json'] = json(s.mixin + [compatibilityLevel: 'JAVA_' + java])
+        String required = minecraft == '1.20.1' ? 'fabric-api' : 'fabric'
+        String other = required == 'fabric' ? 'fabric-api' : 'fabric'
+        s.metadata.depends.remove('fabric-api')
+        s.metadata.depends[other] = '*'
         s.binary['fabric.mod.json'] = json(s.metadata)
         archive(s.artifact, s.binary)
+        Map earlier = new LinkedHashMap(s.target)
+        earlier.remove('fabricApiId')
+        if (minecraft in ['1.18.2', '1.19.2']) {
+            PackageChecks.verifyFabricMetadata(s.artifact, earlier, '1.4.0')
+        }
         fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
-        s.metadata.depends.fabric = s.metadata.depends.remove('fabric-api')
+        s.metadata.depends[required] = s.metadata.depends.remove(other)
         s.binary['fabric.mod.json'] = json(s.metadata)
         archive(s.artifact, s.binary)
         PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0')
+        if (minecraft in ['1.18.2', '1.19.2']) {
+            fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, earlier, '1.4.0') }
+        }
     }
 
     private Map specimen() {

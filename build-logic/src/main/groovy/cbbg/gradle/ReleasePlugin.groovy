@@ -92,6 +92,8 @@ class ReleasePlugin implements Plugin<Project> {
             List<Map> targets = TargetCatalog.read(new File(source(), 'targets.json')).select(selection)
             CandidateFiles.releaseTargets(tag, targets)
             String notes = ChangelogNotes.select(new File(source(), identity.changelogPath), identity.version, targets)
+            List<Map> extra = CoincidentalCompatibility.read(source(), identity, targets)
+            if (extra) notes = notes.trim() + CoincidentalCompatibility.footnote(extra) + '\n'
             File output = input(OUTPUT_PROPERTY)
             output.parentFile.mkdirs()
             output.setText(notes, UTF8)
