@@ -8,7 +8,7 @@ def excludePortalPlugins = {
     excludeModule('com.modrinth.minotaur', 'com.modrinth.minotaur.gradle.plugin')
     excludeModule('com.modrinth.minotaur', 'Minotaur')
 }
-def mirrorCentral = { repositories ->
+def routeRepositories = { repositories, boolean plugins ->
     repositories.withType(MavenArtifactRepository).whenObjectAdded { repo ->
         if (repo.name == 'MavenRepo' && repo.url.toString() == 'https://repo.maven.apache.org/maven2/') {
             repo.content(excludePortalPlugins)
@@ -21,9 +21,70 @@ def mirrorCentral = { repositories ->
                 url = central
                 content(excludePortalPlugins)
             }
+        } else if (repo.url.toString() == 'https://maven.minecraftforge.net/' && repo.name != 'ForgeOrigin') {
+            // A timeout stops Gradle before it can try the next repository. Prefer independent copies.
+            def forge = repo.url
+            def releases = 'https://maven.minecraftforge.net/releases/'
+            def forgeGroup = 'net\\.minecraftforge(\\..*)?'
+            repo.url = 'https://repo.spongepowered.org/repository/maven-public/'
+            repo.artifactUrls forge, releases
+            repo.content {
+                includeGroupByRegex forgeGroup
+                if (!plugins) includeModule 'org.spongepowered', 'mixin'
+            }
+            if (repositories.findByName('ForgeOrigin')) return
+            if (!plugins) {
+                repositories.maven {
+                    name = 'NeoForgeBootstrap'
+                    url = 'https://maven.neoforged.net/releases/'
+                    artifactUrls forge, releases
+                    content { includeGroup 'cpw.mods' }
+                }
+            }
+            // artifactUrls only recovers a missing JAR. Missing descriptors need separate repositories.
+            def forgeModules = {
+                includeGroupByRegex forgeGroup
+                if (!plugins) {
+                    includeGroup 'cpw.mods'
+                    includeGroup 'de.oceanlabs.mcp'
+                    includeModule 'net.jodah', 'typetools'
+                }
+            }
+            repositories.maven {
+                name = 'ForgeOrigin'
+                url = forge
+                artifactUrls releases
+                content(forgeModules)
+            }
+            repositories.maven {
+                name = 'ForgeReleases'
+                url = releases
+                content(forgeModules)
+            }
+        } else if (repo.url.toString() == 'https://repo.spongepowered.org/repository/maven-public/') {
+            // Untimestamped MCP mappings can differ between repositories.
+            repo.content { excludeGroup 'de.oceanlabs.mcp' }
         }
     }
 }
 
-beforeSettings { settings -> mirrorCentral(settings.pluginManagement.repositories) }
-beforeProject { project -> mirrorCentral(project.repositories) }
+beforeSettings { settings -> routeRepositories(settings.pluginManagement.repositories, true) }
+beforeProject { project ->
+    routeRepositories(project.repositories, false)
+    // JarJar 0.2.3 otherwise downloads this worker directly, outside Gradle's repositories.
+    project.pluginManager.withPlugin('net.minecraftforge.jarjar') {
+        project.tasks.configureEach { task ->
+            if (task.name != 'jarJarMetadata') return
+            def tool = project.dependencies.create('net.minecraftforge:JarJarMetadata:0.3.33:fatjar@jar')
+            def worker = project.configurations.detachedConfiguration(tool)
+            task.workerClasspath.setFrom(project.providers.provider {
+                File jar = worker.singleFile
+                def digest = java.security.MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString()
+                if (digest != '1359f85b264cf49630e980af5e46cbe2c016e067ce1f611d91d3d53f79473024') {
+                    throw new GradleException('JarJarMetadata checksum mismatch')
+                }
+                jar
+            })
+        }
+    }
+}

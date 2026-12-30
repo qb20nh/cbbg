@@ -10,18 +10,25 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
-/** ForgeGradle 7.0.17 runs Mavenizer with a fixed five-second HTTP timeout, outside Gradle's repositories. */
+/** Stages verified Forge inputs for CI, including Mavenizer's separate five-second downloader. */
 class ForgeMavenizerCache {
+    private static final URI FORGE = new URI('https://maven.minecraftforge.net/')
+    private static final String MIXIN = 'org/spongepowered/mixin/'
     private static final Logger LOG = Logging.getLogger(ForgeMavenizerCache)
 
     static void prepare(File root, File gradleHome, Map target,
-                        URI repository = new URI('https://maven.minecraftforge.net/')) {
+                        URI repository = FORGE,
+                        URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/'),
+                        URI central = new URI('https://maven-central.storage-download.googleapis.com/maven2/')) {
         File cache = new File(gradleHome, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         List<Callable> missing = []
         // Forge and MCP can request the same tool in two separate cache directories.
         def artifacts = inputs(root, target).groupBy { path, digest -> path.substring(path.indexOf('/') + 1) }
         artifacts.each { coordinate, pins ->
-            URI source = repository.resolve(coordinate)
+            boolean vineflower = coordinate.startsWith('org/vineflower/vineflower/')
+            URI source = (vineflower ? central : sponge).resolve(coordinate)
+            // The two Forge URLs often share the same timeout. Try the independent copy first.
+            URI retry = vineflower || coordinate.startsWith(MIXIN) ? source : repository.resolve(coordinate)
             if (pins.values().toSet().size() != 1) {
                 throw new GradleException("Conflicting checksums for ${source}")
             }
@@ -32,7 +39,7 @@ class ForgeMavenizerCache {
             if (absent) {
                 missing.add({ ->
                     File local = present ? present.first() : cachedModule(gradleHome, coordinate, digest)
-                    populate(absent, source, digest, local)
+                    populate(absent, source, retry, digest, local)
                 } as Callable)
             }
         }
@@ -50,11 +57,42 @@ class ForgeMavenizerCache {
         }
     }
 
-    static Map<String, String> inputs(File root, Map target) {
+    // Forge alone publishes this fork. Never let the mirror resolve dependencies or choose versions.
+    static File prepareTypeTools(File root, File gradleHome, Map target, URI repository = FORGE,
+                                 URI mirror = new URI('https://repo.azisaba.net/repository/maven-public/')) {
+        String module = 'net/jodah/typetools/0.8.3/typetools-0.8.3'
+        Map lock = runtimeLock(root, target)
+        String jar = 'libraries/' + module + '.jar'
+        if (!(jar in lock.classpath || jar in lock.modulePath)) {
+            return null
+        }
+        File local = new File(gradleHome, 'caches/cbbg/forge-typetools')
+        Map pins = [jar: lock.files[jar],
+                    pom: '86de7f0197fa656d4a7723a0113afccd9f3e8307f07e944e336e3bc6b128cb71',
+                    module: '4f82b442e0b16503c2a1121e8b365a6876733979164d4604e748ae8f74cd85de']
+        pins.each { extension, digest ->
+            String path = module + '.' + extension
+            File file = new File(local, path)
+            URI source = repository.resolve(path)
+            if (file.isFile()) {
+                verify(file, digest, source)
+            } else {
+                fetch(file, source, mirror.resolve(path), digest, cachedModule(gradleHome, path, digest))
+            }
+        }
+        local
+    }
+
+    private static Map runtimeLock(File root, Map target) {
         Map lock = CandidateFiles.read(new File(root, "runtime-locks/${target.id}-linux-x86_64.json")) as Map
         if (lock.profile != "${target.minecraft}-forge-${target.dependencies.forge}") {
             throw new GradleException("Unexpected Forge profile for ${target.id}")
         }
+        lock
+    }
+
+    static Map<String, String> inputs(File root, Map target) {
+        Map lock = runtimeLock(root, target)
         Map<String, String> inputs = [:]
         new File(root, 'build-config/forge-modern/mavenizer.sha256').eachLine('UTF-8') { line ->
             def (digest, path, versions) = line.tokenize()
@@ -64,7 +102,8 @@ class ForgeMavenizerCache {
         }
         // Older userdev profiles use universal-srg instead of the launcher's universal.
         (lock.classpath + lock.modulePath).each { name ->
-            if (!name.startsWith('libraries/net/minecraftforge/') || name.endsWith('-client.jar')) {
+            boolean hosted = name.startsWith('libraries/net/minecraftforge/') || name.startsWith('libraries/' + MIXIN)
+            if (!hosted || name.endsWith('-client.jar')) {
                 return
             }
             String path = 'forge/' + name.substring('libraries/'.length())
@@ -97,20 +136,20 @@ class ForgeMavenizerCache {
         }
     }
 
-    private static void populate(List<File> files, URI source, String digest, File cached) {
+    private static void populate(List<File> files, URI source, URI retry, String digest, File cached) {
         File local = cached
         for (File file : files) {
-            fetch(file, source, digest, local)
+            fetch(file, source, retry, digest, local)
             local = file
         }
     }
 
-    private static void fetch(File file, URI source, String digest, File local) {
+    private static void fetch(File file, URI source, URI retry, String digest, File local) {
         file.parentFile.mkdirs()
         File staged = File.createTempFile('forge-', '.tmp', file.parentFile)
         try {
             if (local == null) {
-                download(source, staged)
+                source = download(source, retry, staged)
             } else {
                 Files.copy(local.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
@@ -127,7 +166,7 @@ class ForgeMavenizerCache {
         }
     }
 
-    private static void download(URI source, File staged) {
+    private static URI download(URI source, URI retry, File staged) {
         for (int attempt = 1; attempt <= 2; attempt++) {
             HttpURLConnection connection = source.toURL().openConnection() as HttpURLConnection
             connection.connectTimeout = 30000
@@ -137,7 +176,7 @@ class ForgeMavenizerCache {
                 int status = connection.responseCode
                 if (status == 200) {
                     saveResponse(connection, staged)
-                    return
+                    return source
                 }
                 // Forge Maven also returned short-lived 404s for known, immutable releases.
                 if (attempt == 2 || (status < 500 && status != 404 && status != 408)) {
@@ -150,6 +189,7 @@ class ForgeMavenizerCache {
             } finally {
                 connection.disconnect()
             }
+            source = retry
             LOG.warn("Retrying Forge Maven download once: ${source}")
             Thread.sleep(2000L)
         }
