@@ -1,9 +1,9 @@
 # cbbg 🥬
 
-[![Fabric](https://img.shields.io/badge/Fabric-DBD0B4)](#installation)
-[![Quilt](https://img.shields.io/badge/Quilt-7047A3)](#installation)
-[![Forge](https://img.shields.io/badge/Forge-26364D)](#installation)
-[![NeoForge](https://img.shields.io/badge/NeoForge-B74716)](#installation)
+[![Fabric](.github/badges/fabric.svg)](#installation)
+[![Quilt](.github/badges/quilt.svg)](#installation)
+[![Forge](.github/badges/forge.svg)](#installation)
+[![NeoForge](.github/badges/neoforge.svg)](#installation)
 [![Modrinth downloads](https://img.shields.io/badge/dynamic/json?color=158000&label=&query=downloads&url=https://api.modrinth.com/v2/project/UBlXUQbC&logo=modrinth)](https://modrinth.com/mod/cbbg)
 [![CurseForge downloads](https://img.shields.io/curseforge/dt/1408371?logo=curseforge&logoColor=white&label=&color=F16436)](https://www.curseforge.com/minecraft/mc-mods/cbbg)
 [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/qb20nh/cbbg/gradle.yml?logo=github)](https://github.com/qb20nh/cbbg/actions/workflows/gradle.yml)
