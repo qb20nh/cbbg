@@ -160,6 +160,23 @@ class GradleModulesTest(unittest.TestCase):
         self.assertEqual(shared.read_bytes(), b"test")
         self.assertEqual(private.read_bytes(), b"test")
 
+    def test_measured_overlap_counts_only_identical_existing_jars(self):
+        same = self.artifact("org.example", b"common")
+        different = self.artifact("org.example", b"one", version="1.3")
+        absent = self.artifact("org.example", b"new", version="1.4")
+        alias = self.artifact("org.example", b"common", version="1.5")
+        self.run_script("stage", "java")
+        same.write_bytes(b"common")
+        different.write_bytes(b"two")
+        alias.symlink_to(same)
+        result = self.run_script("restore", "java")
+        self.assertIn("ready=true", result)
+        self.assertIn("Already present: 1 java JARs (6 bytes)", result)
+        self.assertNotIn("org.example", result)
+        self.assertEqual(different.read_bytes(), b"two")
+        self.assertEqual(absent.read_bytes(), b"new")
+        self.assertTrue(alias.is_symlink())
+
     def test_import_rejects_injected_parent_directory_and_untracked_links(self):
         path = self.artifact("net.sourceforge.pmd")
         self.run_script("stage", "tools")

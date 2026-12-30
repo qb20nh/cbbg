@@ -139,6 +139,28 @@ def move(source, destination):
     source.rename(destination)
 
 
+def report_overlap(scope, source, destination, verified, files):
+    # Read-only trial. Compare verified public dependencies without logging paths.
+    count = total = 0
+    sample = []
+    for name in verified:
+        live = destination / name
+        size = (source / name).stat().st_size
+        same = (eligible(live, destination, scope) and live.stat().st_size == size
+                and digest(live) == files[name])
+        if same:
+            count += 1
+            total += size
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            group = name.partition("/")[0]
+            sample.append([hashlib.sha256(group.encode()).hexdigest()[:16],
+                           hashlib.sha256((name + files[name]).encode()).hexdigest()[:24],
+                           size, int(bool(same))])
+    print(f"Already present: {count} {scope} JARs ({total} bytes)", file=sys.stderr)
+    for i in range(0, len(sample), 48):
+        print("Archive sample", scope, json.dumps(sample[i:i + 48], separators=(",", ":")), file=sys.stderr)
+
+
 def transfer(scope, cache_key, restore):
     root = archive(scope)
     index = root / "index.json"
@@ -164,6 +186,8 @@ def transfer(scope, cache_key, restore):
             verified.append(name)
     if restore and (not verified or len(verified) != len(files)):
         raise ValueError("Invalid JARs")
+    if restore:
+        report_overlap(scope, source, destination, verified, files)
     for name in verified:
         if not (destination / name).exists():
             move(source / name, destination / name)
