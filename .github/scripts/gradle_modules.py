@@ -12,9 +12,8 @@ HOME = Path.home()
 GRADLE = Path(os.environ.get("GRADLE_USER_HOME") or HOME / ".gradle")
 LIVE = GRADLE / "caches/modules-2/files-2.1"
 
-# These tool groups contributed 71 MiB of common JARs to all twelve measured
-# package graphs. Other modules stay with the exact target that requested them.
-TOOLS = {
+# Build tools are always kept out of target-specific archives.
+TOOL_ONLY = {
     "com.diffplug.durian", "com.diffplug.spotless", "com.fasterxml.jackson.core",
     "com.fasterxml.woodstox", "com.google.errorprone", "com.google.guava", "com.google.protobuf",
     "com.guardsquare", "com.networknt", "com.uber.nullaway", "commons-io", "io.github.eisop",
@@ -22,6 +21,11 @@ TOOLS = {
     "org.apache.maven.resolver", "org.checkerframework", "org.cyclonedx", "org.eclipse.jgit",
     "org.eclipse.platform", "org.jetbrains.kotlin", "org.xmlresolver",
 }
+# Only share additional libraries seen in every sampled package and checked
+# against Maven Central. Other versions and classifiers stay with their target.
+SHARED = {name: sha for sha, name in (
+    line.split() for line in Path(__file__).with_name("gradle-shared.sha256").read_text().splitlines()
+)}
 # Observed package extras reached 164 MiB and batch dependency archives 461 MiB.
 # Bound new immutable uploads. Any excess stays available to setup-gradle.
 INDEX_LIMIT = 4 * 1024**2
@@ -36,6 +40,8 @@ def key(scope, targets):
     inputs = [os.environ[name] for name in ("GITHUB_REPOSITORY_ID", "RUNNER_OS", "RUNNER_ARCH")]
     files = ["gradle/wrapper/gradle-wrapper.properties", "build-logic/build.gradle",
              "gradle/ci-maven.init.gradle"]
+    if scope == "tools":
+        inputs.extend([sorted(TOOL_ONLY), SHARED])
     if scope in ("tools", "java"):
         quality = Path("build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy")
         inputs.extend(line.strip() for line in quality.read_text().splitlines() if "_VERSION =" in line)
@@ -67,12 +73,18 @@ def key(scope, targets):
     print(f"{scope}=cbbg-modules-v1-{scope}-{digest}")
 
 
+def coordinate(path):
+    group, module, version, _, name = path.parts[-5:]
+    return f"{group}/{module}/{version}/{name}"
+
+
 def eligible(path, root, scope):
     parts = path.relative_to(root).parts
-    if (len(parts) != 5 or (scope == "tools" and parts[0] not in TOOLS)
-            or (scope == "owner" and parts[0] in TOOLS)):
+    if (len(parts) != 5
+            or (scope == "tools" and parts[0] not in TOOL_ONLY and coordinate(path) not in SHARED)
+            or (scope == "owner" and parts[0] in TOOL_ONLY)):
         return False
-    return (re.fullmatch("[0-9a-f]{40}", parts[3]) and path.suffix == ".jar"
+    return (re.fullmatch("[0-9a-f]{1,40}", parts[3]) and path.suffix == ".jar"
             and path.is_file() and path.resolve() == path.absolute() and path.stat().st_nlink == 1)
 
 
@@ -84,9 +96,13 @@ def digest(path):
         while chunk := stream.read(1024**2):
             identity.update(chunk)
             checksum.update(chunk)
-    if identity.hexdigest() != path.parent.name:
+    # Gradle can write the file-store directory without leading zeroes.
+    full = identity.hexdigest()
+    if path.parent.name not in (full, full.lstrip("0") or "0"):
         return None
-    return checksum.hexdigest()
+    sha = checksum.hexdigest()
+    # Check the repository pin even if an older target archive supplies the file.
+    return sha if SHARED.get(coordinate(path), sha) == sha else None
 
 
 def stage(scope, cache_key):
@@ -130,7 +146,8 @@ def move(source, destination):
 def transfer(scope, cache_key, restore):
     root = archive(scope)
     index = root / "index.json"
-    if not index.is_file() or index.resolve() != index.absolute() or index.stat().st_size > INDEX_LIMIT:
+    if (not index.is_file() or index.resolve() != index.absolute()
+            or index.stat().st_nlink != 1 or index.stat().st_size > INDEX_LIMIT):
         raise ValueError("Invalid index")
     data = json.loads(index.read_bytes())
     if not isinstance(data, dict) or data.get("key") != cache_key or not isinstance(data.get("files"), dict):
@@ -150,8 +167,20 @@ def transfer(scope, cache_key, restore):
         sha = digest(path)
         if sha and files[name] == sha:
             verified.append(name)
-    if restore and (not verified or len(verified) != len(files)):
-        raise ValueError("Invalid JARs")
+    if restore:
+        if not verified or len(verified) != len(files):
+            raise ValueError("Invalid JARs")
+        # Older archives can overlap the shared set. Accept the same bytes only,
+        # and check every destination before importing any of this archive.
+        for name in verified:
+            target = destination / name
+            if target.resolve() != target.absolute() or any(
+                    parent.exists() and not parent.is_dir() for parent in target.parents[:5]):
+                raise ValueError("Invalid Gradle cache path")
+            if target.exists() and (not eligible(target, destination, scope)
+                                    or target.stat().st_size != (source / name).stat().st_size
+                                    or digest(target) != files[name]):
+                raise ValueError("Conflicting Gradle dependency")
     for name in verified:
         if not (destination / name).exists():
             move(source / name, destination / name)

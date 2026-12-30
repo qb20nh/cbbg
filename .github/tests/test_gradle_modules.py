@@ -24,29 +24,39 @@ class GradleModulesTest(unittest.TestCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.home = Path(home.name)
+        self.script = self.home / SCRIPT.name
+        shutil.copyfile(SCRIPT, self.script)
+        self.pins = self.home / "gradle-shared.sha256"
+        self.pins.write_text("")
         self.modules = self.home / ".gradle/caches/modules-2"
         self.live = self.modules / "files-2.1"
         self.archive = self.home / ".cache/cbbg-modules"
 
     def run_script(self, *args):
         result = subprocess.run(
-            [sys.executable, SCRIPT, *args], cwd=ROOT, capture_output=True, text=True,
+            [sys.executable, self.script, *args], cwd=ROOT, capture_output=True, text=True,
             env=dict(os.environ, HOME=str(self.home), GRADLE_USER_HOME=str(self.home / ".gradle"),
                      MODULE_KEY=f"cbbg-modules-v1-{args[1]}-" + "a" * 64),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout + result.stderr
 
-    def artifact(self, group, content=b"test", name="artifact.jar"):
+    def artifact(self, group, content=b"test", name="artifact.jar", version="1.2"):
         folder = hashlib.sha1(content, usedforsecurity=False).hexdigest()
-        path = self.live / group / "artifact" / "1.2" / folder / name
+        path = self.live / group / "artifact" / version / folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         return path
 
+    def pin(self, path):
+        group, artifact, version, _, name = path.relative_to(self.live).parts
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        with self.pins.open("a") as stream:
+            stream.write(f"{sha}  {group}/{artifact}/{version}/{name}\n")
+
     def keys(self, mode, targets, root=ROOT, **kwargs):
         env = dict(os.environ, GITHUB_REPOSITORY_ID="123", RUNNER_OS="Linux", RUNNER_ARCH="X64") | kwargs
-        result = subprocess.run([sys.executable, SCRIPT, "key", mode, targets], cwd=root, text=True,
+        result = subprocess.run([sys.executable, self.script, "key", mode, targets], cwd=root, text=True,
                                 env=env, check=True, capture_output=True)
         return dict(line.split("=", 1) for line in result.stdout.splitlines())
 
@@ -98,6 +108,22 @@ class GradleModulesTest(unittest.TestCase):
         catalog.write_text(json.dumps(data))
         self.assertNotEqual(updated, self.keys("java", a, root))
 
+    def test_pin_changes_invalidate_the_shared_key_only(self):
+        before = self.keys("tools", "26.3-forge")
+        batch = self.keys("java", "26.3-forge")
+        self.pin(self.artifact("org.yaml"))
+        after = self.keys("tools", "26.3-forge")
+        self.assertNotEqual(before["tools"], after["tools"])
+        self.assertEqual(before["owner"], after["owner"])
+        self.assertEqual(batch, self.keys("java", "26.3-forge"))
+
+    def test_repository_pins_are_unique_gradle_libraries(self):
+        entries = SCRIPT.with_name("gradle-shared.sha256").read_text().splitlines()
+        self.assertTrue(entries)
+        for line in entries:
+            self.assertRegex(line, r"^[0-9a-f]{64}  (?:[\w+.-]+/){3}[\w+.-]+\.jar$")
+        self.assertEqual(len(entries), len({line.split()[1] for line in entries}))
+
     def test_package_owner_and_common_modules_are_disjoint(self):
         tool = self.artifact("net.sourceforge.pmd")
         owner = self.artifact("net.minecraftforge")
@@ -113,6 +139,138 @@ class GradleModulesTest(unittest.TestCase):
         self.run_script("separate", "owner")
         self.assertTrue(tool.exists())
         self.assertFalse(owner.exists())
+
+    def test_gradle_file_store_uses_unpadded_hex_without_losing_digest_checks(self):
+        path = self.artifact("org.example", b"127")
+        full = path.parent.name
+        self.assertTrue(full.startswith("008"))
+        unpadded = path.parent.with_name(full[2:]) / path.name
+        path.parent.rename(unpadded.parent)
+        invalid = []
+        for name in (full[1:], full[3:]):
+            other = unpadded.parent.with_name(name) / path.name
+            other.parent.mkdir()
+            other.write_bytes(b"127")
+            invalid.append(other)
+        self.assertIn("ready=true", self.run_script("stage", "java"))
+        self.assertFalse(unpadded.exists())
+        self.assertTrue(all(p.exists() for p in invalid))
+        self.run_script("restore", "java")
+        self.assertEqual(unpadded.read_bytes(), b"127")
+
+    def test_common_libraries_share_exact_jars_and_keep_target_versions(self):
+        common = self.artifact("org.junit.platform")
+        self.pin(common)
+        self.assertIn("ready=true", self.run_script("stage", "tools"))
+        self.run_script("restore", "tools")
+        self.assertEqual(common.read_bytes(), b"test")
+        extra = self.artifact("org.junit.platform", b"another release", version="1.3")
+        self.run_script("separate", "tools")
+        self.run_script("stage", "owner")
+        files = json.loads((self.home / ".cache/cbbg-owner/index.json").read_bytes())["files"]
+        self.assertEqual(list(files), [str(extra.relative_to(self.live))])
+        self.run_script("restore", "owner")
+        self.assertFalse(common.exists())
+        self.assertEqual(extra.read_bytes(), b"another release")
+
+    def test_shared_set_requires_the_pinned_version_filename_and_content(self):
+        exact = self.artifact("org.yaml")
+        self.pin(exact)
+        others = [self.artifact("org.yaml", version="1.3"),
+                  self.artifact("org.yaml", name="other.jar"),
+                  self.artifact("org.yaml", b"alternative bytes")]
+        self.assertIn("ready=true", self.run_script("stage", "tools"))
+        self.assertFalse(exact.exists())
+        self.assertTrue(all(path.exists() for path in others))
+        self.assertIn("ready=true", self.run_script("stage", "owner"))
+        self.assertIn("ready=true", self.run_script("restore", "owner"))
+        self.assertEqual([path.exists() for path in others], [True, True, True])
+
+    def test_matching_cache_index_cannot_override_a_repository_checksum(self):
+        original = self.artifact("org.yaml")
+        self.pin(original)
+        self.run_script("stage", "tools")
+        replacement = self.artifact("org.yaml", b"replacement")
+        name = str(replacement.relative_to(self.live))
+        target = self.archive / name
+        target.parent.mkdir()
+        replacement.rename(target)
+        index = self.archive / "index.json"
+        data = json.loads(index.read_bytes())
+        data["files"] = {name: hashlib.sha256(target.read_bytes()).hexdigest()}
+        index.write_text(json.dumps(data))
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertFalse(replacement.exists())
+
+    def test_restore_checks_blocked_parent_before_importing_any_jar(self):
+        first = self.artifact("org.junit.jupiter")
+        second = self.artifact("org.yaml")
+        self.pin(first)
+        self.pin(second)
+        self.run_script("stage", "tools")
+        second.parent.rmdir()
+        second.parent.write_bytes(b"occupied")
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertFalse(first.exists())
+        self.assertEqual(second.parent.read_bytes(), b"occupied")
+
+    def test_hard_linked_index_is_rejected(self):
+        path = self.artifact("net.sourceforge.pmd")
+        self.run_script("stage", "tools")
+        os.link(self.archive / "index.json", self.home / "other-index")
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertFalse(path.exists())
+
+    def test_older_owner_archive_can_overlap_new_shared_libraries(self):
+        shared = self.artifact("org.codehaus.plexus")
+        self.pin(shared)
+        private = self.artifact("net.minecraftforge")
+        self.run_script("stage", "owner")
+        self.assertFalse(shared.exists())
+        self.artifact("org.codehaus.plexus")
+        self.run_script("stage", "tools")
+        self.assertIn("ready=true", self.run_script("restore", "tools"))
+        before = shared.stat().st_ino
+        self.assertIn("ready=true", self.run_script("restore", "owner"))
+        self.assertEqual(shared.stat().st_ino, before)
+        self.assertEqual(shared.read_bytes(), b"test")
+        self.assertEqual(private.read_bytes(), b"test")
+
+    def test_shared_import_checks_every_occupied_path_before_moving_any_jar(self):
+        new = self.artifact("org.junit.jupiter", b"new")
+        self.pin(new)
+        existing = self.artifact("org.yaml", b"valid")
+        self.pin(existing)
+        self.run_script("stage", "tools")
+        existing.write_bytes(b"other")
+        result = self.run_script("restore", "tools")
+        self.assertNotIn("ready=true", result)
+        self.assertIn("::warning::", result)
+        self.assertFalse(new.exists())
+        self.assertEqual(existing.read_bytes(), b"other")
+
+    def test_shared_import_rejects_an_occupied_link_even_if_the_content_matches(self):
+        path = self.artifact("org.yaml")
+        self.pin(path)
+        self.run_script("stage", "tools")
+        local = self.home / "unrelated.jar"
+        local.write_bytes(b"test")
+        path.symlink_to(local)
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(local.read_bytes(), b"test")
+
+    def test_shared_archive_cannot_supply_a_target_only_coordinate(self):
+        path = self.artifact("org.yaml")
+        self.pin(path)
+        self.run_script("stage", "tools")
+        group = self.archive / "org.yaml"
+        group.rename(self.archive / "net.minecraftforge")
+        index = self.archive / "index.json"
+        index.write_text(index.read_text().replace("org.yaml/", "net.minecraftforge/"))
+        self.assertNotIn("ready=true", self.run_script("restore", "tools"))
+        self.assertFalse(path.exists())
+        self.assertFalse((self.live / "net.minecraftforge").exists())
 
     def test_import_rejects_injected_parent_directory_and_untracked_links(self):
         path = self.artifact("net.sourceforge.pmd")
