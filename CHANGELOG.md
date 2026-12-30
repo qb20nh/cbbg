@@ -4,19 +4,90 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ## [Unreleased]
 
-### Deprecated
+## [1.5.1] - 2026-12-30 <!-- [1.5.1-mc1.7.10-legacy-fabric] [1.5.1-mc1.7.10-forge] [1.5.1-mc1.12.2-legacy-fabric] [1.5.1-mc1.12.2-forge] [1.5.1-mc1.20.1-fabric] [1.5.1-mc1.20.1-forge] [1.5.1-mc1.21.1-fabric] [1.5.1-mc1.21.11-fabric] [1.5.1-mc1.21.1-neoforge] [1.5.1-mc1.21.11-neoforge] [1.5.1-mc26.1-fabric] [1.5.1-mc26.1.1-fabric] [1.5.1-mc26.1.2-fabric] [1.5.1-mc26.1.2-neoforge] [1.5.1-mc26.2-fabric] [1.5.1-mc26.2-neoforge] [1.5.1-mc26.3-fabric] [1.5.1-mc26.3-forge] [1.5.1-mc26.4-forge] [1.5.1-mc26.4.1-forge] [1.5.1-mc1.20.1-quilt] [1.5.1-mc1.16.5-fabric] [1.5.1-mc1.16.5-forge] [1.5.1-mc1.16.5-quilt] [1.5.1-mc1.18.2-fabric] [1.5.1-mc1.18.2-forge] [1.5.1-mc1.18.2-quilt] [1.5.1-mc1.19.2-fabric] [1.5.1-mc1.19.2-forge] [1.5.1-mc1.19.2-quilt] [1.5.1-mc1.21.1-forge] [1.5.1-mc1.21.11-forge] [1.5.1-mc26.1.2-forge] [1.5.1-mc26.2-forge] [1.5.1-mc1.21.1-quilt] [1.5.1-mc1.21.11-quilt] [1.5.1-mc26.1.2-quilt] [1.5.1-mc26.2-quilt] [1.5.1-mc26.3-neoforge] [1.5.1-mc26.4-neoforge] [1.5.1-mc26.4.1-neoforge] [1.5.1-mc26.3-quilt] [1.5.1-mc26.4-fabric] [1.5.1-mc26.4.1-fabric] -->
 
-- RGBA32F rendering. Use RGBA16F instead; existing configurations and API calls remain supported, but RGBA32F is no longer selectable in settings.
+### Added
+
+#### Minecraft 1.21.1, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1
+
+- Other mods can call `FrameDithering.markAlreadyQuantized()` on the render thread after quantization and before presentation to skip CBBG's automatic dither for that frame.
+
+#### Minecraft 1.7.10, 1.12.2 — Legacy Fabric
+
+- Added Legacy Fabric builds for Minecraft 1.7.10 and 1.12.2. Install Legacy Fabric API alongside CBBG.
+
+#### Minecraft 1.16.5, 1.18.2, 1.19.2, 1.20.1 — Fabric
+
+- Added Fabric builds for Minecraft 1.16.5, 1.18.2, 1.19.2 and 1.20.1.
+
+#### Minecraft 26.4, 26.4.1
+
+- [Hiveko](https://modrinth.com/user/Hiveko) added **Preload pipelines**. Enable it to prepare common RGBA16F pipelines at startup and during resource reloads. It defaults to Off because it can increase load time and GPU memory use ([#166](https://github.com/qb20nh/cbbg/pull/166)).
+
+#### Minecraft 26.4, 26.4.1 — Fabric
+
+- Use the 26.4 Fabric JAR for both 26.4 and 26.4.1. It includes CBBG Lib.
+
+#### Quilt
+
+- Use the Fabric JAR and Fabric API on Quilt. For Minecraft 26.1.2, choose the 26.1 Fabric JAR.
+
+#### Forge
+
+- Added dedicated Forge builds. Choose the JAR for your exact Minecraft version.
+
+#### Minecraft 1.7.10 — Forge
+
+- Install [UniMixins 0.3.2](https://github.com/LegacyModdingMC/UniMixins/releases/tag/0.3.2) or newer. Choose the `+unimixins-all` JAR.
+
+#### Minecraft 1.12.2 — Forge
+
+- Install [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer.
+
+#### Minecraft 1.20.1 — Forge
+
+- The Forge build also supports early NeoForge for Minecraft 1.20.1.
+
+#### NeoForge
+
+- Added NeoForge builds with CBBG Lib included. Open CBBG settings from the Mods screen or, with compatible Sodium versions, from Video Settings.
+
+### Changed
+
+#### Minecraft 1.21.1, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1
+
+- CBBG reuses noise textures between frames and releases temporary noise data after upload.
+
+#### Minecraft 1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1
+
+- CBBG now uses noise algorithm 3. The first launch after updating may regenerate the noise cache.
 
 ### Fixed
 
-#### Minecraft 26.3, 26.4
+#### Minecraft 1.7.10, 1.12.2, 1.16.5 — Forge
 
-- Skip dithering when another mod has already converted the frame to RGBA8, avoiding extra noise and a redundant fullscreen pass ([#132](https://github.com/qb20nh/cbbg/issues/132)).
+- If the driver cannot render to RGBA16F, CBBG tries RGB10_A2 on the main framebuffer when later passes can ignore its stored alpha. Otherwise it uses RGBA8. On fixed-point targets and OpenGL 2.0, CBBG generates noise without a texture. Check the log for the selected format.
 
-#### Minecraft 26.4 — Fabric
+#### Minecraft 26.3, 26.4, 26.4.1
 
-- Allow the 26.4 build of CBBG and CBBG Lib to load on Minecraft 26.4.1.
+- Skip a second dithering pass when another mod has already converted the presented frame to RGBA8 ([#132](https://github.com/qb20nh/cbbg/issues/132)).
+- [Hiveko](https://modrinth.com/user/Hiveko) removed the extra dithering pass for RGBA8 screenshots. Minecraft now captures them directly ([#163](https://github.com/qb20nh/cbbg/pull/163)).
+
+#### Minecraft 26.4, 26.4.1
+
+- [Hiveko](https://modrinth.com/user/Hiveko) kept sky and cloud gradients in RGBA16F through composition when the main target uses RGBA16F ([#165](https://github.com/qb20nh/cbbg/pull/165)).
+
+#### Minecraft 26.3 — Fabric
+
+- Release RenderScale 2's intermediate texture when Minecraft shuts down.
+
+#### Minecraft 26.3 — NeoForge
+
+- Release RenderScale 2's intermediate texture when Minecraft shuts down.
+
+### Deprecated
+
+- Removed RGBA32F from settings. CBBG still accepts old configuration files and API calls, logs RGBA32F requests and uses RGBA16F where supported.
 
 ## [1.5.0] - 2026-10-07 <!-- [1.5.0-mc1.21.1-fabric] [1.5.0-mc1.21.11-fabric] [1.5.0-mc26.1-fabric] [1.5.0-mc26.1.1-fabric] [1.5.0-mc26.1.2-fabric] [1.5.0-mc26.2-fabric] [1.5.0-mc26.3-fabric] -->
 
