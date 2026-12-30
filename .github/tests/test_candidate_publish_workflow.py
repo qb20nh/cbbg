@@ -56,6 +56,79 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
                         RUNNER_TEMP=str(self.root))
         return self.run_step('Validate release tag')
 
+    def read_draft(self, *, digest='sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+                   changed=False, draft=True):
+        release = dict(id=14, tag_name=self.env['RELEASE_TAG'], draft=draft, prerelease=False,
+                       name='Test', body='A title\n<!-- cbbg-candidate-run: 42 -->',
+                       assets=[dict(name='test.jar', id=56, digest=digest, state='uploaded', size=3)])
+        (self.root / 'pages.json').write_text(json.dumps([[], [release]]))
+        if changed:
+            release['body'] += ' edit'
+        (self.root / 'current.json').write_text(json.dumps(release))
+        launcher = self.root / 'gh'
+        launcher.write_text(
+            '#!/bin/bash\nset -eu\n[[ "$1" = api ]]\n'
+            'case "$*" in\n'
+            '  *"/releases?per_page=100"*) [[ "$*" == *--paginate* && "$*" == *--slurp* ]]; cat pages.json ;;\n'
+            '  *"/releases/assets/56"*) [[ "$*" == *application/octet-stream* ]]; printf abc ;;\n'
+            '  *"/releases/14"*) cat current.json ;;\n'
+            '  *) exit 1 ;;\nesac\n')
+        launcher.chmod(0o755)
+        self.env.update(PATH=str(self.root) + os.pathsep + os.environ['PATH'], RUNNER_TEMP=str(self.root))
+        return self.run_step('Verify draft assets')
+
+    def test_only_the_isolated_main_dry_run_can_read_the_draft(self):
+        workflow = (ROOT / '.github/workflows/publish.yml').read_text()
+        reader, rest = workflow.split('\n  preflight:', 1)
+        self.assertIn("inputs.dry_run && github.ref == 'refs/heads/main'", reader)
+        self.assertIn('contents: write', reader)
+        self.assertNotIn('uses:', reader)
+        self.assertNotIn('gradlew', reader)
+        workers, confirm = rest.split('\n  confirm-draft:', 1)
+        self.assertNotIn('contents: write', workers)
+        self.assertIn("inputs.dry_run && github.ref == 'refs/heads/main'", confirm)
+        self.assertIn('steps: *draft-steps', confirm)
+        self.assertIn('EXPECTED_DRAFT: ${{ needs.draft.outputs.snapshot }}', confirm)
+        self.assertIn('needs: [draft, publish]', confirm)
+        self.assertIn("needs.preflight.result == 'success'", workers)
+        self.assertIn("needs.draft.result == 'skipped'", workers)
+        self.assertEqual(rest.count('CBBG_VERIFIED_DRAFT: '), 3)
+        result = self.read_draft()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = Path(self.env['GITHUB_OUTPUT']).read_text().splitlines()
+        self.assertEqual(len(output), 1)
+        draft = json.loads(output[0].removeprefix('snapshot='))
+        self.assertEqual(draft['id'], 14)
+        self.assertEqual(draft['assets'][0]['name'], 'test.jar')
+        self.env['CBBG_VERIFIED_DRAFT'] = json.dumps(draft)
+        self.assertEqual(self.run_tag_check('missing-release', 'v1.4.0').returncode, 0)
+        self.assertNotEqual(self.run_tag_check('missing-tag', 'v1.4.0').returncode, 0)
+        self.env['DRY_RUN'] = 'false'
+        self.assertNotEqual(self.run_tag_check('missing-release', 'v1.4.0').returncode, 0)
+
+    def test_draft_reader_rejects_modified_or_missing_digests_and_concurrent_edits(self):
+        for kwargs in (dict(digest='sha256:' + '0' * 64), dict(digest=None), dict(changed=True)):
+            with self.subTest(kwargs=kwargs):
+                self.assertNotEqual(self.read_draft(**kwargs).returncode, 0)
+                self.assertFalse(Path(self.env['GITHUB_OUTPUT']).exists())
+
+    def test_draft_must_still_match_after_the_matrix(self):
+        result = self.read_draft()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = Path(self.env['GITHUB_OUTPUT']).read_text().strip().removeprefix('snapshot=')
+        self.env['EXPECTED_DRAFT'] = snapshot
+        self.assertEqual(self.run_step('Verify draft assets').returncode, 0)
+        data = json.loads(snapshot)
+        data['name'] = 'Different release'
+        self.env['EXPECTED_DRAFT'] = json.dumps(data, separators=(',', ':'))
+        self.assertNotEqual(self.run_step('Verify draft assets').returncode, 0)
+        self.assertNotEqual(self.read_draft(draft=False).returncode, 0)
+
+    def test_published_release_uses_the_regular_preflight(self):
+        result = self.read_draft(draft=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(Path(self.env['GITHUB_OUTPUT']).exists())
+
     def test_missing_tag_reports_exact_input_and_available_tags_before_checkout(self):
         result = self.run_tag_check('missing-tag', 'v1.4.2-mc26.2-fabric')
         self.assertNotEqual(result.returncode, 0)
@@ -352,7 +425,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertEqual([{'jobs': [{'run_id': 123}]}],
                          json.loads((self.root / 'build/curseforge-resume-jobs.json').read_text()))
         workflow = (ROOT / '.github/workflows/publish.yml').read_text()
-        self.assertEqual(2, workflow.count('gh api --paginate --slurp'))
+        self.assertEqual(2, workflow.count('gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$RESUME_RUN/jobs?'))
 
     def test_confirmation_input_is_passed_as_data(self):
         self.env.update(RESUME_RUN='123', UNATTEMPTED_TARGETS='26.1-fabric;touch bad')
