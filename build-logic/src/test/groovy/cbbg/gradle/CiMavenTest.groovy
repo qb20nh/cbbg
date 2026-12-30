@@ -23,12 +23,21 @@ rootProject.name = 'routing'
         new File(directory, 'build.gradle').text = '''
 repositories {
     add(gradle.ext.forgePlugins)
+    maven {
+        name = 'ForgeLibraries'
+        url = 'https://maven.minecraftforge.net/'
+    }
     mavenCentral()
     gradlePluginPortal()
     withType(MavenArtifactRepository).configureEach { repo ->
         repo.url = uri("fixture/${repo.name}")
-        repo.setArtifactUrls([])
-        repo.metadataSources { artifact() }
+        repo.setArtifactUrls(repo.artifactUrls.findAll {
+            it.toString() == 'https://maven.minecraftforge.net/releases/'
+        }.collect { uri('fixture/ForgeReleases') })
+        repo.metadataSources {
+            mavenPom()
+            artifact()
+        }
     }
 }
 configurations { probe }
@@ -41,13 +50,15 @@ dependencies {
     probe 'org.cyclonedx:cyclonedx-core-java:1'
     probe 'fixture:fallback:1'
     probe 'net.minecraftforge:forgegradle:1'
+    probe 'cpw.mods:modlauncher:1'
     probe 'net.minecraftforge.gradle:net.minecraftforge.gradle.gradle.plugin:1'
     probe 'com.guardsquare:proguard-gradle:1'
 }
 tasks.register('verifyRouting') {
     doLast {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
-        assert origins == ['forgegradle-1.jar': 'ForgePlugins',
+        assert origins == ['forgegradle-1.jar': 'ForgeReleases',
+                'modlauncher-1.jar': 'ForgeReleases',
                 'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
                 'proguard-gradle-1.jar': 'MavenRepo',
                 'gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
@@ -60,7 +71,9 @@ tasks.register('verifyRouting') {
 }
 '''
         // The plugin repository must serve Forge itself, even when it also mirrors Central.
-        module('ForgePlugins', 'net/minecraftforge', 'forgegradle')
+        // Simulate a missing JAR after the mirror has already served the POM.
+        missingJar('ForgePlugins', 'net.minecraftforge', 'forgegradle')
+        missingJar('ForgeLibraries', 'cpw.mods', 'modlauncher')
         module('ForgePlugins', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
         module('ForgePlugins', 'com/guardsquare', 'proguard-gradle')
         module('MavenRepo', 'com/guardsquare', 'proguard-gradle')
@@ -82,6 +95,15 @@ tasks.register('verifyRouting') {
             args.addAll(['--init-script', init.absolutePath])
         }
         GradleRunner.create().withProjectDir(directory).withArguments(args).build()
+    }
+
+    private void missingJar(String repo, String group, String name) {
+        String path = group.replace('.', '/')
+        File pom = new File(directory, "fixture/${repo}/${path}/${name}/1/${name}-1.pom")
+        pom.parentFile.mkdirs()
+        pom.text = "<project><modelVersion>4.0.0</modelVersion><groupId>${group}</groupId>" +
+                "<artifactId>${name}</artifactId><version>1</version></project>"
+        module('ForgeReleases', path, name)
     }
 
     private void module(String repo, String group, String name) {

@@ -8,7 +8,7 @@ def excludePortalPlugins = {
     excludeModule('com.modrinth.minotaur', 'com.modrinth.minotaur.gradle.plugin')
     excludeModule('com.modrinth.minotaur', 'Minotaur')
 }
-def mirrorCentral = { repositories ->
+def routeRepositories = { repositories, boolean plugins ->
     repositories.withType(MavenArtifactRepository).whenObjectAdded { repo ->
         if (repo.name == 'MavenRepo' && repo.url.toString() == 'https://repo.maven.apache.org/maven2/') {
             repo.content(excludePortalPlugins)
@@ -21,18 +21,16 @@ def mirrorCentral = { repositories ->
                 url = central
                 content(excludePortalPlugins)
             }
+        } else if (repo.url.toString() == 'https://maven.minecraftforge.net/') {
+            if (plugins) {
+                // Keep unrelated plugin dependencies off Forge's Central mirror.
+                repo.content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
+            }
+            // The mirror can return a missing JAR even when its POM resolved.
+            repo.artifactUrls 'https://maven.minecraftforge.net/releases/'
         }
     }
 }
 
-beforeSettings { settings ->
-    def plugins = settings.pluginManagement.repositories
-    mirrorCentral(plugins)
-    // Forge Maven mirrors Central. Keep unrelated plugins and their dependencies off that mirror.
-    plugins.withType(MavenArtifactRepository).whenObjectAdded { repo ->
-        if (repo.url.toString() == 'https://maven.minecraftforge.net/') {
-            repo.content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
-        }
-    }
-}
-beforeProject { project -> mirrorCentral(project.repositories) }
+beforeSettings { settings -> routeRepositories(settings.pluginManagement.repositories, true) }
+beforeProject { project -> routeRepositories(project.repositories, false) }
