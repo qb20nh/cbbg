@@ -1,6 +1,7 @@
 package cbbg.gradle
 
 import groovy.json.JsonOutput
+import org.apache.tools.ant.util.LineOrientedOutputStream
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
@@ -42,6 +43,19 @@ abstract class CodeqlScan extends DefaultTask {
 
     @Inject abstract WorkerExecutor getWorkers()
     @Inject abstract FileSystemOperations getFiles()
+
+    private static class WorkerLog extends LineOrientedOutputStream {
+        private final String prefix
+
+        WorkerLog(String prefix) {
+            this.prefix = prefix
+        }
+
+        @Override
+        protected void processLine(String line) {
+            Logging.getLogger(CodeqlScan).lifecycle('{} {}', prefix, line)
+        }
+    }
 
     abstract static class Pending implements BuildService<BuildServiceParameters.None> {
         final Queue<Map> targets = new ConcurrentLinkedQueue<>()
@@ -110,12 +124,12 @@ abstract class CodeqlScan extends DefaultTask {
         groups
     }
 
-    // Approximate ten-second units from six hosted scans, excluding query time.
+    // Relative costs from hosted traces, including the cold preparation of legacy Forge.
     static int cost(Map target) {
         switch (target.buildProfile) {
-            case 'forge-classic': return 13
+            case 'forge-classic': return 14
             case FORGE_MODERN: return 12
-            case 'forge-legacy': return 11
+            case 'forge-legacy': return 18
             case 'legacy-fabric':
             case 'fabric-classic':
             case 'fabric-upstream': return 8
@@ -174,7 +188,7 @@ abstract class CodeqlScan extends DefaultTask {
                 }
             }
             Map job = [root: source, output: output, executable: executable, target: target,
-                       javaHome: javaHome, offline: offline, windows: windows]
+                       javaHome: javaHome, offline: offline, windows: windows, batch: number]
             if (parallel) {
                 pending.get().targets.add(job)
             } else {
@@ -229,32 +243,42 @@ abstract class CodeqlScan extends DefaultTask {
         File database = new File(output, 'databases/' + target.id)
         database.parentFile.mkdirs()
         File report = new File(reports, target.id + '.sarif')
-        Logging.getLogger(CodeqlScan).lifecycle(
-                'CodeQL: {} ({}) cpu={}', target.id, target.buildProfile, cpu)
-        def run = { List<String> args ->
-            execOperations.exec { spec ->
-                spec.workingDir root
-                spec.environment 'JAVA_HOME', javaHome.absolutePath
-                spec.commandLine(cpu == null ? args : ['taskset', '--cpu-list', cpu.toString()] + args)
-            }.assertNormalExitValue()
+        def log = Logging.getLogger(CodeqlScan)
+        String label = cpu == null ? target.id : "B${job.batch} CPU${cpu} ${target.id}"
+        log.lifecycle('[{}] CodeQL: {} ({})', label, target.id, target.buildProfile)
+        def run = { String stage, List<String> args ->
+            String prefix = "[${label} ${stage}]"
+            try (def out = new WorkerLog(prefix); def err = new WorkerLog(prefix)) {
+                execOperations.exec { spec ->
+                    spec.workingDir root
+                    spec.environment 'JAVA_HOME', javaHome.absolutePath
+                    if (cpu != null) {
+                        spec.standardOutput = out
+                        spec.errorOutput = err
+                    }
+                    spec.commandLine(cpu == null ? args : ['taskset', '--cpu-list', cpu.toString()] + args)
+                }.assertNormalExitValue()
+            } catch (Exception failure) {
+                throw new GradleException(prefix + ' failed', failure)
+            }
         }
         List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
         if (target.buildProfile == 'forge-legacy') {
             // RFG compiles decompiled Minecraft as a prerequisite of CBBG. Keep only
             // that compiler invocation outside the trace, even on a cold runner.
-            run(gradleArgs + [':compilePatchedMcJava'])
+            run('prepare', gradleArgs + [':compilePatchedMcJava'])
             build.addAll(['-x', ':compilePatchedMcJava'])
         } else if (target.buildProfile == FORGE_MODERN) {
             // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
-            run(build + ['--dry-run'])
+            run('prepare', build + ['--dry-run'])
         }
-        run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
+        run('init', [executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
              '--source-root=' + root.absolutePath])
-        Logging.getLogger(CodeqlScan).lifecycle('Trace started {} cpu={}', target.id, cpu)
-        run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-        Logging.getLogger(CodeqlScan).lifecycle('Trace finished {} cpu={}', target.id, cpu)
-        run([executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
-        run([executable, DATABASE, 'analyze', database.absolutePath,
+        log.lifecycle('[{} trace] started', label)
+        run('trace', [executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+        log.lifecycle('[{} trace] finished', label)
+        run('finalize', [executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
+        run('analyze', [executable, DATABASE, 'analyze', database.absolutePath,
              'codeql/java-queries:codeql-suites/java-code-scanning.qls',
              '--format=sarif-latest', '--output=' + report.absolutePath,
              '--sarif-category=' + target.category, threads, ram])

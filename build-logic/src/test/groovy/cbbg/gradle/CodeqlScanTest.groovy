@@ -81,6 +81,7 @@ class CodeqlScanTest {
         assertThrows(GradleException) { CodeqlScan.batches(rows, 0) }
         assertThrows(GradleException) { CodeqlScan.batches(rows, 7) }
         assertTrue(batches*.size().max() - batches*.size().min() <= 1)
+        assertTrue(batches.every { batch -> batch.count { byId[it].buildProfile == 'forge-legacy' } <= 1 })
         def forgeCounts = batches.collect { batch ->
             catalog.select(batch.join(',')).count { it.buildProfile == 'forge-modern' }
         }
@@ -116,6 +117,7 @@ if 'PARALLEL' and 'compileJava' in args and '--dry-run' not in args:
     assert len(cpus) == 1 and '--max-workers=1' in args
     root = pathlib.Path.cwd()
     shared = pathlib.Path(os.environ['SCAN_TEST'])
+    print('partial-', end='', flush=True)
     (shared / ('started-' + root.name)).write_text(str(next(iter(cpus))))
     for _ in range(200):
         if len(list(shared.glob('started-*'))) >= 4:
@@ -123,6 +125,8 @@ if 'PARALLEL' and 'compileJava' in args and '--dry-run' not in args:
         time.sleep(0.05)
     else:
         sys.exit('Four independent builds did not overlap')
+    print(root.name)
+    print('tail-' + root.name, end='', file=sys.stderr)
     (root / 'exclusive-output').touch(exist_ok=False)
 with open('gradle.jsonl', 'a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
@@ -183,13 +187,17 @@ elif args[1] == 'analyze':
         assertEquals(0, new ProcessBuilder('git', 'init', '-q').directory(root).start().waitFor())
         assertEquals(0, new ProcessBuilder('git', 'add', '.').directory(root).start().waitFor())
         def gradle = runner(root).withEnvironment(System.getenv() + [SCAN_TEST: root.absolutePath])
-        gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1', '-PcodeqlParallel=true']).build()
+        def result = gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1', '-PcodeqlParallel=true']).build()
         def markers = root.listFiles().findAll { it.name.startsWith('started-') }
         assertEquals(4, markers*.text.toSet().size())
         def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
         def plan = new JsonSlurper().parse(new File(root, '.gradle/codeql-results/plan.json'))
         assertEquals(plan*.id.toSet(), markers.collect { it.name.substring(8) }.toSet())
         plan.each { target ->
+            String cpu = new File(root, 'started-' + target.id).text
+            String prefix = "[B1 CPU${cpu} ${target.id} trace]"
+            assertTrue(result.output.contains(prefix + ' partial-' + target.id))
+            assertTrue(result.output.contains(prefix + ' tail-' + target.id))
             def steps = calls.findAll { new File(it[2]).name == target.id }
             assertEquals(['init', 'trace-command', 'finalize', 'analyze'], steps.collect { it[1] })
             assertTrue(steps.takeRight(2).every { it.contains('--threads=1') })
