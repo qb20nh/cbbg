@@ -331,6 +331,41 @@ jobs:
             "-Ptarget=$TARGET_ID" "-PgithubOutput=$GITHUB_OUTPUT" \
             -Poutput=build/curseforge-main-plan.json planCurseForgeUploads
 
+      - name: Validate CurseForge files without uploading
+        if: inputs.services != 'modrinth'
+        id: curseforge_validation
+        uses: qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f # v4.2.0
+        with:
+          dry_run: 'true'
+          minecraft_project_type: mod
+          project_checks: 'false'
+          token: ${{ secrets.CF_API_TOKEN }}
+          project_id: ${{ steps.publication.outputs.cf_project_id }}
+          game_endpoint: minecraft
+          relations: ${{ steps.publication.outputs.cf_relations }}
+          file_path: ${{ steps.curseforge_main_plan.outputs.file_path }}
+          additional_files: ${{ steps.curseforge_main_plan.outputs.additional_files }}
+          parent_file_id: ${{ steps.curseforge_main_plan.outputs.parent_file_id }}
+          receipt: ${{ steps.curseforge_main_plan.outputs.receipt }}
+          manual_release: ${{ steps.curseforge_main_plan.outputs.manual_release }}
+          game_versions: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.publication.outputs.cf_game_versions || '' }}
+          release_type: ${{ steps.publication.outputs.cf_release_type }}
+          display_name: ${{ steps.curseforge_main_plan.outputs.display_name }}
+          changelog: ${{ steps.publication.outputs.cf_changelog }}
+          changelog_type: markdown
+
+      - name: Require a successful CurseForge dry run
+        if: inputs.services != 'modrinth'
+        env:
+          VALIDATION_STATUS: ${{ steps.curseforge_validation.outputs.validation_status }}
+          FILE_ID: ${{ steps.curseforge_validation.outputs.id }}
+          RECEIPT: ${{ steps.curseforge_validation.outputs.receipt }}
+        run: |
+          if [[ "$VALIDATION_STATUS" != 'passed' || -n "$FILE_ID" || -n "$RECEIPT" ]]; then
+            echo "::error::CurseForge validation must pass without uploading files or writing a receipt."
+            exit 1
+          fi
+
       - name: Validate or publish to Modrinth
         if: inputs.services != 'curseforge'
         env:
@@ -360,14 +395,15 @@ jobs:
       - name: Upload main file to CurseForge
         if: ${{ !inputs.dry_run && inputs.services != 'modrinth' && steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.curseforge_main_plan.outputs.receipt == '' }}
         id: curseforge_main_upload
-        uses: qb20nh/curseforge-upload@0df376b40e06d7ae5a48c20c7b45105e2c864438
+        uses: qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f # v4.2.0
         with:
+          dry_run: ${{ inputs.dry_run }}
           token: ${{ secrets.CF_API_TOKEN }}
           project_id: ${{ steps.publication.outputs.cf_project_id }}
           game_endpoint: minecraft
           relations: ${{ steps.publication.outputs.cf_relations }}
           file_path: ${{ steps.curseforge_main_plan.outputs.file_path }}
-          manual_release: 'false'
+          manual_release: ${{ steps.curseforge_main_plan.outputs.manual_release }}
           game_versions: ${{ steps.publication.outputs.cf_game_versions }}
           release_type: ${{ steps.publication.outputs.cf_release_type }}
           display_name: ${{ steps.curseforge_main_plan.outputs.display_name }}
@@ -408,8 +444,9 @@ jobs:
       - name: Upload to CurseForge
         if: ${{ !inputs.dry_run && inputs.services != 'modrinth' }}
         id: curseforge_upload
-        uses: qb20nh/curseforge-upload@0df376b40e06d7ae5a48c20c7b45105e2c864438
+        uses: qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f # v4.2.0
         with:
+          dry_run: ${{ inputs.dry_run }}
           token: ${{ secrets.CF_API_TOKEN }}
           project_id: ${{ steps.publication.outputs.cf_project_id }}
           game_endpoint: minecraft
@@ -436,8 +473,10 @@ jobs:
         env:
           RELEASE_MODE: ${{ steps.curseforge_plan.outputs.manual_release }}
         run: |
-          if [[ "$RELEASE_MODE" == 'false' ]]; then
-            echo "CurseForge accepted the main file and its attachments for automatic publication after approval." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$RELEASE_MODE" == 'true' ]]; then
+            echo "CurseForge accepted files with manual release requested. Check the mod and its attachments in the dashboard before releasing them." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$RELEASE_MODE" == 'false' ]]; then
+            echo "Resumed a previous upload configured for automatic publication after approval." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Resumed the previous upload with its original release settings. Previously held files still need dashboard release." >> "$GITHUB_STEP_SUMMARY"
           fi

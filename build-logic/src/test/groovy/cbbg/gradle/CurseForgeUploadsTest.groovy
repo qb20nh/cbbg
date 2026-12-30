@@ -56,7 +56,7 @@ class CurseForgeUploadsTest {
         assertEquals(['sources.jar', 'evidence.jar'],
                 result.additional_files.readLines().collect { new File(it).name })
         assertEquals('', result.receipt)
-        assertEquals('false', result.manual_release)
+        assertEquals('true', result.manual_release)
     }
 
     @Test
@@ -67,23 +67,23 @@ class CurseForgeUploadsTest {
         assertEquals(new File(directory, 'sources.jar').absolutePath, result.file_path)
         assertEquals([new File(directory, 'evidence.jar').absolutePath], result.additional_files.readLines())
         assertFalse(result.additional_files.contains('artifact.jar'))
-        assertEquals('false', result.manual_release)
+        assertEquals('true', result.manual_release)
     }
 
     @Test
-    void mainPlanAndAcceptedMainSelectOnlyAutomaticAttachments() {
+    void acceptedMainSelectsOnlyAttachmentsForManualRelease() {
         write(new File(receipts, 'curseforge-main-plan.json'), plan())
         legacy()
         Map attachments = plan(true)
         assertEquals('9126989', attachments.parent_file_id)
-        assertEquals('false', attachments.manual_release)
+        assertEquals('true', attachments.manual_release)
         assertEquals('sources.jar', new File(attachments.file_path).name)
         write(new File(receipts, 'curseforge-plan.json'), attachments)
         write(new File(receipts, 'curseforge-action-receipt.json'), [parentID: 9126989])
         Map resumed = plan(true)
         assertEquals(attachments.file_path, resumed.file_path)
         assertEquals(attachments.additional_files, resumed.additional_files)
-        assertEquals('false', resumed.manual_release)
+        assertEquals('true', resumed.manual_release)
         assertFalse(resumed.additional_files.contains('artifact.jar'))
     }
 
@@ -131,7 +131,7 @@ class CurseForgeUploadsTest {
             Map selected = CurseForgeUploads.plan(metadataFile, receipts, directory, record.targets[0], true)
             assertEquals((123 + index).toString(), selected.parent_file_id)
             assertEquals(record.sources.path, new File(selected.file_path).name)
-            assertEquals('false', selected.manual_release)
+            assertEquals('true', selected.manual_release)
             assertFalse(selected.additional_files.contains('utilities'))
             assertFalse(selected.additional_files.contains('library'))
         }
@@ -249,8 +249,10 @@ class CurseForgeUploadsTest {
     @Test
     void confirmedPlanCanResumeWhenTheUploaderWasSkipped() {
         Map original = plan()
+        original.manual_release = 'false'
         write(new File(receipts, 'curseforge-plan.json'), original)
         Map result = plan(true, true, skippedUpload())
+        assertEquals('true', result.manual_release)
         assertEquals(original.file_path, result.file_path)
         assertEquals(original.additional_files, result.additional_files)
         assertEquals('', result.parent_file_id)
@@ -308,6 +310,16 @@ class CurseForgeUploadsTest {
     @Test
     void unattemptedConfirmationRequiresResumeMode() {
         assertThrows(GradleException) { plan(false, true) }
+    }
+
+    @Test
+    void resumePreservesThePolicyOfAnExistingAttachmentReceipt() {
+        legacy()
+        Map original = plan()
+        original.manual_release = 'false'
+        write(new File(receipts, 'curseforge-plan.json'), original)
+        write(new File(receipts, 'curseforge-action-receipt.json'), [parentID: 9126989])
+        assertEquals('false', plan(true).manual_release)
     }
 
     @Test
