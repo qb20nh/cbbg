@@ -389,7 +389,7 @@ jobs:
   dependency-submission:
     if: >-
       !cancelled() && github.event_name == 'push' && needs.selection.result == 'success' &&
-      needs.selection.outputs.build == 'true'
+      needs.selection.outputs.build == 'true' && needs.build.result == 'success'
     needs: [selection, build]
     runs-on: ubuntu-latest
     permissions:
