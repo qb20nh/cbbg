@@ -71,6 +71,16 @@ def routeRepositories = { repositories, boolean plugins ->
 beforeSettings { settings -> routeRepositories(settings.pluginManagement.repositories, true) }
 beforeProject { project ->
     routeRepositories(project.repositories, false)
+    // Forge EventBus 6.0.3 requests 10.0.+. The NeoForge mirror also lists a NeoForge-only 10.0.10.
+    if (project.name == 'cbbg-forge-classic') {
+        project.configurations.configureEach {
+            resolutionStrategy.eachDependency { dependency ->
+                if (dependency.requested.toString() == 'cpw.mods:modlauncher:10.0.+') {
+                    dependency.useVersion '10.0.9'
+                }
+            }
+        }
+    }
     // JarJar 0.2.3 otherwise downloads this worker directly, outside Gradle's repositories.
     project.pluginManager.withPlugin('net.minecraftforge.jarjar') {
         project.tasks.configureEach { task ->

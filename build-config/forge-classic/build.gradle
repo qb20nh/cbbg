@@ -38,6 +38,10 @@ minecraft {
     mappings channel: 'official', version: target.minecraft
 }
 if (System.getenv('GITHUB_ACTIONS') == 'true' && !gradle.startParameter.offline) {
+    // Generate ForgeGradle's own cache sidecars only after verifying the SHA-256 pins.
+    cbbg.gradle.ForgeMavenizerCache.prepareClassicMcp(repositoryRoot, gradle.gradleUserHomeDir, target).each {
+        net.minecraftforge.gradle.common.util.Utils.updateHash(it)
+    }
     File typeTools = cbbg.gradle.ForgeMavenizerCache.prepareTypeTools(repositoryRoot, gradle.gradleUserHomeDir, target)
     if (typeTools) {
         repositories.exclusiveContent {

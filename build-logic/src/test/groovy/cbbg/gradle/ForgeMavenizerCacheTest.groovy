@@ -56,6 +56,94 @@ class ForgeMavenizerCacheTest {
         server.stop(0)
     }
 
+    private static final String MCP = 'de/oceanlabs/mcp/mcp_config/'
+    private static final String VERSION = '26.3-20260101.123456'
+    private static final String CONFIG = MCP + VERSION + '/mcp_config-' + VERSION + '.zip'
+
+    private void classicFixture() {
+        File pins = new File(directory, 'build-config/forge-classic/mcp.sha256')
+        pins.parentFile.mkdirs()
+        pins.text = "${SHA256}  ${CONFIG}  26.3-66.1.9\n"
+    }
+
+    @Test
+    void downloadsOnlyThePinnedClassicConfigAndReusesEitherName() {
+        classicFixture()
+        URI source = repository('abc', 0, [], CONFIG)
+        File cache = new File(directory, 'caches/forge_gradle/maven_downloader')
+        File dated = new File(cache, CONFIG)
+        File alias = new File(cache, MCP + '26.3/mcp_config-26.3.zip')
+        def prepare = {
+            ForgeMavenizerCache.prepareClassicMcp(directory, directory, TARGET, source, source.resolve('sponge/'))
+        }
+        assertEquals([dated, alias] as Set, prepare().toSet())
+        assertEquals('/sponge/' + CONFIG, lastPath)
+        assertEquals('abc', alias.text)
+        assertTrue(dated.delete())
+        prepare()
+        assertEquals('abc', dated.text)
+        assertTrue(alias.delete())
+        prepare()
+        assertEquals('abc', alias.text)
+        assertEquals(1, requests)
+        alias.text = 'wrong'
+        assertThrows(GradleException) { prepare() }
+        assertEquals(1, requests)
+    }
+
+    @Test
+    void checksTheMappingCopyThatMinecraftRepoCanReadWithoutResolving() {
+        classicFixture()
+        URI source = repository('abc', 0, [], CONFIG)
+        File consumed = new File(directory, 'caches/forge_gradle/minecraft_repo/versions/26.3/mcp.zip')
+        consumed.parentFile.mkdirs()
+        consumed.text = 'stale'
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepareClassicMcp(directory, directory, TARGET, source, source)
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
+        assertEquals(0, requests)
+        assertEquals('stale', consumed.text)
+    }
+
+    @Test
+    void rejectsUnexpectedClassicPinsAndUnpinnedForgeUpdates() {
+        classicFixture()
+        assertThrows(GradleException) {
+            ForgeMavenizerCache.classicInputs(directory, TARGET + [dependencies: [forge: '66.1.10']])
+        }
+        File pins = new File(directory, 'build-config/forge-classic/mcp.sha256')
+        pins << "${SHA256}  de/oceanlabs/mcp/mcinjector/../other.jar  26.3-66.1.9\n"
+        assertThrows(GradleException) { ForgeMavenizerCache.classicInputs(directory, TARGET) }
+    }
+
+    @Test
+    void neverImportsTheWrongClassicMappingsOnFallback() {
+        classicFixture()
+        URI source = repository('different', 0, [404], CONFIG)
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepareClassicMcp(directory, directory, TARGET, source, source.resolve('sponge/'))
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
+        assertEquals('/' + CONFIG, lastPath)
+        assertEquals(2, requests)
+        assertFalse(new File(directory, 'caches/forge_gradle/maven_downloader/' + CONFIG).exists())
+    }
+
+    @Test
+    void selectsTheMcpInputsOfEachSupportedClassicForgeVersion() {
+        File root = new File(System.getProperty('cbbg.repository'))
+        def targets = CandidateFiles.read(new File(root, 'targets.json')).targets
+        def classic = targets.findAll { it.implemented && it.buildProfile == 'forge-classic' }
+        assertFalse(classic.empty)
+        classic.each { target ->
+            def paths = ForgeMavenizerCache.classicInputs(root, target).keySet()
+            assertEquals(1, paths.count { it.startsWith(MCP + target.minecraft + '-') })
+            assertEquals(target.minecraft == '1.16.5', paths.contains(
+                    'de/oceanlabs/mcp/mcinjector/3.8.0/mcinjector-3.8.0-fatjar.jar'))
+        }
+    }
+
     @Test
     void leavesTheCentralTypeToolsVersionAlone() {
         fixture('net/jodah/typetools/0.6.3/typetools-0.6.3.jar')
