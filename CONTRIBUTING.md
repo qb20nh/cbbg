@@ -252,9 +252,14 @@ CurseForge uploads. The publisher uses tools from its workflow revision and
 source from the release tag. It verifies an immutable release and uploads its existing JARs. Modrinth
 retries compare remote metadata and file hashes. For each Minecraft artifact,
 CurseForge uploads the mod, saves its ID, then uploads its sources and evidence
-as attachments. Each file publishes automatically after approval; the mod may
-appear before its attachments. Standalone library and utilities files stay on GitHub.
-Retries of previously held uploads retain their original release settings.
+as attachments. New uploads request manual release for each file. Check all
+three files in the CurseForge dashboard before releasing them. Standalone
+library and utilities files stay on GitHub.
+
+The CurseForge dry run checks the JARs, evidence ZIP and any saved receipt
+against the upload plan. It reads the live version catalog without sending
+files. It cannot confirm upload permission, file acceptance or moderation.
+A retry with a saved receipt keeps the original release settings.
 To resume, dispatch Publish with `curseforge_resume_run` set to the previous
 run ID. Saved receipts retain accepted file IDs and validate the submitted files
 and metadata. An uncertain response requires dashboard reconciliation before

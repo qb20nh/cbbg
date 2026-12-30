@@ -210,22 +210,46 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
                    if 'uses: qb20nh/curseforge-upload@' in step]
         identifiers = [next(line.strip()[4:] for line in step.splitlines()
                             if line.strip().startswith('id: ')) for step in uploads]
-        self.assertEqual(identifiers, ['curseforge_main_upload', 'curseforge_upload'])
-        main, step = uploads
-        self.assertIn("manual_release: 'false'", main)
+        self.assertEqual(identifiers, ['curseforge_validation', 'curseforge_main_upload', 'curseforge_upload'])
+        validation, main, step = uploads
+        self.assertIn("if: inputs.services != 'modrinth'", validation)
+        self.assertIn("dry_run: 'true'", validation)
+        self.assertIn('minecraft_project_type: mod', validation)
+        self.assertIn("project_checks: 'false'", validation)
+        self.assertNotIn('curseforge_api_key:', workflow)
+        for field in ('file_path', 'additional_files', 'parent_file_id', 'receipt', 'manual_release', 'display_name'):
+            self.assertIn(field + ': ${{ steps.curseforge_main_plan.outputs.' + field + ' }}', validation)
+        self.assertIn("game_versions: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.publication.outputs.cf_game_versions || '' }}", validation)
+        self.assertLess(workflow.index('Require a successful CurseForge dry run'),
+                        workflow.index('Validate or publish to Modrinth'))
+        self.assertIn('manual_release: ${{ steps.curseforge_main_plan.outputs.manual_release }}', main)
         self.assertNotIn('additional_files:', main)
         self.assertIn("steps.curseforge_main_plan.outputs.parent_file_id == ''", main)
         self.assertIn("steps.curseforge_main_plan.outputs.receipt == ''", main)
-        self.assertIn('!inputs.dry_run', step)
         self.assertIn('additional_files: ${{ steps.curseforge_plan.outputs.additional_files }}', step)
         self.assertIn('parent_file_id: ${{ steps.curseforge_plan.outputs.parent_file_id }}', step)
         self.assertIn('receipt: ${{ steps.curseforge_plan.outputs.receipt }}', step)
         self.assertIn('manual_release: ${{ steps.curseforge_plan.outputs.manual_release }}', step)
         self.assertIn("game_versions: ${{ steps.curseforge_plan.outputs.parent_file_id == '' && steps.publication.outputs.cf_game_versions || '' }}", step)
-        for upload in uploads:
-            self.assertIn('qb20nh/curseforge-upload@0df376b40e06d7ae5a48c20c7b45105e2c864438', upload)
+        for upload in (main, step):
+            self.assertIn('!inputs.dry_run', upload)
+            self.assertIn('dry_run: ${{ inputs.dry_run }}', upload)
+        for invocation in uploads:
+            self.assertIn('qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f', invocation)
         publisher = (ROOT / 'build-config/publishing/build.gradle').read_text()
         self.assertIn('Publication.requireUploadAllowed(CandidateFiles.read(metadataFile))', publisher)
+
+    def test_curseforge_validation_fails_closed_before_upload(self):
+        workflow = (ROOT / '.github/workflows/publish.yml').read_text()
+        for field in ('validation_status', 'id', 'receipt'):
+            self.assertIn('steps.curseforge_validation.outputs.' + field, workflow)
+        for status, file_id, receipt, expected in [('passed', '', '', 0), ('', '', '', 1),
+                                                    ('failed', '', '', 1), ('passed', '1', '', 1),
+                                                    ('passed', '', 'receipt.json', 1)]:
+            with self.subTest(status=status, file_id=file_id, receipt=receipt):
+                self.env.update(VALIDATION_STATUS=status, FILE_ID=file_id, RECEIPT=receipt)
+                result = self.run_step('Require a successful CurseForge dry run')
+                self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_modrinth_dry_run_uses_isolated_publisher_and_tagged_source(self):
         result = self.run_step('Validate or publish to Modrinth')
@@ -297,7 +321,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertIn('needs: preflight', publish)
         self.assertIn('matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}', publish)
         self.assertIn('fail-fast: false', publish)
-        self.assertIn('max-parallel: 1', publish)
+        self.assertIn('max-parallel: ${{ inputs.dry_run && 4 || 1 }}', publish)
         self.assertIn('name: Recheck publication', publish)
         self.assertIn('name: publication-${{ inputs.tag }}-${{ inputs.services }}-${{ matrix.target }}', publish)
         self.assertEqual(workflow.count('ref: ${{ github.workflow_sha }}'), 2)
@@ -359,7 +383,17 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertIn('-PcurseforgeResumeRun=456', args)
         self.assertIn('-PcurseforgeUnattemptedTargets=26.3-fabric', args)
 
-    def test_summary_distinguishes_automatic_publication_from_prior_held_uploads(self):
+    def test_summary_describes_the_hold_request_without_claiming_approval(self):
+        self.env['RELEASE_MODE'] = 'true'
+        result = self.run_step('Summarize CurseForge upload')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = (self.root / 'summary').read_text()
+        self.assertIn('manual release requested', summary)
+        self.assertIn('dashboard', summary)
+        self.assertNotIn('automatic publication', summary)
+        self.assertNotIn('Resumed', summary)
+
+    def test_summary_preserves_the_release_policy_of_earlier_receipts(self):
         self.env['RELEASE_MODE'] = 'false'
         result = self.run_step('Summarize CurseForge upload')
         self.assertEqual(result.returncode, 0, result.stderr)
