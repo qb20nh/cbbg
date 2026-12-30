@@ -21,15 +21,11 @@ TOOL_ONLY = {
     "org.apache.maven.resolver", "org.checkerframework", "org.cyclonedx", "org.eclipse.jgit",
     "org.eclipse.platform", "org.jetbrains.kotlin", "org.xmlresolver",
 }
-# All twelve sampled package graphs also used 42 identical library JARs.
-# Share those first. Older owner archives and targets that need other versions
-# can still supply them. Only verified matches leave the live cache before staging.
-SHARED = TOOL_ONLY | {
-    "com.fasterxml.jackson.dataformat", "com.github.ben-manes.caffeine", "com.google.inject",
-    "com.squareup.okhttp3", "com.squareup.okio", "dev.equo.ide", "info.picocli",
-    "org.apache.logging.log4j", "org.codehaus.plexus", "org.codehaus.woodstox",
-    "org.eclipse.sisu", "org.junit.jupiter", "org.junit.platform", "org.yaml",
-}
+# Only share additional libraries seen in every sampled package and checked
+# against Maven Central. Other versions and classifiers stay with their target.
+SHARED = {name: sha for sha, name in (
+    line.split() for line in Path(__file__).with_name("gradle-shared.sha256").read_text().splitlines()
+)}
 # Observed package extras reached 164 MiB and batch dependency archives 461 MiB.
 # Bound new immutable uploads. Any excess stays available to setup-gradle.
 INDEX_LIMIT = 4 * 1024**2
@@ -45,7 +41,7 @@ def key(scope, targets):
     files = ["gradle/wrapper/gradle-wrapper.properties", "build-logic/build.gradle",
              "gradle/ci-maven.init.gradle"]
     if scope == "tools":
-        inputs.append(sorted(SHARED))
+        inputs.extend([sorted(TOOL_ONLY), SHARED])
     if scope in ("tools", "java"):
         quality = Path("build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy")
         inputs.extend(line.strip() for line in quality.read_text().splitlines() if "_VERSION =" in line)
@@ -77,9 +73,15 @@ def key(scope, targets):
     print(f"{scope}=cbbg-modules-v1-{scope}-{digest}")
 
 
+def coordinate(path):
+    group, module, version, _, name = path.parts[-5:]
+    return f"{group}/{module}/{version}/{name}"
+
+
 def eligible(path, root, scope):
     parts = path.relative_to(root).parts
-    if (len(parts) != 5 or (scope == "tools" and parts[0] not in SHARED)
+    if (len(parts) != 5
+            or (scope == "tools" and parts[0] not in TOOL_ONLY and coordinate(path) not in SHARED)
             or (scope == "owner" and parts[0] in TOOL_ONLY)):
         return False
     return (re.fullmatch("[0-9a-f]{1,40}", parts[3]) and path.suffix == ".jar"
@@ -98,7 +100,9 @@ def digest(path):
     full = identity.hexdigest()
     if path.parent.name not in (full, full.lstrip("0") or "0"):
         return None
-    return checksum.hexdigest()
+    sha = checksum.hexdigest()
+    # Check the repository pin even if an older target archive supplies the file.
+    return sha if SHARED.get(coordinate(path), sha) == sha else None
 
 
 def stage(scope, cache_key):
@@ -142,7 +146,8 @@ def move(source, destination):
 def transfer(scope, cache_key, restore):
     root = archive(scope)
     index = root / "index.json"
-    if not index.is_file() or index.resolve() != index.absolute() or index.stat().st_size > INDEX_LIMIT:
+    if (not index.is_file() or index.resolve() != index.absolute()
+            or index.stat().st_nlink != 1 or index.stat().st_size > INDEX_LIMIT):
         raise ValueError("Invalid index")
     data = json.loads(index.read_bytes())
     if not isinstance(data, dict) or data.get("key") != cache_key or not isinstance(data.get("files"), dict):
@@ -169,8 +174,9 @@ def transfer(scope, cache_key, restore):
         # and check every destination before importing any of this archive.
         for name in verified:
             target = destination / name
-            if target.resolve() != target.absolute():
-                raise ValueError("Linked Gradle cache path")
+            if target.resolve() != target.absolute() or any(
+                    parent.exists() and not parent.is_dir() for parent in target.parents[:5]):
+                raise ValueError("Invalid Gradle cache path")
             if target.exists() and (not eligible(target, destination, scope)
                                     or target.stat().st_size != (source / name).stat().st_size
                                     or digest(target) != files[name]):
