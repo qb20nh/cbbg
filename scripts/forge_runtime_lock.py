@@ -97,6 +97,18 @@ def verify_forge_1165(command, installer_profile):
             raise ValueError(f'Duplicate Forge 1.16.5 launch argument: {option}')
 
 
+def resolve_inherited_client(runtime, installed, entries):
+    profile = installed['id']
+    parent = installed['inheritsFrom']
+    # Later 1.12.2 installers omit "jar". The launcher then names a nonexistent child
+    # JAR instead of the inherited client, leaving Forge without Minecraft classes.
+    child = runtime / 'versions' / profile / f'{profile}.jar'
+    client = runtime / 'versions' / parent / f'{parent}.jar'
+    if ('jar' not in installed and 'downloads' not in installed and str(child) in entries
+            and not child.exists() and not child.is_symlink() and str(client) not in entries):
+        entries[entries.index(str(child))] = str(client)
+
+
 def launchwrapper_command(runtime, profile, command):
     """Resolve inherited game files and omit native-only Maven placeholders."""
     runtime = Path(runtime).absolute()
@@ -114,14 +126,8 @@ def launchwrapper_command(runtime, profile, command):
     result = list(command)
     index = result.index('-cp') + 1
     entries = result[index].split(os.pathsep)
-    # Later 1.12.2 installers omit "jar". The launcher then names a nonexistent child
-    # JAR instead of the inherited client, leaving Forge without Minecraft classes.
-    child = runtime / 'versions' / profile / f'{profile}.jar'
-    client = runtime / 'versions' / parent / f'{parent}.jar'
     installed = metadata[f'versions/{profile}/{profile}.json']
-    if ('jar' not in installed and 'downloads' not in installed and str(child) in entries
-            and not child.exists() and not child.is_symlink() and str(client) not in entries):
-        entries[entries.index(str(child))] = str(client)
+    resolve_inherited_client(runtime, installed, entries)
     result[index] = os.pathsep.join(path for path in entries if path not in placeholders)
     native = runtime / 'versions' / parent / 'natives'
     return [f'-Djava.library.path={native}' if arg.startswith('-Djava.library.path=') else arg for arg in result]

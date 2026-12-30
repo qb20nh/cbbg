@@ -71,8 +71,23 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         resolved = launchwrapper_command(self.runtime, profile, command)
         self.assertEqual(resolved[2], self.paths('libraries/other.jar', parent))
         self.assertEqual(launchwrapper_command(self.runtime, profile, resolved), resolved)
+        both = ['java', '-cp', self.paths(child, parent)]
+        self.assertEqual(launchwrapper_command(self.runtime, profile, both), both)
         self.write(child, 'Installed client')
         self.assertEqual(launchwrapper_command(self.runtime, profile, command), command)
+
+    def test_launchwrapper_preserves_explicit_client_and_dangling_symlink(self):
+        profile = '1.12.2-forge-14.23.5.2864'
+        child = f'versions/{profile}/{profile}.jar'
+        self.write('versions/1.12.2/1.12.2.json', json.dumps({'id': '1.12.2', 'libraries': []}))
+        command = ['java', '-cp', self.paths(child)]
+        for fields in ({'jar': profile}, {'downloads': {}}, {}):
+            with self.subTest(fields=fields):
+                metadata = {'id': profile, 'inheritsFrom': '1.12.2', **fields}
+                self.write(f'versions/{profile}/{profile}.json', json.dumps(metadata))
+                if not fields:
+                    (self.runtime / child).symlink_to('missing.jar')
+                self.assertEqual(launchwrapper_command(self.runtime, profile, command), command)
 
     def test_launchwrapper_locks_native_files_and_requires_exact_tweaker(self):
         launcher = 'net.minecraft.launchwrapper.Launch'
