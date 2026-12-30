@@ -107,6 +107,10 @@ if (renderPearl) {
             new File(repositoryRoot, "adapters/minecraft/${minecraftSmoke}/src/packagedSmoke/java"))
 }
 
+if (System.getenv('GITHUB_ACTIONS') == 'true' && !gradle.startParameter.offline) {
+    cbbg.gradle.ForgeMavenizerCache.prepare(repositoryRoot, gradle.gradleUserHomeDir, target)
+}
+
 repositories {
     minecraft.mavenizer(it)
     maven fg.forgeMaven
