@@ -118,9 +118,8 @@ versionRange = "[1,)"
     def test_catalogs_reject_dtd_even_without_entities(self):
         catalog = Catalogs(self.base, offline=True)
         data = b'<metadata><versioning><versions><version>0.8.7</version></versions></versioning></metadata>'
-        with patch.object(catalog, 'read', return_value=b'<!DOCTYPE metadata>' + data):
-            with self.assertRaises(ValueError):
-                catalog.maven('fabric-api')
+        with patch.object(catalog, 'read', return_value=b'<!DOCTYPE metadata>' + data), self.assertRaises(ValueError):
+            catalog.maven('fabric-api')
         with patch.object(catalog, 'read', return_value=data):
             self.assertEqual({'0.8.7'}, catalog.maven('fabric-api'))
 

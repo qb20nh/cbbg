@@ -150,8 +150,6 @@ class Catalogs:
                 and any(a['name'] == f"+unimixins-all-{mc}-{row['tag_name']}.jar" for a in row['assets'])}
 
     def versions(self, target, dependency):
-        mc = target['minecraft']
-        deps = target['dependencies']
         if dependency == 'minecraft':
             data = json.loads(self.read('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'))
             return {row['id'] for row in data['versions'] if row['type'] == 'release' and STABLE.fullmatch(row['id'])}
@@ -162,6 +160,13 @@ class Catalogs:
             return self.fabric_loaders(target)
         if dependency in ('fabric', 'fabric-api'):
             return self.fabric_apis(target)
+        if dependency == 'unimixins':
+            return self.unimixins(target['minecraft'])
+        return self.maven_versions(target, dependency)
+
+    def maven_versions(self, target, dependency):
+        mc = target['minecraft']
+        deps = target['dependencies']
         if dependency == RESOURCE_LOADER:
             return {v for v in self.maven(dependency) if v.endswith('+' + mc) and STABLE.fullmatch(v)}
         if dependency in ('forge', 'early-neoforge'):
@@ -172,12 +177,10 @@ class Catalogs:
             return {v for v in self.maven(dependency) if v.startswith(prefix) and re.fullmatch(r'[\d.]+(-beta)?', v)}
         if dependency == 'language-loader' and target['loader'] == 'forge':
             # Forge publishes JavaFML with Forge's version. Early NeoForge uses the same ID.
-            releases = self.versions(target, 'forge')
+            releases = self.maven_versions(target, 'forge')
             if 'earlyNeoForge' in deps:
-                releases |= self.versions(target, 'early-neoforge')
+                releases |= self.maven_versions(target, 'early-neoforge')
             return releases
-        if dependency == 'unimixins':
-            return self.unimixins(mc)
         if dependency in ('mixinbooter', 'language-loader', 'mixinextras', 'mixinextras-forge'):
             return {v for v in self.maven(dependency) if STABLE.fullmatch(v)}
         raise ValueError('No version source for required dependency ' + dependency)
