@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="82" height="20" role="img" aria-label="NeoForge">
+  <title>NeoForge</title>
+  <rect width="82" height="20" rx="3" fill="#a93b0d"/>
+  <path fill="#212631" d="M3 0h19v20H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3Z"/>
+  <!-- Icon from https://raw.githubusercontent.com/neoforged/NeoForge/HEAD/src/main/resources/assets/neoforge/textures/gui/sprites/icon/neo_logo.png -->
+  <image x="3" y="2" width="15" height="15" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA8AAAAPCAYAAAA71pVKAAAA1klEQVR4Xq2SsQ3CQAxFswOiYQAKilCAlCmgYQIaRIvEGDAFLEFFyQAUiAVggTSpgr6lF/lyuauw9KWL7z/bZ6Uo/hm7zaqVUt/JkOl82Ju5LEsDfK7v7wLT9/0043VdmXRWLlsA4+NyM+i+XZp0Vo6CTBTBAK/jvP2cKpPOvtAgDIQ8jOSJYMCmru19wEDK6Y4CAUwBGaazRdBNUk53dA666y10GI0nXQcmUo6J5HU9wwI5sbDo3X7bGlHdJMbNblvBj8HiWBT5wa4+dIm5D2VBHx5IQT8gqDs0v391VgAAAABJRU5ErkJggg=="/>
+  <text x="52" y="14" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" fill="#fff">NeoForge</text>
+</svg>
