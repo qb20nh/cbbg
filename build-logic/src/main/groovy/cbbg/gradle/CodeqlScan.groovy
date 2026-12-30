@@ -213,6 +213,23 @@ abstract class CodeqlScan extends DefaultTask {
         logger.lifecycle('Analyzed {} distinct artifact builds', selected.size())
     }
 
+    private static void runStage(ExecOperations execOperations, File root, File javaHome, Integer cpu,
+                                 String prefix, List<String> args) {
+        try (def out = new WorkerLog(prefix); def err = new WorkerLog(prefix)) {
+            execOperations.exec { spec ->
+                spec.workingDir root
+                spec.environment 'JAVA_HOME', javaHome.absolutePath
+                if (cpu != null) {
+                    spec.standardOutput = out
+                    spec.errorOutput = err
+                }
+                spec.commandLine(cpu == null ? args : ['taskset', '--cpu-list', cpu.toString()] + args)
+            }.assertNormalExitValue()
+        } catch (GradleException failure) {
+            throw new GradleException(prefix + ' failed', failure)
+        }
+    }
+
     static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files) {
         File root = job.root
         File output = job.output
@@ -247,20 +264,7 @@ abstract class CodeqlScan extends DefaultTask {
         String label = cpu == null ? target.id : "B${job.batch} CPU${cpu} ${target.id}"
         log.lifecycle('[{}] CodeQL: {} ({})', label, target.id, target.buildProfile)
         def run = { String stage, List<String> args ->
-            String prefix = "[${label} ${stage}]"
-            try (def out = new WorkerLog(prefix); def err = new WorkerLog(prefix)) {
-                execOperations.exec { spec ->
-                    spec.workingDir root
-                    spec.environment 'JAVA_HOME', javaHome.absolutePath
-                    if (cpu != null) {
-                        spec.standardOutput = out
-                        spec.errorOutput = err
-                    }
-                    spec.commandLine(cpu == null ? args : ['taskset', '--cpu-list', cpu.toString()] + args)
-                }.assertNormalExitValue()
-            } catch (Exception failure) {
-                throw new GradleException(prefix + ' failed', failure)
-            }
+            runStage(execOperations, root, javaHome, cpu, "[${label} ${stage}]", args)
         }
         List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
         if (target.buildProfile == 'forge-legacy') {
