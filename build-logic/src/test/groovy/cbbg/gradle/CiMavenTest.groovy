@@ -23,6 +23,7 @@ configurations { probe }
 dependencies {
     probe 'net.ltgt.gradle:gradle-errorprone-plugin:1'
     probe 'org.cyclonedx:cyclonedx-gradle-plugin:1'
+    probe 'gradle.plugin.org.jetbrains.gradle.plugin.idea-ext:gradle-idea-ext:1'
     probe 'org.cyclonedx:cyclonedx-core-java:1'
     probe 'fixture:fallback:1'
 }
@@ -31,6 +32,7 @@ tasks.register('verifyRouting') {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
         assert origins == ['gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
                 'cyclonedx-gradle-plugin-1.jar': 'Gradle Central Plugin Repository',
+                'gradle-idea-ext-1.jar': 'Gradle Central Plugin Repository',
                 'cyclonedx-core-java-1.jar': 'MavenRepo', 'fallback-1.jar': 'MavenCentralFallback']
     }
 }
@@ -39,6 +41,7 @@ tasks.register('verifyRouting') {
         ['MavenRepo', 'MavenCentralFallback', 'Gradle Central Plugin Repository'].each { repo ->
             module(repo, 'net/ltgt/gradle', 'gradle-errorprone-plugin')
             module(repo, 'org/cyclonedx', 'cyclonedx-gradle-plugin')
+            module(repo, 'gradle/plugin/org/jetbrains/gradle/plugin/idea-ext', 'gradle-idea-ext')
             module(repo, 'org/cyclonedx', 'cyclonedx-core-java')
             if (repo != 'MavenRepo') module(repo, 'fixture', 'fallback')
         }

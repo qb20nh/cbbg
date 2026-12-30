@@ -3,6 +3,7 @@
 // would otherwise abort resolution before Gradle reaches the portal.
 def excludePortalPlugins = {
     excludeModule('net.ltgt.gradle', 'gradle-errorprone-plugin')
+    excludeModule('gradle.plugin.org.jetbrains.gradle.plugin.idea-ext', 'gradle-idea-ext')
     excludeModule('org.cyclonedx', 'cyclonedx-gradle-plugin')
 }
 def mirrorCentral = { repositories ->
