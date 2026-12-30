@@ -354,7 +354,8 @@ class ReleasePlugin implements Plugin<Project> {
             }
             def catalog = new TargetCatalog(CandidateFiles.parse(new StringReader(
                     run(['git', 'show', report.head + ':targets.json'], project.rootDir))) as Map)
-            report.ci = ChangeImpact.ci(catalog, report)
+            boolean submitGraphs = project.providers.environmentVariable('GITHUB_EVENT_NAME').orNull == 'push'
+            report.ci = ChangeImpact.ci(catalog, report, submitGraphs)
             List<String> selectedBuilds = report.ci.matrix.include*.id
             List<String> availableBuilds = catalog.matrix(catalog.defaults()*.id.join(','))*.id
             project.logger.lifecycle('Selected target builds: {}', selectedBuilds.join(', ') ?: 'none')
