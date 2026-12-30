@@ -38,32 +38,31 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Minecraft 1.7.10 — Forge
 
-- Install [UniMixins 0.3.0](https://modrinth.com/mod/unimixins/versions) or newer. Keep the original `+unimixins-all` filename. Forge 10.13.4.1614 passed with 0.3.0, 0.3.1 and 0.3.2.
+- On Minecraft 1.7.10 with Forge, CBBG needs [UniMixins](https://modrinth.com/mod/unimixins/versions) 0.3.0 or newer. For a manual install, put the `+unimixins-all` JAR in your `mods` folder, replacing any older UniMixins JAR. Keep the `+` so Forge loads UniMixins before CBBG.
 
 #### Minecraft 1.12.2 — Forge
 
-- Install [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer. Versions 11.17 and 12.8 passed on Forge 14.23.5.2847, 14.23.5.2851–14.23.5.2852 and 14.23.5.2854–14.23.5.2864. Forge 14.23.5.2847 also passed with 11.18 and 12.0 through 12.7.
+- On Minecraft 1.12.2 with Forge, CBBG needs [MixinBooter](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) 11.17 or newer. If your launcher didn’t install it, put the MixinBooter JAR next to CBBG in your `mods` folder, replacing any older copy of MixinBooter.
 
 #### Minecraft 1.20.1 — Forge
 
-- Use the Forge JAR for both Forge and early NeoForge. It passed on Forge 47.4.23 and NeoForge 47.1.106.
+- On Minecraft 1.20.1, use the Forge download of CBBG for both Forge and NeoForge.
 
 #### NeoForge
 
 - Added NeoForge builds with CBBG Lib included. Open CBBG settings from the Mods screen or, with compatible Sodium versions, from Video Settings.
-- You can update NeoForge within the same Minecraft version.
 
 #### Minecraft 1.21.11 — NeoForge
 
-- Requires NeoForge 21.11.48 or newer.
+- For Minecraft 1.21.11, use NeoForge 21.11.48 or newer.
 
 #### Minecraft 26.1.2 — NeoForge
 
-- Requires NeoForge 26.1.2.120 or newer.
+- For Minecraft 26.1.2, use NeoForge 26.1.2.120 or newer.
 
 #### Minecraft 26.2 — NeoForge
 
-- Requires NeoForge 26.2.0.93 or newer.
+- For Minecraft 26.2, use NeoForge 26.2.0.93 or newer.
 
 ### Changed
 
@@ -79,7 +78,7 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Minecraft 1.7.10, 1.12.2, 1.16.5 — Forge
 
-- If the driver cannot render to RGBA16F, CBBG tries RGB10_A2 on the main framebuffer when later passes can ignore its stored alpha. Otherwise it uses RGBA8. On fixed-point targets and OpenGL 2.0, CBBG generates noise without a texture. Check the log for the selected format.
+- If your graphics card can’t use CBBG’s usual color format, CBBG now switches to a compatible format automatically. You don’t need to change any settings.
 
 #### Minecraft 26.3, 26.4, 26.4.1
 
@@ -100,7 +99,7 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ### Deprecated
 
-- Removed RGBA32F from settings. CBBG still accepts old configuration files and API calls, logs RGBA32F requests and uses RGBA16F where supported.
+- The RGBA32F option is gone from settings. If your old configuration uses it, CBBG switches to RGBA16F where supported. You can keep your existing configuration file.
 
 ## [1.5.0] - 2026-10-07 <!-- [1.5.0-mc1.21.1-fabric] [1.5.0-mc1.21.11-fabric] [1.5.0-mc26.1-fabric] [1.5.0-mc26.1.1-fabric] [1.5.0-mc26.1.2-fabric] [1.5.0-mc26.2-fabric] [1.5.0-mc26.3-fabric] -->
 

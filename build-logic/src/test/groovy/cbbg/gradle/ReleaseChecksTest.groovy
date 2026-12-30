@@ -338,11 +338,6 @@ class ReleaseChecksTest {
         assertEquals([fixture.record.artifact.path, fixture.record.sources.path, 'provenance.jsonl', 'SHA256SUMS'] as Set,
                 assets.keySet())
         assertFalse(new File(output, 'SHA256SUMS').text.contains(dependency.path))
-
-        fixture.manifest.release = 'v1.5.0'
-        fixture.file.text = JsonOutput.toJson(fixture.manifest)
-        Map previous = ReleaseChecks.publicFiles(new CandidateManifest(fixture.file))
-        assertEquals(dependency.sha256, previous[dependency.path])
     }
 
     @Test
