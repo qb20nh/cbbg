@@ -1,159 +1,422 @@
-name: Build Dev JAR
-
-on:
-  workflow_dispatch:
-    inputs:
-      product:
-        description: Development artifact
-        required: true
-        type: choice
-        default: cbbg
-        options: [cbbg, lib]
-      targets:
-        description: Comma-separated target IDs; empty builds supported Dev JAR targets
-        required: false
-        type: string
-
+name: Verify isolated Forge preparations
+'on':
+  workflow_dispatch: {}
 permissions:
   contents: read
-
 jobs:
-  plan:
+  cold263:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: github.ref == 'refs/heads/ci/verify-shared-forge'
+    env:
+      TARGET_ID: 26.3-forge
+      PHASE: cold
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up build toolchains
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: |
+          8.0.512+9
+          17
+          21
+          25
+    - name: Register Java 8 for Gradle toolchain discovery
+      run: |
+        mkdir -p "$HOME/.jdks"
+        ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+    - name: Configure Maven Central mirror
+      run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+    - name: Cache Gradle dependencies
+      uses: gradle/actions/setup-gradle@v6.5.0
+      with:
+        cache-disabled: true
+    - name: Identify Forge preparation
+      id: forge
+      run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
+    - name: Restore Forge preparation one
+      id: forge_one
+      if: steps.forge.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+    - name: Verify exact hit status and prepare Minecraft
+      env:
+        HIT: ${{ steps.forge_one.outputs.cache-hit }}
+        KEY: ${{ steps.forge.outputs.key }}
+      run: |-
+        set -euo pipefail
+        dir="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        if [[ "$PHASE" == cold ]]; then
+          [[ "$HIT" != true && ! -d "$dir" ]]
+        else
+          [[ "$HIT" == true ]]
+          python3 .github/scripts/forge_cache.py restore "$KEY"
+          [[ -d "$dir" ]]
+        fi
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" compileJava --rerun-tasks --no-build-cache --dry-run | tee "$RUNNER_TEMP/prep.log"
+        grep -iE 'decompil|recompil|maveniz|took|completed in' "$RUNNER_TEMP/prep.log" | tail -30 || true
+    - name: Compile, check and package CBBG
+      run: |-
+        set -euo pipefail
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" "-Dorg.gradle.jvmargs=-Xmx2G -Dfile.encoding=UTF-8" ciCheck --no-build-cache
+    - name: Verify stage logs, Java classes and normalized binary
+      id: proof
+      env:
+        COLD: ''
+      run: |-
+        set -euo pipefail
+        python3 - <<'PROOF'
+        from pathlib import Path
+        import os,hashlib,json,zipfile
+        root=Path("build/targets")/os.environ["TARGET_ID"]
+        classes=root/"classes/java/main"
+        files=sorted(p for p in classes.rglob("*.class") if p.is_file())
+        assert files, root
+        class_hash=hashlib.sha256()
+        for f in files:
+            class_hash.update(str(f.relative_to(classes)).encode()+b"\0"+hashlib.sha256(f.read_bytes()).digest())
+        release, = (root/"libs").glob("cbbg-*+mc"+os.environ["TARGET_ID"]+".jar")
+        with zipfile.ZipFile(release) as jar:
+            rows=[(i.filename,hashlib.sha256(jar.read(i)).hexdigest()) for i in jar.infolist() if not i.is_dir()]
+            assert any(n.endswith(".class") for n,h in rows)
+        jar_hash=hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+        record=class_hash.hexdigest()+"-"+jar_hash
+        print(len(files),"classes",len(rows),"package entries",record,flush=True)
+        with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("record="+record,file=out)
+        if os.environ["PHASE"]=="warm":
+            assert record==os.environ["COLD"],"cold and warm outputs differ"
+        cache=Path(os.environ.get("GRADLE_USER_HOME") or Path.home()/".gradle")/"caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        for name,pattern in (("decompile",".global/mcp/*/forge/*/decompile/log.txt"),("recompile","net/minecraftforge/forge/*/official/*/recompiled.jar.log")):
+            logs=list(cache.glob(pattern))
+            print(name, "logs",len(logs))
+            for p in logs:
+                print(str(p.relative_to(cache)),p.stat().st_size)
+                for line in p.read_text(errors="replace").splitlines()[-10:]:
+                    if "time" in line.lower() and len(line)<160: print(line)
+            assert bool(logs)==(os.environ["PHASE"]=="cold"),name
+        PROOF
+    - name: Stage missing Forge preparations
+      id: stage_forge
+      if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/verify-shared-forge'
+      env:
+        FIRST: ${{ steps.forge.outputs.key }}
+        SECOND: ''
+      run: python3 .github/scripts/forge_cache.py stage "$FIRST" "$SECOND"
+    - name: Save Forge preparation one
+      if: steps.stage_forge.outputs.key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.stage_forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.stage_forge.outputs.key }}
     outputs:
-      matrix: ${{ steps.targets.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: Set up Java 8 for utilities packaging
-        uses: actions/setup-java@v6.3.0
-        with:
-          # The newer 8u514 download failed checksum verification.
-          java-version: '8.0.512+9'
-          distribution: temurin
-      - name: Register Java 8 for Gradle toolchain discovery
-        run: |
-          mkdir -p "$HOME/.jdks"
-          ln -sfnT "$JAVA_HOME" "$HOME/.jdks/cbbg-java-8"
-      - name: Set up build Java 25
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: '25'
-          distribution: temurin
-      - name: Configure Maven Central mirror
-        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.5.0
-        with:
-          gradle-home-cache-strict-match: true
-      - name: Select catalog targets
-        id: targets
-        env:
-          PRODUCT: ${{ inputs.product }}
-          TARGETS: ${{ inputs.targets }}
-        run: |
-          args=()
-          if [[ "$PRODUCT" == lib ]]; then
-            args+=("-PrequireImplemented=true")
-            if [[ -z "$TARGETS" ]]; then
-              ids=$(jq -r '[.targets[] | select(.implemented) | .id] | join(",")' targets.json)
-              args+=("-Ptargets=$ids")
-            fi
-          fi
-          if [[ -n "$TARGETS" ]]; then args+=("-Ptargets=$TARGETS"); fi
-          ./gradlew --daemon "${args[@]}" -Poutput=build/dev-matrix.json targetMatrix
-          matrix=$(jq -c --arg product "$PRODUCT" '
-            def supports_dev:
-              .buildProfile == "fabric-modern" or .buildProfile == "fabric-upstream" or
-              ($product == "lib" and .buildProfile == "neoforge-modern") or
-              ($product == "cbbg" and .buildProfile == "forge-modern");
-            .include |= map(select(supports_dev))
-          ' build/dev-matrix.json)
-          if [[ -n "$TARGETS" ]] && ! jq -e --argjson selected "$matrix" '.include == $selected.include' build/dev-matrix.json >/dev/null; then
-            echo "::error::One or more requested targets cannot build $PRODUCT development JARs."
-            exit 1
-          fi
-          if ! jq -e '.include | length > 0' <<< "$matrix" >/dev/null; then
-            echo "::error::No Dev JAR targets were selected."
-            exit 1
-          fi
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
-
-      - name: Check shared tooling and formatting
-        run: ./gradlew --daemon --build-cache spotlessCheck :build-logic:check
-
-  dev:
-    needs: plan
+      record: ${{ steps.proof.outputs.record }}
+  warm263:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    timeout-minutes: 35
+    if: github.ref == 'refs/heads/ci/verify-shared-forge'
+    env:
+      TARGET_ID: 26.3-forge
+      PHASE: warm
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up Java 8 for utilities packaging
-        uses: actions/setup-java@v6.3.0
-        with:
-          # The newer 8u514 download failed checksum verification.
-          java-version: '8.0.512+9'
-          distribution: temurin
-      - name: Register Java 8 for Gradle toolchain discovery
-        run: |
-          mkdir -p "$HOME/.jdks"
-          ln -sfnT "$JAVA_HOME" "$HOME/.jdks/cbbg-java-8"
-      - name: Set up target Java ${{ matrix.java }}
-        if: matrix.java != 25 && matrix.java != 8
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: ${{ matrix.java }}
-          distribution: temurin
-      - name: Set up build Java 25
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: '25'
-          distribution: temurin
-      - name: Configure Maven Central mirror
-        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.5.0
-        with:
-          gradle-home-cache-strict-match: true
-          cache-cleanup: on-success
-          gradle-home-cache-excludes: |
-            caches/fabric-loom
-            caches/forge_gradle
-            caches/minecraftforge/forgegradle/mavenizer/caches
-            caches/neoformruntime
-      - name: Identify Forge preparation
-        id: forge
-        if: matrix.buildProfile == 'forge-modern'
-        env:
-          TARGET_ID: ${{ matrix.id }}
-        run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
-      - name: Restore Forge preparation one
-        id: forge_one
-        if: steps.forge.outputs.key != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.forge.outputs.key }}
-          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
-      - name: Import verified Forge preparation
-        if: steps.forge_one.outputs.cache-hit == 'true'
-        env:
-          KEY: ${{ steps.forge.outputs.key }}
-        run: python3 .github/scripts/forge_cache.py restore "$KEY"
-      - name: Check and build development jars
-        if: inputs.product == 'cbbg'
-        env:
-          TARGET_ID: ${{ matrix.id }}
-        run: ./gradlew --no-daemon --build-cache "-Ptarget=$TARGET_ID" ciCheck dev -x :spotlessCheck -x :build-logic:test
-      - name: Check and build standalone library jars
-        if: inputs.product == 'lib'
-        env:
-          TARGET_ID: ${{ matrix.id }}
-          BUILD_PROJECT: ${{ matrix.buildProfile == 'neoforge-modern' && 'build-config/neoforge-modern' || 'libraries/fabric' }}
-        run: ./gradlew --no-daemon --build-cache -p "$BUILD_PROJECT" "-Ptarget=$TARGET_ID" libraryDev
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.product == 'lib' && 'dev-lib' || 'dev' }}-${{ matrix.id }}
-          path: >-
-            ${{ inputs.product == 'lib' && format('build/libraries/{0}/dev/*.jar', matrix.id) ||
-                matrix.buildProfile == 'fabric-upstream' && 'build/libs/*-dev-*.jar' ||
-                format('build/targets/{0}/dev/*.jar', matrix.id) }}
-          if-no-files-found: error
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up build toolchains
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: |
+          8.0.512+9
+          17
+          21
+          25
+    - name: Register Java 8 for Gradle toolchain discovery
+      run: |
+        mkdir -p "$HOME/.jdks"
+        ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+    - name: Configure Maven Central mirror
+      run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+    - name: Cache Gradle dependencies
+      uses: gradle/actions/setup-gradle@v6.5.0
+      with:
+        cache-disabled: true
+    - name: Identify Forge preparation
+      id: forge
+      run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
+    - name: Restore Forge preparation one
+      id: forge_one
+      if: steps.forge.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+    - name: Verify exact hit status and prepare Minecraft
+      env:
+        HIT: ${{ steps.forge_one.outputs.cache-hit }}
+        KEY: ${{ steps.forge.outputs.key }}
+      run: |-
+        set -euo pipefail
+        dir="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        if [[ "$PHASE" == cold ]]; then
+          [[ "$HIT" != true && ! -d "$dir" ]]
+        else
+          [[ "$HIT" == true ]]
+          python3 .github/scripts/forge_cache.py restore "$KEY"
+          [[ -d "$dir" ]]
+        fi
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" compileJava --rerun-tasks --no-build-cache --dry-run | tee "$RUNNER_TEMP/prep.log"
+        grep -iE 'decompil|recompil|maveniz|took|completed in' "$RUNNER_TEMP/prep.log" | tail -30 || true
+    - name: Compile, check and package CBBG
+      run: |-
+        set -euo pipefail
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" "-Dorg.gradle.jvmargs=-Xmx2G -Dfile.encoding=UTF-8" ciCheck --no-build-cache
+    - name: Verify stage logs, Java classes and normalized binary
+      id: proof
+      env:
+        COLD: ${{ needs.cold263.outputs.record }}
+      run: |-
+        set -euo pipefail
+        python3 - <<'PROOF'
+        from pathlib import Path
+        import os,hashlib,json,zipfile
+        root=Path("build/targets")/os.environ["TARGET_ID"]
+        classes=root/"classes/java/main"
+        files=sorted(p for p in classes.rglob("*.class") if p.is_file())
+        assert files, root
+        class_hash=hashlib.sha256()
+        for f in files:
+            class_hash.update(str(f.relative_to(classes)).encode()+b"\0"+hashlib.sha256(f.read_bytes()).digest())
+        release, = (root/"libs").glob("cbbg-*+mc"+os.environ["TARGET_ID"]+".jar")
+        with zipfile.ZipFile(release) as jar:
+            rows=[(i.filename,hashlib.sha256(jar.read(i)).hexdigest()) for i in jar.infolist() if not i.is_dir()]
+            assert any(n.endswith(".class") for n,h in rows)
+        jar_hash=hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+        record=class_hash.hexdigest()+"-"+jar_hash
+        print(len(files),"classes",len(rows),"package entries",record,flush=True)
+        with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("record="+record,file=out)
+        if os.environ["PHASE"]=="warm":
+            assert record==os.environ["COLD"],"cold and warm outputs differ"
+        cache=Path(os.environ.get("GRADLE_USER_HOME") or Path.home()/".gradle")/"caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        for name,pattern in (("decompile",".global/mcp/*/forge/*/decompile/log.txt"),("recompile","net/minecraftforge/forge/*/official/*/recompiled.jar.log")):
+            logs=list(cache.glob(pattern))
+            print(name, "logs",len(logs))
+            for p in logs:
+                print(str(p.relative_to(cache)),p.stat().st_size)
+                for line in p.read_text(errors="replace").splitlines()[-10:]:
+                    if "time" in line.lower() and len(line)<160: print(line)
+            assert bool(logs)==(os.environ["PHASE"]=="cold"),name
+        PROOF
+    needs: cold263
+  cold262:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: github.ref == 'refs/heads/ci/verify-shared-forge'
+    env:
+      TARGET_ID: 26.2-forge
+      PHASE: cold
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up build toolchains
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: |
+          8.0.512+9
+          17
+          21
+          25
+    - name: Register Java 8 for Gradle toolchain discovery
+      run: |
+        mkdir -p "$HOME/.jdks"
+        ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+    - name: Configure Maven Central mirror
+      run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+    - name: Cache Gradle dependencies
+      uses: gradle/actions/setup-gradle@v6.5.0
+      with:
+        cache-disabled: true
+    - name: Identify Forge preparation
+      id: forge
+      run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
+    - name: Restore Forge preparation one
+      id: forge_one
+      if: steps.forge.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+    - name: Verify exact hit status and prepare Minecraft
+      env:
+        HIT: ${{ steps.forge_one.outputs.cache-hit }}
+        KEY: ${{ steps.forge.outputs.key }}
+      run: |-
+        set -euo pipefail
+        dir="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        if [[ "$PHASE" == cold ]]; then
+          [[ "$HIT" != true && ! -d "$dir" ]]
+        else
+          [[ "$HIT" == true ]]
+          python3 .github/scripts/forge_cache.py restore "$KEY"
+          [[ -d "$dir" ]]
+        fi
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" compileJava --rerun-tasks --no-build-cache --dry-run | tee "$RUNNER_TEMP/prep.log"
+        grep -iE 'decompil|recompil|maveniz|took|completed in' "$RUNNER_TEMP/prep.log" | tail -30 || true
+    - name: Compile, check and package CBBG
+      run: |-
+        set -euo pipefail
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" "-Dorg.gradle.jvmargs=-Xmx2G -Dfile.encoding=UTF-8" ciCheck --no-build-cache
+    - name: Verify stage logs, Java classes and normalized binary
+      id: proof
+      env:
+        COLD: ''
+      run: |-
+        set -euo pipefail
+        python3 - <<'PROOF'
+        from pathlib import Path
+        import os,hashlib,json,zipfile
+        root=Path("build/targets")/os.environ["TARGET_ID"]
+        classes=root/"classes/java/main"
+        files=sorted(p for p in classes.rglob("*.class") if p.is_file())
+        assert files, root
+        class_hash=hashlib.sha256()
+        for f in files:
+            class_hash.update(str(f.relative_to(classes)).encode()+b"\0"+hashlib.sha256(f.read_bytes()).digest())
+        release, = (root/"libs").glob("cbbg-*+mc"+os.environ["TARGET_ID"]+".jar")
+        with zipfile.ZipFile(release) as jar:
+            rows=[(i.filename,hashlib.sha256(jar.read(i)).hexdigest()) for i in jar.infolist() if not i.is_dir()]
+            assert any(n.endswith(".class") for n,h in rows)
+        jar_hash=hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+        record=class_hash.hexdigest()+"-"+jar_hash
+        print(len(files),"classes",len(rows),"package entries",record,flush=True)
+        with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("record="+record,file=out)
+        if os.environ["PHASE"]=="warm":
+            assert record==os.environ["COLD"],"cold and warm outputs differ"
+        cache=Path(os.environ.get("GRADLE_USER_HOME") or Path.home()/".gradle")/"caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        for name,pattern in (("decompile",".global/mcp/*/forge/*/decompile/log.txt"),("recompile","net/minecraftforge/forge/*/official/*/recompiled.jar.log")):
+            logs=list(cache.glob(pattern))
+            print(name, "logs",len(logs))
+            for p in logs:
+                print(str(p.relative_to(cache)),p.stat().st_size)
+                for line in p.read_text(errors="replace").splitlines()[-10:]:
+                    if "time" in line.lower() and len(line)<160: print(line)
+            assert bool(logs)==(os.environ["PHASE"]=="cold"),name
+        PROOF
+    - name: Stage missing Forge preparations
+      id: stage_forge
+      if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/verify-shared-forge'
+      env:
+        FIRST: ${{ steps.forge.outputs.key }}
+        SECOND: ''
+      run: python3 .github/scripts/forge_cache.py stage "$FIRST" "$SECOND"
+    - name: Save Forge preparation one
+      if: steps.stage_forge.outputs.key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.stage_forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.stage_forge.outputs.key }}
+    outputs:
+      record: ${{ steps.proof.outputs.record }}
+  warm262:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: github.ref == 'refs/heads/ci/verify-shared-forge'
+    env:
+      TARGET_ID: 26.2-forge
+      PHASE: warm
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up build toolchains
+      uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: |
+          8.0.512+9
+          17
+          21
+          25
+    - name: Register Java 8 for Gradle toolchain discovery
+      run: |
+        mkdir -p "$HOME/.jdks"
+        ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+    - name: Configure Maven Central mirror
+      run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+    - name: Cache Gradle dependencies
+      uses: gradle/actions/setup-gradle@v6.5.0
+      with:
+        cache-disabled: true
+    - name: Identify Forge preparation
+      id: forge
+      run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
+    - name: Restore Forge preparation one
+      id: forge_one
+      if: steps.forge.outputs.key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: probe-${{ github.run_id }}-${{ steps.forge.outputs.key }}
+        path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+    - name: Verify exact hit status and prepare Minecraft
+      env:
+        HIT: ${{ steps.forge_one.outputs.cache-hit }}
+        KEY: ${{ steps.forge.outputs.key }}
+      run: |-
+        set -euo pipefail
+        dir="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        if [[ "$PHASE" == cold ]]; then
+          [[ "$HIT" != true && ! -d "$dir" ]]
+        else
+          [[ "$HIT" == true ]]
+          python3 .github/scripts/forge_cache.py restore "$KEY"
+          [[ -d "$dir" ]]
+        fi
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" compileJava --rerun-tasks --no-build-cache --dry-run | tee "$RUNNER_TEMP/prep.log"
+        grep -iE 'decompil|recompil|maveniz|took|completed in' "$RUNNER_TEMP/prep.log" | tail -30 || true
+    - name: Compile, check and package CBBG
+      run: |-
+        set -euo pipefail
+        time ./gradlew -p build-config/forge-modern "-Ptarget=$TARGET_ID" --no-daemon --no-watch-fs --max-workers=1 --project-cache-dir "$PWD/.gradle/codeql/$TARGET_ID" "-Dorg.gradle.jvmargs=-Xmx2G -Dfile.encoding=UTF-8" ciCheck --no-build-cache
+    - name: Verify stage logs, Java classes and normalized binary
+      id: proof
+      env:
+        COLD: ${{ needs.cold262.outputs.record }}
+      run: |-
+        set -euo pipefail
+        python3 - <<'PROOF'
+        from pathlib import Path
+        import os,hashlib,json,zipfile
+        root=Path("build/targets")/os.environ["TARGET_ID"]
+        classes=root/"classes/java/main"
+        files=sorted(p for p in classes.rglob("*.class") if p.is_file())
+        assert files, root
+        class_hash=hashlib.sha256()
+        for f in files:
+            class_hash.update(str(f.relative_to(classes)).encode()+b"\0"+hashlib.sha256(f.read_bytes()).digest())
+        release, = (root/"libs").glob("cbbg-*+mc"+os.environ["TARGET_ID"]+".jar")
+        with zipfile.ZipFile(release) as jar:
+            rows=[(i.filename,hashlib.sha256(jar.read(i)).hexdigest()) for i in jar.infolist() if not i.is_dir()]
+            assert any(n.endswith(".class") for n,h in rows)
+        jar_hash=hashlib.sha256(json.dumps(sorted(rows)).encode()).hexdigest()
+        record=class_hash.hexdigest()+"-"+jar_hash
+        print(len(files),"classes",len(rows),"package entries",record,flush=True)
+        with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("record="+record,file=out)
+        if os.environ["PHASE"]=="warm":
+            assert record==os.environ["COLD"],"cold and warm outputs differ"
+        cache=Path(os.environ.get("GRADLE_USER_HOME") or Path.home()/".gradle")/"caches/minecraftforge/forgegradle/mavenizer/caches/forge"
+        for name,pattern in (("decompile",".global/mcp/*/forge/*/decompile/log.txt"),("recompile","net/minecraftforge/forge/*/official/*/recompiled.jar.log")):
+            logs=list(cache.glob(pattern))
+            print(name, "logs",len(logs))
+            for p in logs:
+                print(str(p.relative_to(cache)),p.stat().st_size)
+                for line in p.read_text(errors="replace").splitlines()[-10:]:
+                    if "time" in line.lower() and len(line)<160: print(line)
+            assert bool(logs)==(os.environ["PHASE"]=="cold"),name
+        PROOF
+    needs: cold262

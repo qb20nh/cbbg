@@ -19,7 +19,6 @@ workflows:
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@v7'
         - 'actions/setup-java@v6.3.0'
-        - 'actions/upload-artifact@v7'
         - 'gradle/actions@v6.5.0'
     '.github/workflows/gradle.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
