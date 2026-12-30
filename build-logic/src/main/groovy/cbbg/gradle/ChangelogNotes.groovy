@@ -153,7 +153,8 @@ class ChangelogNotes {
 
     private static boolean applies(Map scope, Map target) {
         (!scope.minecraft || scope.minecraft.contains(target.minecraft)) &&
-                (!scope.loader || scope.loader == target.loader)
+                (!scope.loader || scope.loader == target.loader ||
+                        (scope.loader == 'neoforge' && target.dependencies?.earlyNeoForge))
     }
 
     private static boolean hasContent(List<String> lines, List<Integer> levels, int start, int end) {

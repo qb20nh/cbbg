@@ -91,21 +91,9 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 - On Minecraft 1.12.2 with Forge, CBBG needs [MixinBooter](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) 11.17 or newer. If your launcher didn’t install it, put the MixinBooter JAR next to CBBG in your `mods` folder, replacing any older copy of MixinBooter.
 
-#### Minecraft 1.20.1 — Forge
+#### Minecraft 1.20.1 — NeoForge
 
-- On Minecraft 1.20.1, use the Forge download of CBBG for both Forge and NeoForge.
-
-#### Minecraft 1.21.11 — NeoForge
-
-- For Minecraft 1.21.11, use NeoForge 21.11.48 or newer.
-
-#### Minecraft 26.1.2 — NeoForge
-
-- For Minecraft 26.1.2, use NeoForge 26.1.2.120 or newer.
-
-#### Minecraft 26.2 — NeoForge
-
-- For Minecraft 26.2, use NeoForge 26.2.0.93 or newer.
+- If you play Minecraft 1.20.1 on NeoForge, download the Forge version of CBBG.
 
 ### Contributors
 
