@@ -63,7 +63,9 @@ class ForgeMavenizerCache {
         Map<String, String> pins = [:]
         new File(root, 'build-config/forge-classic/mcp.sha256').eachLine('UTF-8') { line ->
             def (digest, path, owner) = line.tokenize()
-            if (owner != profile) return
+            if (owner != profile) {
+                return
+            }
             if (!(digest ==~ /[0-9a-f]{64}/) || path.contains('..') ||
                     !(path ==~ /de\/oceanlabs\/mcp\/(mcp_config|mcinjector)\/[0-9.-]+\/[a-z0-9_.-]+\.(zip|jar)/)) {
                 throw new GradleException("Invalid classic MCP input: ${path}")
@@ -90,7 +92,9 @@ class ForgeMavenizerCache {
                 String mc = target.minecraft
                 files.add(new File(downloads, "de/oceanlabs/mcp/mcp_config/${mc}/mcp_config-${mc}.zip"))
                 File extracted = new File(cache, "minecraft_repo/versions/${mc}/mcp.zip")
-                if (extracted.isFile()) verify(extracted, digest, source)
+                if (extracted.isFile()) {
+                    verify(extracted, digest, source)
+                }
             }
             def (present, absent) = files.split { it.isFile() }
             present.each { verify(it, digest, source) }
