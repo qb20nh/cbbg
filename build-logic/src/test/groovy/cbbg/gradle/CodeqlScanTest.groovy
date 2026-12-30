@@ -70,7 +70,10 @@ class CodeqlScanTest {
         def catalog = new TargetCatalog(data)
         List<List<String>> batches = CodeqlScan.batches(CodeqlScan.targets(catalog, '26.2-fabric'))
         assertEquals(expectedOwners(data).keySet().sort(), batches.flatten().sort())
-        assertTrue(batches.size() <= 6)
+        assertEquals(4, batches.size())
+        Map byId = catalog.select().collectEntries { [(it.id): it] }
+        def weights = batches.collect { batch -> batch.sum { CodeqlScan.cost(byId[it]) } }
+        assertTrue(weights.max() - weights.min() <= 3, weights.toString())
         List<Map> rows = CodeqlScan.targets(catalog, '26.2-fabric')
         List<List<String>> stacked = CodeqlScan.batches(rows, 2)
         assertEquals(2, stacked.size())
@@ -106,40 +109,40 @@ class CodeqlScanTest {
         }
         File wrapper = new File(root, 'gradlew')
         wrapper.text = '''#!/usr/bin/env python3
-import json, os, sys
+import json, os, pathlib, sys, time
 args = sys.argv[1:]
+if 'PARALLEL' and 'compileJava' in args and '--dry-run' not in args:
+    cpus = os.sched_getaffinity(0)
+    assert len(cpus) == 1 and '--max-workers=1' in args
+    root = pathlib.Path.cwd()
+    shared = pathlib.Path(os.environ['SCAN_TEST'])
+    (shared / ('started-' + root.name)).write_text(str(next(iter(cpus))))
+    for _ in range(200):
+        if len(list(shared.glob('started-*'))) >= 4:
+            break
+        time.sleep(0.05)
+    else:
+        sys.exit('Four independent builds did not overlap')
+    (root / 'exclusive-output').touch(exist_ok=False)
 with open('gradle.jsonl', 'a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
 if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args and 'FAIL_SDK'):
     sys.exit(9)
-'''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
+'''.replace('PARALLEL', failure == 'parallel' ? 'yes' : '').replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
                 .replace('FAIL_SDK', failure == 'sdk' ? 'yes' : '')
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys, time
+import json, os, pathlib, subprocess, sys
 root = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 with (root / 'calls.jsonl').open('a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
-if 'OVERLAP':
-    plan = json.loads((root / '.gradle/codeql-results/plan.json').read_text())
-    pair = [('analyze', plan[0]['id']), ('trace-command', plan[1]['id'])]
-    current = (args[1], pathlib.Path(args[2]).name)
-    if current in pair:
-        (root / args[1]).touch()
-        peer = root / pair[1 - pair.index(current)][0]
-        for _ in range(200):
-            if peer.exists():
-                break
-            time.sleep(0.05)
-        else:
-            sys.exit('Analysis and the next trace did not overlap')
 if args[1] == 'init':
     database = pathlib.Path(args[2])
     database.mkdir(parents=True)
 elif args[1] == 'trace-command':
-    subprocess.run(args[4:], cwd=root, check=True)
+    subprocess.run(args[4:], check=True)
 elif args[1] == 'analyze':
     if pathlib.Path(args[2]).name == 'FAILURE':
         sys.exit(7)
@@ -154,7 +157,6 @@ elif args[1] == 'analyze':
                      'partialFingerprints': {'primaryLocationLineHash': 'fixture'}}]
     }]}))
 '''.replace('FAILURE', failure == 'command' ? '26.3-fabric' : '')
-                .replace('OVERLAP', failure == 'overlap' ? 'yes' : '')
                 .replace('WRONG_CATEGORY', failure == 'category' ? 'yes' : '')
         assertTrue(cli.setExecutable(true))
         root
@@ -167,19 +169,23 @@ elif args[1] == 'analyze':
     }
 
     @Test
-    void overlapsOneAnalysisWithTheNextBuildWithinFourWorkers() {
-        File root = fixture('overlap')
-        def gradle = runner(root)
-        gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1']).build()
+    void runsFourIndependentBuildsOnDistinctCpus() {
+        File root = fixture('parallel')
+        assumeFalse(!new File('/proc/self/status').isFile() || Runtime.runtime.availableProcessors() < 4)
+        assertEquals(0, new ProcessBuilder('git', 'init', '-q').directory(root).start().waitFor())
+        assertEquals(0, new ProcessBuilder('git', 'add', '.').directory(root).start().waitFor())
+        def gradle = runner(root).withEnvironment(System.getenv() + [SCAN_TEST: root.absolutePath])
+        gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1', '-PcodeqlParallel=true']).build()
+        def markers = root.listFiles().findAll { it.name.startsWith('started-') }
+        assertEquals(4, markers*.text.toSet().size())
         def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
-        def traces = calls.findAll { it[1] == 'trace-command' }
-        def queries = calls.findAll { it[1] == 'analyze' }
-        assertTrue(traces.first().contains('--max-workers=4'))
-        assertTrue(traces.drop(1).every { it.contains('--max-workers=2') })
-        assertTrue(calls.findAll { it[1] == 'finalize' }.every { it.contains('--threads=4') })
-        assertTrue(queries.dropRight(1).every { it.contains('--threads=2') })
-        assertTrue(queries.last().contains('--threads=4'))
-        assertEquals(traces*.getAt(2), queries*.getAt(2))
+        def plan = new JsonSlurper().parse(new File(root, '.gradle/codeql-results/plan.json'))
+        assertEquals(plan*.id.toSet(), markers.collect { it.name.substring(8) }.toSet())
+        plan.each { target ->
+            def steps = calls.findAll { new File(it[2]).name == target.id }
+            assertEquals(['init', 'trace-command', 'finalize', 'analyze'], steps.collect { it[1] })
+            assertTrue(steps.takeRight(2).every { it.contains('--threads=1') })
+        }
     }
 
     @Test

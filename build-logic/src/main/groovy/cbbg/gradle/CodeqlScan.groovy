@@ -5,7 +5,10 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.provider.ListProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -17,11 +20,12 @@ import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.process.ExecOperations
 import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
-import org.gradle.workers.WorkQueue
 import org.gradle.workers.WorkerExecutor
+import java.util.concurrent.ConcurrentLinkedQueue
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
+    static final int DEFAULT_BATCHES = 4
     private static final String DATABASE = 'database'
 
     @Internal abstract DirectoryProperty getRepositoryDirectory()
@@ -35,23 +39,27 @@ abstract class CodeqlScan extends DefaultTask {
     @Inject abstract JavaToolchainService getToolchains()
 
     @Inject abstract WorkerExecutor getWorkers()
+    @Inject abstract FileSystemOperations getFiles()
 
-    static interface QueryParameters extends WorkParameters {
-        ListProperty<String> getCommand()
-        DirectoryProperty getRoot()
-        DirectoryProperty getJavaHome()
+    abstract static class Pending implements BuildService<BuildServiceParameters.None> {
+        final Queue<Map> targets = new ConcurrentLinkedQueue<>()
     }
 
-    abstract static class Query implements WorkAction<QueryParameters> {
+    static interface ScanParameters extends WorkParameters {
+        Property<Pending> getPending()
+        Property<Integer> getCpu()
+    }
+
+    abstract static class ScanWorker implements WorkAction<ScanParameters> {
         @Inject abstract ExecOperations getExecOperations()
+        @Inject abstract FileSystemOperations getFiles()
 
         @Override
         void execute() {
-            execOperations.exec { spec ->
-                spec.workingDir parameters.root.get().asFile
-                spec.environment 'JAVA_HOME', parameters.javaHome.get().asFile.absolutePath
-                spec.commandLine(parameters.command.get())
-            }.assertNormalExitValue()
+            Map job
+            while ((job = parameters.pending.get().targets.poll()) != null) {
+                CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files)
+            }
         }
     }
 
@@ -71,18 +79,46 @@ abstract class CodeqlScan extends DefaultTask {
         }
     }
 
-    static List<List<String>> batches(List<Map> rows, int limit = 6) {
+    static List<List<String>> batches(List<Map> rows, int limit = DEFAULT_BATCHES) {
         if (limit < 1 || limit > 6) {
             throw new GradleException('Expected 1 to 6 CodeQL batches')
         }
         if (!rows) {
             throw new GradleException('No CodeQL artifact owners')
         }
-        // Round-robin by profile so a cold Mavenizer cache does not stall a single runner.
         int count = Math.min(limit, (rows.size() + 3).intdiv(4))
         List<List<String>> groups = (0..<count).collect { [] }
-        rows.toSorted { it.buildProfile }.eachWithIndex { row, index -> groups[index % count] << row.id }
+        int extra = rows.size() % count
+        // Reserve the minimum cost for each slot, then place expensive builds first.
+        List<Integer> capacity = (0..<count).collect { rows.size().intdiv(count) + (it < extra ? 1 : 0) }
+        List<Integer> loads = capacity.collect { it * 8 }
+        def ordered = rows.toSorted { a, b -> cost(b) <=> cost(a) }
+        // The workflow can restore at most two Mavenizer entries per runner.
+        def modern = ordered.findAll { it.buildProfile == 'forge-modern' }
+        modern.eachWithIndex { target, index ->
+            int slot = count - 1 - index % count
+            groups[slot] << target.id
+            loads[slot] += cost(target) - 8
+        }
+        (ordered - modern).each { target ->
+            int slot = (0..<count).findAll { groups[it].size() < capacity[it] }.min { loads[it] }
+            groups[slot] << target.id
+            loads[slot] += cost(target) - 8
+        }
         groups
+    }
+
+    // Approximate ten-second units from six hosted scans, excluding query time.
+    static int cost(Map target) {
+        switch (target.buildProfile) {
+            case 'forge-classic': return 13
+            case 'forge-modern': return 12
+            case 'forge-legacy': return 11
+            case 'legacy-fabric':
+            case 'fabric-classic':
+            case 'fabric-upstream': return 8
+            default: return 10
+        }
     }
 
     @TaskAction
@@ -104,86 +140,112 @@ abstract class CodeqlScan extends DefaultTask {
         reports.mkdirs()
         new File(output, 'plan.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(selected)) + '\n'
         String executable = codeqlExecutable.get().asFile.absolutePath
-        int budget = Math.min(4, project.gradle.startParameter.maxWorkerCount)
-        Closure finishQuery = null
-        for (Map target : selected) {
-            File profile = new File(root, 'build-config/' + target.buildProfile).canonicalFile
-            if (profile.parentFile != new File(root, 'build-config').canonicalFile ||
-                    !new File(profile, 'build.gradle').isFile()) {
-                throw new GradleException('Invalid CodeQL build profile: ' + target.buildProfile)
-            }
-            List<String> gradleArgs = TargetBuild.wrapperCommand(root, profile, windows) +
-                    ['-p', profile.absolutePath, '--no-daemon', '--no-watch-fs', '--project-cache-dir',
-                     new File(root, '.gradle/codeql/' + target.id).absolutePath]
-            if (budget == 4) {
-                gradleArgs.add(finishQuery == null ? '--max-workers=4' : '--max-workers=2')
-            }
-            if (target.buildProfile != 'fabric-upstream') {
-                gradleArgs.add('-Ptarget=' + target.id)
-            }
-            if (project.gradle.startParameter.offline) {
-                gradleArgs.add('--offline')
-            }
+        boolean parallel = project.providers.gradleProperty('codeqlParallel').getOrElse('false').toBoolean()
+        boolean offline = project.gradle.startParameter.offline
+        def pending = project.gradle.sharedServices.registerIfAbsent('codeqlPending', Pending) {}
+        def ordered = parallel ? selected.toSorted { a, b -> cost(b) <=> cost(a) } : selected
+        for (Map target : ordered) {
             File javaHome = toolchains.launcherFor { spec ->
                 spec.languageVersion.set(JavaLanguageVersion.of(target.buildJava as int))
             }.get().metadata.installationPath.asFile
-            File database = new File(output, 'databases/' + target.id)
-            database.parentFile.mkdirs()
-            File report = new File(reports, target.id + '.sarif')
-            logger.lifecycle('CodeQL: {} ({})', target.id, target.buildProfile)
-            def run = { List<String> args ->
+            File source = root
+            if (parallel) {
+                // Each compiler needs its own core, build-logic and generated sources.
+                source = new File(output, 'sources/' + target.id)
                 execOperations.exec { spec ->
                     spec.workingDir root
-                    spec.environment 'JAVA_HOME', javaHome.absolutePath
-                    spec.commandLine(args)
-                }.assertNormalExitValue()
-            }
-            List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
-            if (target.buildProfile == 'forge-legacy') {
-                // RFG compiles decompiled Minecraft as a prerequisite of CBBG. Keep only
-                // that compiler invocation outside the trace, even on a cold runner.
-                run(gradleArgs + [':compilePatchedMcJava'])
-                build.addAll(['-x', ':compilePatchedMcJava'])
-            } else if (target.buildProfile == 'forge-modern') {
-                // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
-                run(build + ['--dry-run'])
-            }
-            run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
-                 '--source-root=' + root.absolutePath])
-            run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-            // Builds share Gradle outputs. Only query a finalized database alongside the next build.
-            finishQuery?.call()
-            boolean overlap = budget == 4 && target != selected.last()
-            String threads = budget == 4 ? '--threads=4' : '--threads=2'
-            run([executable, DATABASE, 'finalize', database.absolutePath, threads, '--ram=4096'])
-            List<String> query = [executable, DATABASE, 'analyze', database.absolutePath,
-                    'codeql/java-queries:codeql-suites/java-code-scanning.qls',
-                    '--format=sarif-latest', '--output=' + report.absolutePath,
-                    '--sarif-category=' + target.category, overlap ? '--threads=2' : threads, '--ram=4096']
-            if (overlap) {
-                WorkQueue queue = getWorkers().noIsolation()
-                queue.submit(Query) { params ->
-                    params.root.set(root)
-                    params.javaHome.set(javaHome)
-                    params.command.set(query)
+                    spec.commandLine('git', 'checkout-index', '--all', '--prefix=' + source.absolutePath + '/')
                 }
-                finishQuery = completion(queue, target, database, report)
+            }
+            Map job = [root: source, output: output, executable: executable, target: target,
+                       javaHome: javaHome, offline: offline, windows: windows]
+            if (parallel) {
+                pending.get().targets.add(job)
             } else {
-                run(query)
-                verifyReport(target, database, report)
+                scanTarget(job, null, execOperations, files)
+            }
+        }
+        if (parallel) {
+            def queue = workers.noIsolation()
+            def allowed = new File('/proc/self/status').readLines().find { it.startsWith('Cpus_allowed_list:') }
+            List cpus = allowed.split(':')[1].trim().split(',').collectMany { block ->
+                def bounds = block.split('-')*.toInteger()
+                bounds.first()..bounds.last()
+            }
+            int limit = Math.min(4, project.gradle.startParameter.maxWorkerCount)
+            cpus.take(limit).each { core ->
+                queue.submit(ScanWorker) { params ->
+                    params.pending.set(pending)
+                    params.cpu.set(core)
+                }
+            }
+            queue.await()
+            if (!pending.get().targets.isEmpty()) {
+                throw new GradleException('Unprocessed CodeQL targets')
             }
         }
         logger.lifecycle('Analyzed {} distinct artifact builds', selected.size())
     }
 
-    private Closure completion(WorkQueue queue, Map target, File database, File report) {
-        return {
-            queue.await()
-            verifyReport(target, database, report)
+    static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files) {
+        File root = job.root
+        File output = job.output
+        File reports = new File(output, 'sarif')
+        File javaHome = job.javaHome
+        Map target = job.target
+        String executable = job.executable
+        boolean windows = job.windows
+        String threads = cpu == null ? '--threads=2' : '--threads=1'
+        String ram = cpu == null ? '--ram=4096' : '--ram=2560'
+        File profile = new File(root, 'build-config/' + target.buildProfile).canonicalFile
+        if (profile.parentFile != new File(root, 'build-config').canonicalFile ||
+                !new File(profile, 'build.gradle').isFile()) {
+            throw new GradleException('Invalid CodeQL build profile: ' + target.buildProfile)
         }
-    }
-
-    void verifyReport(Map target, File database, File report) {
+        List<String> gradleArgs = TargetBuild.wrapperCommand(root, profile, windows) +
+                ['-p', profile.absolutePath, '--no-daemon', '--no-watch-fs', '--project-cache-dir',
+                 new File(root, '.gradle/codeql/' + target.id).absolutePath]
+        if (target.buildProfile != 'fabric-upstream') {
+            gradleArgs.add('-Ptarget=' + target.id)
+        }
+        if (cpu != null) {
+            gradleArgs.add('--max-workers=1')
+        }
+        if (job.offline) {
+            gradleArgs.add('--offline')
+        }
+        File database = new File(output, 'databases/' + target.id)
+        database.parentFile.mkdirs()
+        File report = new File(reports, target.id + '.sarif')
+        Logging.getLogger(CodeqlScan).lifecycle(
+                'CodeQL: {} ({}) cpu={}', target.id, target.buildProfile, cpu)
+        def run = { List<String> args ->
+            execOperations.exec { spec ->
+                spec.workingDir root
+                spec.environment 'JAVA_HOME', javaHome.absolutePath
+                spec.commandLine(cpu == null ? args : ['taskset', '--cpu-list', cpu.toString()] + args)
+            }.assertNormalExitValue()
+        }
+        List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
+        if (target.buildProfile == 'forge-legacy') {
+            // RFG compiles decompiled Minecraft as a prerequisite of CBBG. Keep only
+            // that compiler invocation outside the trace, even on a cold runner.
+            run(gradleArgs + [':compilePatchedMcJava'])
+            build.addAll(['-x', ':compilePatchedMcJava'])
+        } else if (target.buildProfile == 'forge-modern') {
+            // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
+            run(build + ['--dry-run'])
+        }
+        run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
+             '--source-root=' + root.absolutePath])
+        Logging.getLogger(CodeqlScan).lifecycle('Trace started {} cpu={}', target.id, cpu)
+        run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+        Logging.getLogger(CodeqlScan).lifecycle('Trace finished {} cpu={}', target.id, cpu)
+        run([executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
+        run([executable, DATABASE, 'analyze', database.absolutePath,
+             'codeql/java-queries:codeql-suites/java-code-scanning.qls',
+             '--format=sarif-latest', '--output=' + report.absolutePath,
+             '--sarif-category=' + target.category, threads, ram])
         Map result = CandidateFiles.read(report) as Map
         if (result.version != '2.1.0' || !(result.runs instanceof List) || result.runs.size() != 1 ||
                 result.runs.first().automationDetails?.id?.replaceFirst('/+$', '') != target.category) {
@@ -192,8 +254,13 @@ abstract class CodeqlScan extends DefaultTask {
         if (target.category == '/language:java-kotlin') {
             // Preserve the target category previously uploaded by the Java matrix.
             result.runs.first().automationDetails.id = '/language:java-kotlin/target:' + target.id + '/'
-            new File(report.parentFile, target.id + '-target.sarif').setText(JsonOutput.toJson(result) + '\n', 'UTF-8')
+            new File(reports, target.id + '-target.sarif').setText(JsonOutput.toJson(result) + '\n', 'UTF-8')
         }
-        project.delete(database)
+        files.delete { spec ->
+            spec.delete(database)
+            if (cpu != null) {
+                spec.delete(root)
+            }
+        }
     }
 }

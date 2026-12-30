@@ -199,7 +199,7 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertNotIn("security-events", batches.get("permissions", {}))
         self.assertFalse(batches["strategy"]["fail-fast"])
         self.assertEqual(batches["strategy"]["max-parallel"],
-                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 6 }}")
+                         "${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 2 || 4 }}")
         self.assertEqual(batches["strategy"]["matrix"],
                          {"batch": "${{ fromJSON(needs.changes.outputs.batches).*.batch }}"})
         self.assertEqual(collect["env"]["BATCHES"], "${{ needs.changes.outputs.batches }}")
@@ -300,7 +300,7 @@ class WorkflowRoutingTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), [
-                "--no-daemon", "--max-workers=4", "codeqlScan", "-PcodeqlExecutable=/local/codeql with spaces",
+                "--no-daemon", "--max-workers=4", "codeqlScan", "-PcodeqlParallel=true", "-PcodeqlExecutable=/local/codeql with spaces",
                 "-PcodeqlLegacyTarget=26.2-fabric", "-PcodeqlBatch=3",
             ])
 

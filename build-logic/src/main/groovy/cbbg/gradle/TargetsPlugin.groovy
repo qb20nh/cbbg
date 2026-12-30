@@ -206,7 +206,7 @@ class TargetsPlugin implements Plugin<Project> {
                 }
             }
         }
-        def limit = project.providers.gradleProperty('codeqlBatchLimit').map { it.toInteger() }.orElse(6)
+        def limit = project.providers.gradleProperty('codeqlBatchLimit').map { it.toInteger() }.orElse(CodeqlScan.DEFAULT_BATCHES)
         def codeqlLegacy = project.providers.gradleProperty('codeqlLegacyTarget').orElse('')
         project.tasks.register('planCodeql') {
             group = VERIFICATION_GROUP
