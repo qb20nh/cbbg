@@ -4,7 +4,13 @@ plugins {
     id 'cbbg.formatting'
 }
 
-repositories { mavenCentral() }
+repositories {
+    maven {
+        url = 'https://maven.fabricmc.net/'
+        content { includeModule 'net.fabricmc', 'fabric-loader' }
+    }
+    mavenCentral()
+}
 
 ['check', 'ciCheck', 'qualityCheck'].each { operation ->
     tasks.named(operation) { dependsOn tasks.named('spotlessCheck') }

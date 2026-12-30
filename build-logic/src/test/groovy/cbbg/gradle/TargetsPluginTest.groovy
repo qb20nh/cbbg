@@ -272,6 +272,22 @@ case "$*" in *-Pcompat=fail*) exit 7;; esac
         assertEquals(5, args.count('-PcompatibilityRuntime=/local/runtime'))
     }
 
+    @Test void rangeScanUsesRuntimeIdsAndNeverBuildsOrLaunchesTheClient() {
+        fixture()
+        File jars = new File(directory, 'parser-jars')
+        assertTrue(jars.mkdir())
+        ['fabric-loader', 'maven-artifact', 'commons-lang3'].each { new File(jars, it + '.jar').text = '' }
+        new File(directory, 'build.gradle') << "repositories { flatDir { dirs 'parser-jars' } }\n"
+        runner('scanCompatibilityRanges', '--offline', '-Ptargets=26.3-fabric,26.3-quilt',
+                '-PcompatibilityPython=' + new File(directory, 'gradlew'),
+                '-PcompatibilityJars=dist').build()
+        List<String> args = new File(directory, 'build/arguments.txt').readLines()
+        assertEquals('26.3-fabric,26.3-quilt', args[args.indexOf('--targets') + 1])
+        assertTrue(args.containsAll(['--offline', '--classpath', '--jars', new File(directory, 'dist').path]))
+        assertTrue(args.first().endsWith('compatibility_ranges.py'))
+        assertFalse(args.contains('-p'))
+    }
+
     @Test void minimumSearchRequiresASingleFabricTarget() {
         fixture()
         assertTrue(runner('determineFabricMinimums', '-Ptargets=26.3-fabric,26.3-quilt').buildAndFail()

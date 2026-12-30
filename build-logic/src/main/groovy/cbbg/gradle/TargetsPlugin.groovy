@@ -4,6 +4,7 @@ import groovy.json.JsonOutput
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.GradleException
+import org.gradle.api.tasks.Exec
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
 
@@ -97,6 +98,25 @@ class TargetsPlugin implements Plugin<Project> {
                 }
                 parent.configure { dependsOn(child) }
             }
+        }
+        project.tasks.register('scanCompatibilityRanges', Exec) {
+            group = VERIFICATION_GROUP
+            description = 'Check packaged dependency ranges against released versions for each selected runtime.'
+            // Use the actual range parsers in an isolated JVM. Neither is added to a mod or its runtime.
+            def parsers = project.configurations.detachedConfiguration(
+                    project.dependencies.create('net.fabricmc:fabric-loader:0.20.1'),
+                    project.dependencies.create('org.apache.maven:maven-artifact:3.9.16'),
+                    project.dependencies.create('org.apache.commons:commons-lang3:3.20.0'))
+            parsers.transitive = false
+            commandLine project.providers.gradleProperty('compatibilityPython').getOrElse('python3'),
+                    project.file('scripts/compatibility_ranges.py'),
+                    '--java', project.providers.gradleProperty('compatibilityJava').getOrElse(
+                            new File(System.getProperty('java.home'), 'bin/java').path)
+            if (single.present || multiple.present) args '--targets', selection
+            def jars = project.providers.gradleProperty('compatibilityJars')
+            if (jars.present) args '--jars', project.file(jars.get())
+            if (project.gradle.startParameter.offline) args '--offline'
+            doFirst { args '--classpath', parsers.asPath }
         }
         def minimums = project.tasks.register('determineFabricMinimums') {
             group = VERIFICATION_GROUP

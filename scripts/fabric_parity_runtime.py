@@ -142,8 +142,12 @@ def verify_external_library(candidate, library):
 
 
 def _parse_launch_options():
-    parser = argparse.ArgumentParser(description=__doc__)
-    targets = load_catalog()['targets']
+    selection = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    selection.add_argument('--probe-catalog', type=Path, default=ROOT / 'targets.json',
+                           help='Use the range scanner’s test-only catalog. Its digest is recorded in the receipt.')
+    options, _ = selection.parse_known_args()
+    targets = load_catalog(options.probe_catalog)['targets']
+    parser = argparse.ArgumentParser(description=__doc__, parents=[selection])
     profiles = {t['id']: t.get('buildProfile') for t in targets}
     parser.add_argument('--target', choices=[
         t['id'] for t in targets if t['loader'] in ('fabric', 'legacy-fabric', 'quilt')
@@ -590,7 +594,7 @@ def _stage_runtime_fixtures(args, game, evidence, receipt, initial_config, class
 def main():
     parser, args = _parse_launch_options()
     initial_config = _read_initial_config(args, parser)
-    target = select_targets(load_catalog(), args.target)[0]
+    target = select_targets(load_catalog(args.probe_catalog), args.target)[0]
     classic = uses_classic_fabric_driver(target)
     legacy = target['loader'] == 'legacy-fabric'
     packaged = classic or legacy
@@ -625,7 +629,7 @@ def main():
                'gametestApiVersion': None if packaged else gametest_version,
                'timeoutSeconds': args.timeout, 'releaseAcceptance': False,
                'java': java, 'host': {'system': platform.system(), 'machine': platform.machine()},
-               'catalogSha256': digest(ROOT / 'targets.json'),
+               'catalogSha256': digest(args.probe_catalog),
                'scenarioSha256': hashlib.sha256(json.dumps(expected, separators=(',', ':')).encode()).hexdigest(),
                'renderer': target['renderer'], 'loaderProfile': identity,
                'requestedDsaMode': args.dsa_mode,
