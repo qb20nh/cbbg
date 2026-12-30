@@ -1,6 +1,7 @@
 package cbbg.gradle
 
 import groovy.json.JsonOutput
+import org.apache.tools.ant.util.TeeOutputStream
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
@@ -59,6 +60,12 @@ abstract class CodeqlScan extends DefaultTask {
         groups
     }
 
+    private static boolean mavenizerTimedOut(ByteArrayOutputStream log) {
+        String failure = log.toString('UTF-8')
+        failure.contains('java.net.http.HttpTimeoutException:') &&
+                failure.contains('net.minecraftforge.mcmaven.impl.cache.MavenCache.downloadFile(')
+    }
+
     @TaskAction
     void scan() {
         File root = repositoryDirectory.get().asFile.canonicalFile
@@ -100,12 +107,17 @@ abstract class CodeqlScan extends DefaultTask {
             database.parentFile.mkdirs()
             File report = new File(reports, target.id + '.sarif')
             logger.lifecycle('CodeQL: {} ({})', target.id, target.buildProfile)
-            def run = { List<String> args ->
+            def run = { List<String> args, ByteArrayOutputStream log = null ->
                 execOperations.exec { spec ->
                     spec.workingDir root
                     spec.environment 'JAVA_HOME', javaHome.absolutePath
                     spec.commandLine(args)
-                }.assertNormalExitValue()
+                    if (log != null) {
+                        spec.standardOutput = new TeeOutputStream(System.out, log)
+                        spec.errorOutput = new TeeOutputStream(System.err, log)
+                        spec.ignoreExitValue = true
+                    }
+                }
             }
             List<String> build = gradleArgs + ['compileJava', '--rerun-tasks', '--no-build-cache']
             if (target.buildProfile == 'forge-legacy') {
@@ -115,7 +127,15 @@ abstract class CodeqlScan extends DefaultTask {
                 build.addAll(['-x', ':compilePatchedMcJava'])
             } else if (target.buildProfile == 'forge-modern') {
                 // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
-                run(build + ['--dry-run'])
+                List<String> prepare = build + ['--dry-run']
+                def log = new ByteArrayOutputStream()
+                def result = run(prepare, log)
+                if (result.exitValue != 0 && mavenizerTimedOut(log)) {
+                    logger.warn('Mavenizer download timed out for {}. Retrying preparation once.', target.id)
+                    run(prepare)
+                } else {
+                    result.assertNormalExitValue()
+                }
             }
             run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
                  '--source-root=' + root.absolutePath])
