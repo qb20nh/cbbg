@@ -23,6 +23,9 @@ configurations { probe }
 dependencies {
     probe 'net.ltgt.gradle:gradle-errorprone-plugin:1'
     probe 'org.cyclonedx:cyclonedx-gradle-plugin:1'
+    probe 'gradle.plugin.org.jetbrains.gradle.plugin.idea-ext:gradle-idea-ext:1'
+    probe 'com.modrinth.minotaur:com.modrinth.minotaur.gradle.plugin:1'
+    probe 'com.modrinth.minotaur:Minotaur:1'
     probe 'org.cyclonedx:cyclonedx-core-java:1'
     probe 'fixture:fallback:1'
 }
@@ -31,6 +34,9 @@ tasks.register('verifyRouting') {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
         assert origins == ['gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
                 'cyclonedx-gradle-plugin-1.jar': 'Gradle Central Plugin Repository',
+                'gradle-idea-ext-1.jar': 'Gradle Central Plugin Repository',
+                'com.modrinth.minotaur.gradle.plugin-1.jar': 'Gradle Central Plugin Repository',
+                'Minotaur-1.jar': 'Gradle Central Plugin Repository',
                 'cyclonedx-core-java-1.jar': 'MavenRepo', 'fallback-1.jar': 'MavenCentralFallback']
     }
 }
@@ -39,12 +45,19 @@ tasks.register('verifyRouting') {
         ['MavenRepo', 'MavenCentralFallback', 'Gradle Central Plugin Repository'].each { repo ->
             module(repo, 'net/ltgt/gradle', 'gradle-errorprone-plugin')
             module(repo, 'org/cyclonedx', 'cyclonedx-gradle-plugin')
+            module(repo, 'gradle/plugin/org/jetbrains/gradle/plugin/idea-ext', 'gradle-idea-ext')
+            module(repo, 'com/modrinth/minotaur', 'com.modrinth.minotaur.gradle.plugin')
+            module(repo, 'com/modrinth/minotaur', 'Minotaur')
             module(repo, 'org/cyclonedx', 'cyclonedx-core-java')
             if (repo != 'MavenRepo') module(repo, 'fixture', 'fallback')
         }
-        def init = new File(System.getProperty('cbbg.repository'), 'gradle/ci-maven.init.gradle')
-        GradleRunner.create().withProjectDir(directory)
-                .withArguments('--offline', '--init-script', init.absolutePath, 'verifyRouting').build()
+        // CI must supply the mirror to TestKit itself, including builds without explicit init scripts.
+        def args = ['--offline', 'verifyRouting']
+        if (System.getenv('GITHUB_ACTIONS') != 'true') {
+            def init = new File(System.getProperty('cbbg.repository'), 'gradle/ci-maven.init.gradle')
+            args.addAll(['--init-script', init.absolutePath])
+        }
+        GradleRunner.create().withProjectDir(directory).withArguments(args).build()
     }
 
     private void module(String repo, String group, String name) {
