@@ -195,6 +195,11 @@ jobs:
           ./gradlew -p core test --no-daemon --build-cache
           "-PtestJava=$TEST_JAVA"
           "-Dorg.gradle.java.installations.paths=$TEST_JAVA_HOME"
+      - name: Fuzz CbbgConfig with Jazzer
+        if: matrix.java == 17
+        env:
+          JAVA_HOME: ${{ steps.test-java.outputs.path }}
+        run: bash core/src/fuzz/run.sh
       - name: Check core quality
         if: matrix.java == 25
         env:

@@ -28,3 +28,11 @@ and test classes use `--release 8`; the Gradle runtime itself need not be Java 8
 The decoded-pixel fixture was captured from the pre-extraction implementation
 at `a94136594fbedf70c4e3c461641274a808120d4d` on Java 21. Its SHA-256 covers
 big-endian packed ABGR integers, independently of image encoders.
+
+## Configuration fuzzing
+
+After `./gradlew -p core classes`, run `JAVA_HOME=/path/to/jdk-17 bash core/src/fuzz/run.sh`
+from the repository root. The Java 17 core CI job runs the same 1,000 Jazzer iterations.
+The harness checks fallback defaults, normalized settings and save/reload equality
+using temporary files and the private Gson codec. The runner verifies both Jazzer
+JARs by SHA-256 and keeps generated inputs and crash reproductions in `core/build/jazzer/`.
