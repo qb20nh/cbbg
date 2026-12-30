@@ -326,6 +326,7 @@ class ReleaseChecks {
         if (candidate.identity.product == 'lib') {
             return [:]
         }
+        CoincidentalCompatibility.verifyCandidate(source, candidate)
         Map reports = [:]
         Map<File, Map> pendingEvidence = [:]
         List<String> kinds = [LIBRARY, LIBRARY_SOURCES, UTILITIES, UTILITIES_SOURCES]

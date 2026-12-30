@@ -254,3 +254,45 @@ versionRange = "[1,)"
         file.write_text(json.dumps({'schema': 1, 'targets': [target('26.1-fabric'), probe]}))
         result = subprocess.run([*base[:2], '--probe-catalog', file, *base[2:]], capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_storefront_evidence_rejects_unverified_or_overridden_trials(self):
+        from coincidental_compatibility import check_trial
+        trial = {'dependencyMinimumTest': False, 'profile': 'none', 'backendRequested': 'opengl',
+                 'releaseAcceptance': False}
+        target_spec = {'id': '26.1-quilt', 'implemented': False, 'probeOf': '26.1.2-quilt',
+                       'backends': ['opengl']}
+        report = {'pinnedIssues': [], 'admittedPairs': 2, 'sha256': 'a' * 64}
+        check_trial(self.base, target_spec, report, trial, 'a' * 64)
+        for bad in [{'dependencyMinimumTest': True}, {'dependencyOverridesSha256': 'b' * 64}, {'profile': 'sodium'}]:
+            with self.assertRaises(ValueError):
+                check_trial(self.base, target_spec, report, dict(trial, **bad), 'a' * 64)
+        with self.assertRaises(ValueError):
+            check_trial(self.base, target_spec, report, trial, 'c' * 64)
+        with self.assertRaises(ValueError):
+            check_trial(self.base, target_spec, dict(report, pinnedIssues=['minecraft']), trial, 'a' * 64)
+        with self.assertRaises(ValueError):
+            check_trial(self.base, dict(target_spec, implemented=True), report, trial, 'a' * 64)
+        (self.base / 'config').mkdir()
+        (self.base / 'config/fabric_loader_dependencies.json').write_text('{}')
+        with self.assertRaises(ValueError):
+            check_trial(self.base, target_spec, report, trial, 'a' * 64)
+
+    def test_storefront_release_comes_from_the_exact_jar_and_owner(self):
+        from coincidental_compatibility import verified_version
+        trial = {'artifactOf': '26.1-fabric'}
+        version = '1.5.1-rc.1+mc26.1-fabric'
+        artifact = self.base / ('cbbg-' + version + '.jar')
+        contents = archive({'fabric.mod.json': {
+            'id': 'cbbg', 'version': version, 'depends': {'minecraft': '~26.1'}
+        }})
+        artifact.write_bytes(contents)
+        scan = artifact_requirements(contents)
+        self.assertEqual('1.5.1-rc.1', verified_version(artifact, trial, scan))
+        for edits in [{'version': '../unrelated+mc26.1-fabric'}, {'version': '1.5.1+mc26.1-fabric'},
+                      {'sha256': '0' * 64}]:
+            with self.assertRaises(ValueError):
+                verified_version(artifact, trial, dict(scan, **edits))
+        with self.assertRaises(ValueError):
+            verified_version(artifact, {'artifactOf': '26.1-quilt'}, scan)
+        with self.assertRaises(ValueError):
+            verified_version(artifact.rename(self.base / 'cbbg-1.5.1+mc26.1-fabric.jar'), trial, scan)

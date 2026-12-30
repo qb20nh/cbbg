@@ -31,6 +31,83 @@ class PublicationTest {
         assertTrue(error.message.contains(message), error.message)
     }
 
+    @Test
+    void extraGameVersionsRequireReviewedResultsForTheExactPublishedJar() {
+        fixture = CandidateFixture.create(new File(directory, 'patch'), true, false, '26.3', '~26.3')
+        File tests = new File(fixture.root, 'runtime-locks/coincidental/1.4.0.json')
+        assertTrue(tests.parentFile.mkdirs())
+        Map test = [target: '26.3-fabric', minecraft: '26.3.1',
+                    artifact_sha256: fixture.record.artifact.sha256, receipt_sha256: 'a' * 64]
+        tests.text = JsonOutput.toJson([test])
+        Map record = metadata().records[0]
+        assertEquals(['26.3-fabric'], record.targets)
+        assertEquals(['26.3', '26.3.1'], record.modrinth.game_versions)
+        assertEquals(['26.3', '26.3.1', 'Java 25', 'Fabric', 'Environment:Client'], record.curseforge.version_labels)
+        assertEquals(record.modrinth.changelog, record.curseforge.changelog)
+        assertTrue(record.modrinth.changelog.contains('Minecraft 26.3.1 on Fabric'))
+        assertTrue(record.modrinth.changelog.contains('officially supported'))
+        writeMetadata(metadata())
+        tests.text = JsonOutput.toJson([test + [artifact_sha256: 'b' * 64]])
+        fails('different JAR') { Publication.checkedRecord(fixture.file, publication, '26.3-fabric', fixture.root) }
+        tests.text = JsonOutput.toJson([test + [minecraft: '26.3']])
+        fails('already supported') { metadata() }
+        tests.text = JsonOutput.toJson([test + [receipt_sha256: null]])
+        fails('Invalid coincidental') { metadata() }
+        tests.text = JsonOutput.toJson([test, test])
+        fails('Duplicate coincidental') { metadata() }
+    }
+
+    @Test
+    void storeLabelsRequireCoverageForEveryLoaderOnTheFile() {
+        List<Map> games = [[id: '26.1-fabric', minecraft: '26.1', loader: 'fabric'],
+                           [id: '26.1.2-quilt', minecraft: '26.1.2', loader: 'quilt', artifactOf: '26.1-fabric']]
+        Map artifact = [sha256: 'a' * 64]
+        List loaders = ['fabric', 'quilt']
+        Map quilt = [minecraft: '26.1.1', loader: 'quilt', sha256: artifact.sha256]
+        fails('Missing loader test') {
+            CoincidentalCompatibility.versions(games, artifact, loaders, [quilt])
+        }
+        assertEquals(['26.1', '26.1.2', '26.1.1'],
+                CoincidentalCompatibility.versions(games, artifact, loaders, [quilt, quilt + [loader: 'fabric']]))
+        List<Map> tests = [quilt + [minecraft: '26.1'], quilt]
+        assertTrue(CoincidentalCompatibility.footnote(tests).contains('Minecraft 26.1 and 26.1.1 on Quilt'))
+        assertEquals(['26.1', '26.1.2'],
+                CoincidentalCompatibility.versions(games, artifact, loaders, [tests[0]]))
+    }
+
+    @Test
+    void additionalVersionsAreBoundToTheJarBeforeDraftAssembly() {
+        File tests = new File(fixture.root, 'runtime-locks/coincidental/1.4.0.json')
+        assertTrue(tests.parentFile.mkdirs())
+        Map test = [target: fixture.target.id, minecraft: '26.3.1',
+                    artifact_sha256: 'c' * 64, receipt_sha256: 'b' * 64]
+        tests.text = JsonOutput.toJson([test])
+        CandidateManifest candidate = new CandidateManifest(fixture.file)
+        fails('different JAR') {
+            ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root,
+                    { throw new AssertionError('An invalid compatibility claim should fail before any download') })
+        }
+    }
+
+    @Test
+    void sharedFootnoteStaysOnTheTestedArtifactAndOnlyAppearsOnce() {
+        fixture = SharedPublicationFixture.multiple(new File(directory, 'shared-extra'))
+        CandidateManifest manifest = new CandidateManifest(fixture.file)
+        File tests = new File(fixture.root, 'runtime-locks/coincidental/' + manifest.identity.version + '.json')
+        assertTrue(tests.parentFile.mkdirs())
+        Map test = [target: '26.3-fabric', minecraft: '26.3.1', receipt_sha256: 'b' * 64,
+                    artifact_sha256: manifest.records['26.3-fabric'].artifact.sha256]
+        tests.text = JsonOutput.toJson([test])
+        List<Map> reviewed = CoincidentalCompatibility.read(fixture.root, manifest.identity, manifest.specifications.values())
+        String text = 'Release notes' + CoincidentalCompatibility.footnote(reviewed) +
+                '\n\n<!-- cbbg-candidate-run: 142 -->\n'
+        Map value = Publication.metadata(fixture.file, fixture.root, text)
+        assertEquals(1, value.records[0].modrinth.changelog.count('Also tested'))
+        assertFalse(value.records[1].modrinth.changelog.contains('Also tested'))
+        assertFalse(value.records[1].curseforge.version_labels.contains('26.3.1'))
+        assertFalse(value.records[0].curseforge.changelog.contains('cbbg-candidate-run'))
+    }
+
     private static String sha512(File file) {
         MessageDigest.getInstance('SHA-512').digest(file.bytes).encodeHex().toString()
     }

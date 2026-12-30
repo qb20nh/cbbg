@@ -91,6 +91,42 @@ and belong in the separate CBBG Lib GitHub release.
 The sources JAR includes the ProGuard mapping and CycloneDX SBOM under
 `META-INF/cbbg/`; they need no separate release assets.
 
+### Check packaged compatibility
+
+Run the scan on the release JARs you intend to test. Use a directory with one
+CBBG binary per artifact, or omit `-PcompatibilityJars` to use `build/targets`.
+
+```sh
+./gradlew scanCompatibilityRanges -PcompatibilityJars=/path/to/release-assets
+```
+
+The default is all implemented runtimes. To narrow it, pass e.g.
+`-Ptargets=26.1-fabric,26.1.2-quilt`. The scan reads published version catalogs,
+loader metadata, required mods and nested libraries. Use `--offline` to replay
+cached inputs. In `build/compatibility-ranges/`, `ranges.json` records the JAR
+hashes and matching versions. `combinations.csv` includes accepted and rejected
+loader/dependency pairs. An admitted pair still needs an installed client test.
+
+`coincidental.csv` lists additional Minecraft versions to try with the same JAR.
+For a Fabric-family trial, use `scripts/fabric_parity_runtime.py` with
+`--probe-catalog build/compatibility-ranges/probe-targets.json`, the proposed
+target ID, and the ordinary installed client inputs for that game and loader.
+Keep the JAR unchanged, with no dependency overrides or optional mods. Use a
+clean checkout and record the runner commit.
+
+```sh
+python3 scripts/coincidental_compatibility.py --source-commit "$(git rev-parse HEAD)" \
+  --jars /path/to/release-assets --cases /path/to/trials.json
+```
+
+Each entry in the JSON array names the proposed `target` and the paths to its
+`receipt`, `driver`, `runtime_lock` and `dependency_lock`. Review the verified
+results before copying the generated version file to
+`runtime-locks/coincidental/<version>.json`. This adds a footnote to the affected
+release notes and allows extra store labels for the tested JAR. A new game label
+needs coverage for every loader attached to the same file. These trials never
+add supported targets to `targets.json`.
+
 ## Releases
 
 Use root `CHANGELOG.md` for CBBG and `libraries/CHANGELOG.md` for CBBG Lib.

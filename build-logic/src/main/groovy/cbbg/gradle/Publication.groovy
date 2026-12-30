@@ -75,6 +75,8 @@ class Publication {
             throw new GradleException('Selected target is not implemented')
         }
         manifest.verifyPackages(sourceRoot)
+        List<Map> tested = CoincidentalCompatibility.read(sourceRoot, manifest.identity, manifest.specifications.values())
+        String shared = tested ? notes.replace(CoincidentalCompatibility.footnote(tested), '') : notes
         List<Map> records = []
         List<String> owners = manifest.data.selected_targets.collect {
             manifest.specifications[it].artifactOf ?: it
@@ -87,8 +89,10 @@ class Publication {
             }
             List<Map> specifications = runtimes.collect { manifest.specifications[it] }
             Map install = installMetadata(specifications, target.client_tests.runtime_locks)
-            String artifactNotes = ChangelogNotes.forPublication(notes, specifications)
-            List<String> minecraft = specifications.collect { it.minecraft }.unique()
+            List<Map> extra = tested.findAll { it.owner == id }
+            String artifactNotes = ChangelogNotes.forPublication(shared, specifications)
+            if (extra) artifactNotes = artifactNotes.trim() + CoincidentalCompatibility.footnote(extra) + '\n'
+            List<String> minecraft = CoincidentalCompatibility.versions(specifications, target.artifact, install.loaders, extra)
             String version = CandidateManifest.packageVersion(manifest.data.release as String, specification)
             String channel = CandidateFiles.prerelease(manifest.data.release as String) ? 'beta' : 'release'
             records.add([
