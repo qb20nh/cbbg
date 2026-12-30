@@ -114,10 +114,20 @@ if (!gl2) {
     sourceSets.main.java.source(notifications)
 }
 
-mixin {
-    add sourceSets.main, 'cbbg.refmap.json'
-    config 'cbbg.mixins.json'
+// MixinGradle writes the packaged refmap and shadow mappings under temporaryDir.
+// JavaCompile must restore them along with the classes on a build cache hit.
+def addMixin = { SourceSet sources, String refmap ->
+    mixin.add(sources, refmap)
+    tasks.named(sources.compileJavaTaskName, JavaCompile) { compile ->
+        inputs.property 'mixinRefmap', refmap
+        inputs.file({ project.mixin.mappings }).withPathSensitivity(PathSensitivity.NONE)
+        outputs.file(new File(compile.temporaryDir, refmap))
+        outputs.file { compile.ext.outTsrgFile }
+    }
 }
+
+addMixin(sourceSets.main, 'cbbg.refmap.json')
+mixin { config 'cbbg.mixins.json' }
 
 def packFormat = ['1.16.5': 6, '1.18.2': 8, '1.19.2': 9, '1.20.1': 15][target.minecraft]
 tasks.named('processResources') {
@@ -269,14 +279,18 @@ sourceSets.create('packagedSmoke') {
 }
 configurations.packagedSmokeAnnotationProcessor.extendsFrom(configurations.annotationProcessor)
 def smokeRefmap = 'cbbg.parity.refmap.json'
-if (!gl2) mixin { add sourceSets.packagedSmoke, smokeRefmap }
+if (!gl2) {
+    addMixin(sourceSets.packagedSmoke, smokeRefmap)
+    tasks.matching { it.name == 'configureReobfTaskForReobfPackagedSmokeJar' }.configureEach {
+        dependsOn tasks.named('compilePackagedSmokeJava')
+    }
+}
 // MixinGradle contributes both refmaps to JAR tasks before reobfuscation.
 tasks.withType(Jar).configureEach {
     exclude(name == 'packagedSmokeJar' ? 'cbbg.refmap.json' : smokeRefmap)
 }
 tasks.named('compilePackagedSmokeJava', JavaCompile) {
     if (gl2) return
-    inputs.property 'smokeRefmap', smokeRefmap
     source(new File(repositoryRoot, 'renderers/modern/src/gametest/java/com/qb20nh/cbbg/gametest/IrisFixture.java'),
             new File(repositoryRoot, 'renderers/gl3/src/gametest/java/com/qb20nh/cbbg/gametest/IrisImagePixels.java'),
             new File(repositoryRoot, 'renderers/classic-gl/src/packagedSmoke/java'),
