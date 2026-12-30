@@ -41,6 +41,25 @@ class Publication {
         }
     }
 
+    static Map installMetadata(List<Map> specifications, Map runtimeLocks) {
+        // CurseForge lists Legacy Fabric files under Fabric. Modrinth uses a distinct loader tag.
+        Map loaderLabels = [fabric: 'Fabric', 'legacy-fabric': 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt']
+        Map owner = specifications.first()
+        List<String> loaders = specifications.collect { it.loader }.unique()
+        // Forge 1.20.1 shares its JAR with the separately tested early NeoForge runtime.
+        if (runtimeLocks?.containsKey('early-neoforge')) {
+            loaders.add('neoforge')
+        }
+        if (loaders.any { !loaderLabels.containsKey(it) }) {
+            throw new GradleException('Publishing metadata is not configured for ' + owner.id)
+        }
+        String project = owner.buildProfile == 'forge-legacy' ? PackageChecks.legacyForgeMixin(owner).id :
+                [fabric: 'fabric-api', 'legacy-fabric': 'legacy-fabric-api'][owner.loader]
+        String curseProject = project == 'mixinbooter' ? 'mixin-booter' : project
+        [loaders: loaders, labels: loaders.collect { loaderLabels[it] }.unique(),
+         requiredProjects: project ? [project] : [], relations: curseProject ? curseProject + ':requiredDependency' : '']
+    }
+
     static Map metadata(File candidate, File sourceRoot, String notes) {
         if (!(notes instanceof String) || !notes.trim()) {
             throw new GradleException('Release notes are empty')
@@ -60,9 +79,6 @@ class Publication {
         List<String> owners = manifest.data.selected_targets.collect {
             manifest.specifications[it].artifactOf ?: it
         }.unique()
-        // CurseForge lists Legacy Fabric files under Fabric. Modrinth uses a distinct loader tag.
-        Map loaderLabels = [fabric: 'Fabric', 'legacy-fabric': 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt']
-        Map apiProjects = [fabric: 'fabric-api', 'legacy-fabric': 'legacy-fabric-api']
         for (String id : owners) {
             Map target = manifest.records[id]
             Map specification = manifest.specifications[id]
@@ -70,12 +86,8 @@ class Publication {
                 it != id && manifest.specifications[it].artifactOf == id
             }
             List<Map> specifications = runtimes.collect { manifest.specifications[it] }
-            if (specifications.any { !loaderLabels.containsKey(it.loader) }) {
-                throw new GradleException('Publishing metadata is not configured for ' + id)
-            }
+            Map install = installMetadata(specifications, target.client_tests.runtime_locks)
             String artifactNotes = ChangelogNotes.forPublication(notes, specifications)
-            List<String> loaders = specifications.collect { it.loader }.unique()
-            String apiProject = apiProjects[specification.loader]
             List<String> minecraft = specifications.collect { it.minecraft }.unique()
             String version = CandidateManifest.packageVersion(manifest.data.release as String, specification)
             String channel = CandidateFiles.prerelease(manifest.data.release as String) ? 'beta' : 'release'
@@ -83,13 +95,12 @@ class Publication {
                     targets: runtimes, artifact: target.artifact, sources: target.sources,
                     modrinth: [project_id: projects.modrinth, version_number: version,
                                version_name: 'cbbg ' + version, version_type: channel,
-                                game_versions: minecraft, loaders: loaders,
-                               required_projects: apiProject ? [apiProject] : [], changelog: artifactNotes],
+                               game_versions: minecraft, loaders: install.loaders,
+                               required_projects: install.requiredProjects, changelog: artifactNotes],
                     curseforge: [project_id: projects.curseforge, display_name: 'cbbg ' + version,
                                  release_type: channel,
-                                  version_labels: minecraft + ['Java ' + specification.java] +
-                                         loaders.collect { loaderLabels[it] }.unique() + ['Environment:Client'],
-                                 relations: apiProject ? apiProject + ':requiredDependency' : '',
+                                 version_labels: minecraft + ['Java ' + specification.java] + install.labels + ['Environment:Client'],
+                                 relations: install.relations,
                                  changelog: artifactNotes, changelog_type: 'markdown']
             ])
             if (target.containsKey('sbom')) {

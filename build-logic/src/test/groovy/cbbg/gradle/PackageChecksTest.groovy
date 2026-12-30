@@ -261,17 +261,20 @@ class PackageChecksTest {
     @ValueSource(strings = ['1.7.10', '1.12.2'])
     void legacyForgeRequiresMcmodInfoCorePluginAndConfigFactory(String minecraft) {
         Map s = specimen()
-        Map target = [loader: 'forge', minecraft: minecraft, java: 8, buildProfile: 'forge-legacy', dependencies: [:]]
+        Map deps = minecraft == '1.7.10' ? [unimixins: '0.3.2', unimixinsMinimum: '0.3.0'] : [mixinBooter: '11.17']
+        Map target = [loader: 'forge', minecraft: minecraft, java: 8, buildProfile: 'forge-legacy', dependencies: deps]
+        String mod = minecraft == '1.7.10' ? 'unimixins@[0.3.0,)' : 'mixinbooter@[11.17,)'
         String version = '1.5.1+mc' + minecraft + '-forge'
         metadataTemplate('adapters/forge/legacy/common/src/main', 'mcmod.info',
-                '[{"version":"${modVersion}","mcversion":"${minecraftVersion}"}]')
+                '[{"version":"${modVersion}","mcversion":"${minecraftVersion}","requiredMods":["${mixinDependency}"],' +
+                        '"dependencies":["${mixinDependency}"]}]')
         String manifest = 'Manifest-Version: 1.0\nMixinConfigs: cbbg.forge.mixins.json\n' +
                 'FMLCorePlugin: com.qb20nh.cbbg.loading.CbbgLoadingPlugin\nFMLCorePluginContainsFMLMod: true\n\n'
         String config = 'MixinConfigs: cbbg.forge.mixins.json\n'
         if (minecraft == '1.7.10') manifest = manifest.replace(config, '')
         String factory = 'com/qb20nh/cbbg/config/gui/ForgeConfigFactory.class'
         Map entries = [
-                'mcmod.info': json([[version: version, mcversion: target.minecraft]]),
+                'mcmod.info': json([[version: version, mcversion: target.minecraft, requiredMods: [mod], dependencies: [mod]]]),
                 'META-INF/MANIFEST.MF': manifest.bytes,
                 'example/Core.class': header(52), 'example/mixin/RenderMixin.class': header(52),
                 'com/qb20nh/cbbg/CbbgForge.class': header(52),
@@ -287,6 +290,9 @@ class PackageChecksTest {
         }
         assertEquals([declared_classes: 1, mixin_configs: 1], verify(entries).metadata)
         fails('Packaged loader metadata') { verify(entries + ['mcmod.info': json([])]) }
+        fails('Packaged loader metadata') {
+            verify(entries + ['mcmod.info': json([[version: version, mcversion: target.minecraft]])])
+        }
         fails('Invalid legacy Forge') { verify(entries + ['META-INF/MANIFEST.MF': manifest.replace('true', 'false').bytes]) }
         String wrongManifest = minecraft == '1.7.10' ? manifest.replace('FMLCorePlugin:', config + 'FMLCorePlugin:') :
                 manifest.replace(config, '')
@@ -365,7 +371,7 @@ class PackageChecksTest {
         boolean worldClear = minecraft == '26.1.2'
         boolean textureFormat = worldClear || minecraft == '1.21.11'
         int java = gl3 || minecraft == '1.21.11' ? 21 : 25
-        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118',
+        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.48', '26.1.2': '26.1.2.120', '26.2': '26.2.0.93', '26.3': '26.3.0.118',
                        '26.4': '26.4.0.31-beta', '26.4.1': '26.4.1.4-beta']
         String loader = loaders[minecraft]
         Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],

@@ -11,7 +11,7 @@ import net.minecraftforge.client.ClientCommandHandler;
     version = BuildInfo.VERSION,
     useMetadata = true,
     guiFactory = "com.qb20nh.cbbg.config.gui.ForgeConfigFactory",
-    dependencies = "required-after:unimixins@[" + BuildInfo.UNIMIXINS + ",)")
+    dependencies = "required-after:" + BuildInfo.MIXIN_DEPENDENCY)
 public final class CbbgForge {
   // The core plugin initializes configuration before Minecraft allocates its main target.
   @Mod.EventHandler

@@ -60,6 +60,35 @@ class ForgeRuntimeLockTests(unittest.TestCase):
         self.assertEqual(resolved[1], '-Djava.library.path=' + self.paths('versions/1.12.2/natives'))
         self.assertEqual(resolved[3], self.paths(regular))
 
+    def test_launchwrapper_resolves_absent_inherited_client_jar(self):
+        profile = '1.12.2-forge-14.23.5.2864'
+        parent = 'versions/1.12.2/1.12.2.jar'
+        child = f'versions/{profile}/{profile}.jar'
+        self.write('versions/1.12.2/1.12.2.json', json.dumps({'id': '1.12.2', 'libraries': []}))
+        self.write(f'versions/{profile}/{profile}.json', json.dumps({'id': profile, 'inheritsFrom': '1.12.2'}))
+        self.write(parent, 'Minecraft')
+        command = ['java', '-cp', self.paths('libraries/other.jar', child)]
+        resolved = launchwrapper_command(self.runtime, profile, command)
+        self.assertEqual(resolved[2], self.paths('libraries/other.jar', parent))
+        self.assertEqual(launchwrapper_command(self.runtime, profile, resolved), resolved)
+        both = ['java', '-cp', self.paths(child, parent)]
+        self.assertEqual(launchwrapper_command(self.runtime, profile, both), both)
+        self.write(child, 'Installed client')
+        self.assertEqual(launchwrapper_command(self.runtime, profile, command), command)
+
+    def test_launchwrapper_preserves_explicit_client_and_dangling_symlink(self):
+        profile = '1.12.2-forge-14.23.5.2864'
+        child = f'versions/{profile}/{profile}.jar'
+        self.write('versions/1.12.2/1.12.2.json', json.dumps({'id': '1.12.2', 'libraries': []}))
+        command = ['java', '-cp', self.paths(child)]
+        for fields in ({'jar': profile}, {'downloads': {}}, {}):
+            with self.subTest(fields=fields):
+                metadata = {'id': profile, 'inheritsFrom': '1.12.2', **fields}
+                self.write(f'versions/{profile}/{profile}.json', json.dumps(metadata))
+                if not fields:
+                    (self.runtime / child).symlink_to('missing.jar')
+                self.assertEqual(launchwrapper_command(self.runtime, profile, command), command)
+
     def test_launchwrapper_locks_native_files_and_requires_exact_tweaker(self):
         launcher = 'net.minecraft.launchwrapper.Launch'
         for version, prefix in [('1.7.10', 'cpw.mods'), ('1.12.2', 'net.minecraftforge')]:
@@ -79,6 +108,20 @@ class ForgeRuntimeLockTests(unittest.TestCase):
             self.assertIn(native + '/liblwjgl64.so', lock['files'])
             self.assertEqual(lock['modulePath'], [])
             verify_runtime(self.runtime, profile, command, self.installer, lock)
+            if version == '1.12.2':
+                # Later 1.12.2 installers use a separate profile even with LaunchWrapper.
+                with ZipFile(self.installer, 'w') as archive:
+                    archive.writestr('install_profile.json', json.dumps({'json': '/version.json', 'version': 'other'}))
+                    archive.writestr('version.json', json.dumps(metadata))
+                with self.assertRaisesRegex(ValueError, 'Unexpected Forge LaunchWrapper installer profile'):
+                    capture_runtime(self.runtime, profile, command, self.installer)
+                with ZipFile(self.installer, 'w') as archive:
+                    archive.writestr('install_profile.json', json.dumps({'json': '/version.json', 'version': profile}))
+                    archive.writestr('version.json', json.dumps(metadata))
+                with self.assertRaisesRegex(ValueError, 'inputs differ'):
+                    verify_runtime(self.runtime, profile, command, self.installer, lock)
+                lock = capture_runtime(self.runtime, profile, command, self.installer)
+                verify_runtime(self.runtime, profile, command, self.installer, lock)
             for invalid in (command[:-1] + ['other'], command + ['--tweakClass', tweaker],
                             command + ['--tweakClass=other'], command + [command[1]],
                             command[:1] + command[2:], command[:1] + command[2:] + [command[1]],

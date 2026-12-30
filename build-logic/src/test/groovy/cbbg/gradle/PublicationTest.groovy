@@ -82,6 +82,26 @@ class PublicationTest {
     }
 
     @Test
+    void forgePublicationUsesHostProjectNamesAndOnlyTheCheckedLoaders() {
+        Map forge = [loader: 'forge', buildProfile: 'forge-legacy', minecraft: '1.7.10',
+                     dependencies: [unimixins: '0.3.2', unimixinsMinimum: '0.3.0']]
+        Map locks = [forge: [:]]
+        assertEquals([loaders: ['forge'], labels: ['Forge'], requiredProjects: ['unimixins'],
+                      relations: 'unimixins:requiredDependency'], Publication.installMetadata([forge], locks))
+
+        Map later = forge + [minecraft: '1.12.2', dependencies: [mixinBooter: '11.17']]
+        assertEquals([loaders: ['forge'], labels: ['Forge'], requiredProjects: ['mixinbooter'],
+                      relations: 'mixin-booter:requiredDependency'], Publication.installMetadata([later], locks))
+
+        Map classic = [loader: 'forge', buildProfile: 'forge-classic', minecraft: '1.20.1']
+        assertEquals([loaders: ['forge', 'neoforge'], labels: ['Forge', 'NeoForge'], requiredProjects: [],
+                      relations: ''], Publication.installMetadata([classic], locks + ['early-neoforge': [:]]))
+        Map modern = [loader: 'forge', buildProfile: 'forge-modern', minecraft: '26.4.1']
+        assertEquals([loaders: ['forge'], labels: ['Forge'], requiredProjects: [], relations: ''],
+                Publication.installMetadata([modern], null))
+    }
+
+    @Test
     void targetReleaseKeepsStableChannelAndArtifactVersion() {
         fixture.manifest.release = 'v1.4.0+mc26.3-fabric'
         fixture.file.text = JsonOutput.toJson(fixture.manifest)
