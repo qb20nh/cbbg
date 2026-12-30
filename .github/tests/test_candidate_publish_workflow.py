@@ -321,7 +321,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertIn('needs: preflight', publish)
         self.assertIn('matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}', publish)
         self.assertIn('fail-fast: false', publish)
-        self.assertIn('max-parallel: 1', publish)
+        self.assertIn('max-parallel: ${{ inputs.dry_run && 4 || 1 }}', publish)
         self.assertIn('name: Recheck publication', publish)
         self.assertIn('name: publication-${{ inputs.tag }}-${{ inputs.services }}-${{ matrix.target }}', publish)
         self.assertEqual(workflow.count('ref: ${{ github.workflow_sha }}'), 2)
