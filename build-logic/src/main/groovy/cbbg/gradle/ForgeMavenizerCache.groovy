@@ -22,7 +22,9 @@ class ForgeMavenizerCache {
         def artifacts = inputs(root, target).groupBy { path, digest -> path.substring(path.indexOf('/') + 1) }
         artifacts.each { coordinate, pins ->
             URI source = repository.resolve(coordinate)
-            if (pins.values().toSet().size() != 1) throw new GradleException("Conflicting checksums for ${source}")
+            if (pins.values().toSet().size() != 1) {
+                throw new GradleException("Conflicting checksums for ${source}")
+            }
             String digest = pins.values().first()
             def files = pins.keySet().collect { new File(cache, it) }
             def (present, absent) = files.split { it.isFile() }
@@ -30,14 +32,13 @@ class ForgeMavenizerCache {
             if (absent) {
                 missing.add({ ->
                     File local = present ? present.first() : cachedModule(gradleHome, coordinate, digest)
-                    absent.each { file ->
-                        fetch(file, source, digest, local)
-                        local = file
-                    }
+                    populate(absent, source, digest, local)
                 } as Callable)
             }
         }
-        if (missing.empty) return
+        if (missing.empty) {
+            return
+        }
         LOG.lifecycle("Preparing ${missing.size()} missing Forge Mavenizer inputs for ${target.id}")
         def pool = Executors.newFixedThreadPool(3)
         try {
@@ -57,11 +58,15 @@ class ForgeMavenizerCache {
         Map<String, String> inputs = [:]
         new File(root, 'build-config/forge-modern/mavenizer.sha256').eachLine('UTF-8') { line ->
             def (digest, path, versions) = line.tokenize()
-            if (versions.split(',').contains(target.minecraft)) inputs[path] = digest
+            if (versions.split(',').contains(target.minecraft)) {
+                inputs[path] = digest
+            }
         }
         // Older userdev profiles use universal-srg instead of the launcher's universal.
         (lock.classpath + lock.modulePath).each { name ->
-            if (!name.startsWith('libraries/net/minecraftforge/') || name.endsWith('-client.jar')) return
+            if (!name.startsWith('libraries/net/minecraftforge/') || name.endsWith('-client.jar')) {
+                return
+            }
             String path = 'forge/' + name.substring('libraries/'.length())
             if (!inputs.containsKey(path.replace('-universal.jar', '-universal-srg.jar'))) {
                 inputs[path] = lock.files[name]
@@ -92,6 +97,14 @@ class ForgeMavenizerCache {
         }
     }
 
+    private static void populate(List<File> files, URI source, String digest, File cached) {
+        File local = cached
+        for (File file : files) {
+            fetch(file, source, digest, local)
+            local = file
+        }
+    }
+
     private static void fetch(File file, URI source, String digest, File local) {
         file.parentFile.mkdirs()
         File staged = File.createTempFile('forge-', '.tmp', file.parentFile)
@@ -108,6 +121,12 @@ class ForgeMavenizerCache {
         }
     }
 
+    private static void saveResponse(HttpURLConnection connection, File staged) {
+        connection.inputStream.withCloseable {
+            Files.copy(it, staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     private static void download(URI source, File staged) {
         for (int attempt = 1; attempt <= 2; attempt++) {
             HttpURLConnection connection = source.toURL().openConnection() as HttpURLConnection
@@ -117,9 +136,7 @@ class ForgeMavenizerCache {
             try {
                 int status = connection.responseCode
                 if (status == 200) {
-                    connection.inputStream.withCloseable {
-                        Files.copy(it, staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    }
+                    saveResponse(connection, staged)
                     return
                 }
                 // Forge Maven also returned short-lived 404s for known, immutable releases.
@@ -127,7 +144,9 @@ class ForgeMavenizerCache {
                     throw new GradleException("HTTP ${status} downloading ${source}")
                 }
             } catch (SocketTimeoutException timeout) {
-                if (attempt == 2) throw new GradleException("Timed out downloading ${source}", timeout)
+                if (attempt == 2) {
+                    throw new GradleException("Timed out downloading ${source}", timeout)
+                }
             } finally {
                 connection.disconnect()
             }

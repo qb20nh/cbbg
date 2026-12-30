@@ -36,7 +36,9 @@ class ForgeMavenizerCacheTest {
                 exchange.close()
                 return
             }
-            if (delay) Thread.sleep(delay)
+            if (delay) {
+                Thread.sleep(delay)
+            }
             exchange.sendResponseHeaders(200, payload.length())
             exchange.responseBody.withCloseable { it.write(payload.bytes) }
         }
