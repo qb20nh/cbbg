@@ -233,9 +233,9 @@ class PublicationTest {
         assertEquals('''## Minecraft 26.3
 
 ### Fixed
-#### Fabric
+#### Minecraft 26.3 — Fabric
 - Fabric fix.
-#### Quilt
+#### Minecraft 26.3 — Quilt
 - Quilt fix.
 
 ## Minecraft 26.3.1

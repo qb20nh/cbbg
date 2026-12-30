@@ -217,6 +217,71 @@ Previous release.
                 expected.keySet().collect { [minecraft: it, loader: 'fabric'] }))
     }
 
+    @Test void contributorsAreGroupedOncePerDownloadWithOnlyApplicablePullRequests() {
+        String body = '''### Fixed
+
+- Common fix.
+
+#### Minecraft 26.4.1
+
+- Patch fix.
+
+### Contributors
+
+- [Example](https://example.org)
+  - **Minecraft 26.3, 26.4, 26.4.1** — [Screenshot fix (#1)](https://github.com/example/mod/pull/1)
+  - **Minecraft 26.4, 26.4.1** — [Cloud fix (#2)](https://github.com/example/mod/pull/2)
+- Another contributor
+  - **Minecraft 26.3 — Quilt** — [Quilt fix (#3)](https://github.com/example/mod/pull/3)
+'''
+        List targets = ['26.4', '26.4.1'].collect { [minecraft: it, loader: 'fabric'] }
+        String notes = ChangelogNotes.forPublication(body, targets)
+        assertEquals(1, notes.count('### Contributors'))
+        assertEquals(1, notes.count('[Example]'))
+        assertEquals(1, notes.count('Cloud fix'))
+        assertFalse(notes.contains('Another contributor'))
+        assertTrue(notes.indexOf('### Contributors') > notes.indexOf('Patch fix.'))
+        assertEquals(2, notes.count('Common fix.'))
+        assertEquals(notes, ChangelogNotes.forPublication(ChangelogNotes.forTargets(body, targets), targets))
+        String single = ChangelogNotes.forPublication(body, [target])
+        assertTrue(single.contains('Screenshot fix'))
+        assertFalse(single.contains('Cloud fix'))
+        assertFalse(single.contains('Quilt fix'))
+        assertTrue(ChangelogNotes.forTargets(body, [[minecraft: '26.3', loader: 'quilt']]).contains('Quilt fix'))
+        assertEquals('### Fixed\n\n- Common fix.\n',
+                ChangelogNotes.forPublication(body, [[minecraft: '26.2', loader: 'fabric']]))
+        assertThrows(GradleException) { ChangelogNotes.forTargets(body.replace('Quilt**', 'Quillt**'), [target]) }
+    }
+
+    @Test void sponsorsAppearOnceAfterContributorsAndEmptyCategoriesDisappear() {
+        String body = '''### Added
+### Changed
+### Fixed
+- Common fix.
+### Deprecated
+### Removed
+### Notes
+### Contributors
+- Contributor
+  - **Minecraft 26.3** — [Fix (#1)](https://github.com/example/mod/pull/1)
+### Sponsors
+
+- Example sponsor
+'''
+        List targets = [target, [minecraft: '26.4', loader: 'fabric']]
+        String notes = ChangelogNotes.forPublication(body, targets)
+        assertEquals(1, notes.count('### Sponsors'))
+        assertTrue(notes.endsWith('### Sponsors\n\n- Example sponsor\n'))
+        assertTrue(notes.indexOf('### Sponsors') > notes.indexOf('### Contributors'))
+        assertEquals(['### Fixed', '### Fixed', '### Contributors', '### Sponsors'],
+                notes.readLines().findAll { it.startsWith('### ') })
+        String empty = body.replace('- Example sponsor', '<!-- List sponsors here -->')
+        assertEquals('### Fixed\n- Common fix.\n',
+                ChangelogNotes.forTargets(empty, [targets.last()]))
+        assertEquals('### Fixed\n- Common fix.\n\n### Sponsors\n\n- Example sponsor\n',
+                ChangelogNotes.forPublication(body, [targets.last()]))
+    }
+
     @Test void sharedArtifactsGiveEveryMinecraftVersionStandaloneNotes() {
         String notes = ChangelogNotes.forPublication('''### Added
 - Common addition.
@@ -260,7 +325,7 @@ Previous release.
 ''', [[minecraft: '26.3', loader: 'fabric'], [minecraft: '26.3', loader: 'quilt']])
         assertEquals('''### Fixed
 - Shared fix.
-#### Fabric
+#### Minecraft 26.3 — Fabric
 - Fabric fix.
 ''', notes)
     }

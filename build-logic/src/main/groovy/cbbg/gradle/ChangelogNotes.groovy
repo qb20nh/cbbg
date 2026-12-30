@@ -5,6 +5,8 @@ import java.util.regex.Pattern
 
 class ChangelogNotes {
     private static final String MISSING_TARGETS_MESSAGE = 'Release notes require selected targets'
+    private static final String CONTRIBUTORS = '### Contributors'
+    private static final String SPONSORS = '### Sponsors'
     private static final String QUILT = 'quilt'
     private static final String FABRIC = 'fabric'
 
@@ -53,9 +55,27 @@ class ChangelogNotes {
         List<Integer> levels = headingLevels(lines)
         List<String> filtered = []
         boolean include = true
+        boolean contributors = false
         for (int i = 0; i < lines.size(); i++) {
             if (levels[i] in [1, 2, 3]) {
                 include = true
+                contributors = levels[i] == 3 && lines[i] == CONTRIBUTORS
+            }
+            if (contributors && include && lines[i].startsWith('- ')) {
+                int start = i
+                List<String> contributions = []
+                while (i + 1 < lines.size() && lines[i + 1].startsWith('  - **')) {
+                    String item = lines[++i]
+                    def label = item =~ /^  - \*\*(.+?)\*\* — .+$/
+                    if (!label.matches()) throw new GradleException('Invalid contributor scope: ' + item)
+                    Map appliesTo = scope(label.group(1))
+                    if (targets.any { applies(appliesTo, it) }) contributions.add(item)
+                }
+                if (start == i || contributions) {
+                    filtered.add(lines[start])
+                    filtered.addAll(contributions)
+                }
+                continue
             }
             if (levels[i] == 4) {
                 Map scope = scope(lines[i].substring(5).replaceFirst(/\s+#+\s*$/, '').trim())
@@ -90,8 +110,21 @@ class ChangelogNotes {
         }
         Map<String, List<Map>> versions = targets.groupBy { it.minecraft }
         String publicNotes = notes.replaceFirst(/\s*<!-- cbbg-candidate-run: [1-9][0-9]* -->\s*$/, '')
+        // Credits belong to the download as a whole, even if it covers several game versions.
+        List<String> changes = []
+        List<String> credits = []
+        boolean inCredits = false
+        List<String> selected = forTargets(publicNotes, targets).readLines()
+        List<Integer> headings = headingLevels(selected)
+        for (int i = 0; i < selected.size(); i++) {
+            if (headings[i] in [1, 2, 3]) {
+                inCredits = headings[i] == 3 && selected[i] in [CONTRIBUTORS, SPONSORS]
+            }
+            (inCredits ? credits : changes).add(selected[i])
+        }
+        String bodyNotes = changes.join('\n')
         List<String> sections = versions.collect { minecraft, runtimes ->
-            List<String> lines = forTargets(publicNotes, runtimes).readLines()
+            List<String> lines = forTargets(bodyNotes, runtimes).readLines()
             List<Integer> levels = headingLevels(lines)
             List<String> result = []
             boolean removedHeading = false
@@ -103,7 +136,7 @@ class ChangelogNotes {
                         removedHeading = true
                         continue
                     }
-                    line = '#### ' + scope.loaderLabel
+                    line = '#### Minecraft ' + minecraft + ' — ' + scope.loaderLabel
                 }
                 if (removedHeading && !line.trim()) {
                     continue
@@ -114,6 +147,7 @@ class ChangelogNotes {
             String body = result.join('\n').trim()
             versions.size() == 1 ? body : '## Minecraft ' + minecraft + '\n\n' + body
         }
+        if (credits) sections.add(credits.join('\n').trim())
         sections.join('\n\n') + '\n'
     }
 

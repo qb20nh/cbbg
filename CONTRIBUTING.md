@@ -137,6 +137,23 @@ Quilt, Forge, NeoForge and Legacy Fabric, regardless of case.
 These headings apply through the next H4 or category heading. Reserve H4s for
 these scopes. Single-target entries can keep changes directly under categories.
 
+Use `### Notes` for installation or upgrade instructions. End with
+`### Contributors` and `### Sponsors` when applicable. Omit empty sections.
+Group merged PRs under each contributor’s preferred name. For version-specific
+credits, indent the PR links by two spaces and use the same Minecraft or loader
+scope in bold. A shared download lists credits once, after the version notes.
+
+```md
+### Contributors
+
+- Example contributor
+  - **Minecraft 26.3, 26.4** — [Screenshot fix (#123)](https://github.com/example/mod/pull/123)
+
+### Sponsors
+
+- Example sponsor
+```
+
 Describe every change users can experience compared with each target's previous
 published release. Write each change once per category and group changes with the
 same target set under one H4. Groups may overlap; each description must apply to
