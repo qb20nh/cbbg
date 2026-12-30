@@ -27,9 +27,36 @@ Choose **one** CBBG JAR for your Minecraft version and loader. Put it in the cli
 | NeoForge | 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | The NeoForge JAR for your exact version |
 
 - On Fabric and Quilt, the 26.1 JAR covers the listed 26.1.x versions. The 26.4 Fabric JAR also covers 26.4.1.
-- Forge 1.7.10 requires [UniMixins 0.3.2](https://github.com/LegacyModdingMC/UniMixins/releases/tag/0.3.2) or newer (`+unimixins-all`). Forge 1.12.2 requires [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer.
+- Forge 1.7.10 requires [UniMixins 0.3.0](https://modrinth.com/mod/unimixins/versions) or newer. Keep the original `+unimixins-all` filename so it loads before CBBG. Forge 1.12.2 requires [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer.
+- Launchers that read Modrinth or CurseForge dependencies can install these mods automatically. If you download a JAR directly, install its required mods yourself.
 - For early NeoForge on Minecraft 1.20.1, use the Forge 1.20.1 JAR.
 - Use your launcher's Minecraft runtime. If you select Java manually, use Java 8 through 1.16.5, Java 17 for 1.18.2 through 1.20.1, Java 21 for 1.21.1 and 1.21.11, and Java 25 for 26.x.
+
+<details>
+<summary>Forge and NeoForge versions tested during 1.5.1 development</summary>
+
+Use an up-to-date launcher with [Mojang's security fixes](https://www.minecraft.net/en-us/article/important-message--security-vulnerability-java-edition). These checks cover game compatibility only. Prefer a patched loader for your Minecraft version.
+
+| Minecraft | Forge | NeoForge |
+| --- | --- | --- |
+| 1.7.10 | 10.13.4.1614 | — |
+| 1.12.2 | 14.23.5.2847, 14.23.5.2851–14.23.5.2852, 14.23.5.2854–14.23.5.2864 | — |
+| 1.16.5 | 36.2.42 | — |
+| 1.18.2 | 40.3.12 | — |
+| 1.19.2 | 43.5.2 | — |
+| 1.20.1 | 47.4.23 | 47.1.106 (Forge JAR) |
+| 1.21.1 | 52.1.20 | 21.1.268 |
+| 1.21.11 | 61.2.1 | 21.11.48 |
+| 26.1.2 | 64.1.3 | 26.1.2.120 |
+| 26.2 | 65.1.3 | 26.2.0.93 |
+| 26.3 | 66.1.9 | 26.3.0.118 |
+| 26.4 | 67.0.4 | 26.4.0.31-beta |
+| 26.4.1 | 68.0.0 | 26.4.1.4-beta |
+
+- **1.7.10** passed with UniMixins 0.3.0, 0.3.1 and 0.3.2, each with and without Angelica.
+- **1.12.2** passed with MixinBooter 11.17 and 12.8 on every listed Forge build. Forge 14.23.5.2847 also passed with 11.18 and 12.0 through 12.7. Nothirium passed with 11.17 and 12.8 on Forge 14.23.5.2847, 14.23.5.2859 and 14.23.5.2864.
+
+</details>
 
 ## Configuration
 
