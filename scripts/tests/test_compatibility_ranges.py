@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from compatibility_ranges import (artifact_requirements, declared_ranges, evaluate_pairs, extra_minecraft,
                                   fabric_pairs, loader_pairs, target_artifact)
-from compatibility_catalog import Catalogs, fabric_metadata
+from compatibility_catalog import Catalogs, download, fabric_metadata
 from runtime_catalog import load_catalog, select_targets
 
 
@@ -114,6 +114,29 @@ versionRange = "[1,)"
         self.assertEqual(['fabric'], api['provides'])
         self.assertCountEqual([['>=0.15.0'], ['>=0.18.0', '=0.16.0']], api['depends']['fabricloader'])
         self.assertEqual([['1.20.1']], api['breaks']['minecraft'])
+
+    def test_catalogs_reject_dtd_even_without_entities(self):
+        catalog = Catalogs(self.base, offline=True)
+        data = b'<metadata><versioning><versions><version>0.8.7</version></versions></versioning></metadata>'
+        with patch.object(catalog, 'read', return_value=b'<!DOCTYPE metadata>' + data):
+            with self.assertRaises(ValueError):
+                catalog.maven('fabric-api')
+        with patch.object(catalog, 'read', return_value=data):
+            self.assertEqual({'0.8.7'}, catalog.maven('fabric-api'))
+
+    def test_download_rejects_non_https_sources(self):
+        with self.assertRaisesRegex(ValueError, 'HTTPS'):
+            download('data:text/plain,catalog')
+
+    def test_download_never_follows_redirects(self):
+        from http.client import HTTPSConnection
+        with patch.object(HTTPSConnection, 'request') as request, patch.object(HTTPSConnection, 'getresponse') as get:
+            get.return_value.status = 302
+            with self.assertRaisesRegex(ValueError, '302'):
+                download('https://maven.fabricmc.net/test?key=value')
+            request.assert_called_once()
+            self.assertEqual(('GET', '/test?key=value'), request.call_args.args[:2])
+            get.return_value.read.assert_not_called()
 
     def test_catalog_misses_and_unknown_dependencies_fail_closed(self):
         catalog = Catalogs(self.base, offline=True)
@@ -247,13 +270,12 @@ versionRange = "[1,)"
         import sys
         from runtime_catalog import ROOT
         base = [sys.executable, ROOT / 'scripts/fabric_parity_runtime.py', '--target', '26.1-quilt', '--help']
-        ordinary = subprocess.run(base, capture_output=True, text=True)
+        ordinary = subprocess.run(base, check=False, capture_output=True, text=True)
         self.assertNotEqual(0, ordinary.returncode)
         file = self.base / 'probe-targets.json'
         probe = dict(target('26.1.2-quilt'), id='26.1-quilt', minecraft='26.1', implemented=False)
         file.write_text(json.dumps({'schema': 1, 'targets': [target('26.1-fabric'), probe]}))
-        result = subprocess.run([*base[:2], '--probe-catalog', file, *base[2:]], capture_output=True, text=True)
-        self.assertEqual(0, result.returncode, result.stderr)
+        subprocess.run([*base[:2], '--probe-catalog', file, *base[2:]], check=True, capture_output=True, text=True)
 
     def test_storefront_evidence_rejects_unverified_or_overridden_trials(self):
         from coincidental_compatibility import check_trial

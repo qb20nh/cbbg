@@ -34,66 +34,78 @@ def unique(items):
     return result
 
 
+def json_entry(jar, path):
+    return json.loads(entry(jar, path), object_pairs_hook=unique)
+
+
+def read_jarjar(jar, product, expected):
+    path = 'META-INF/jarjar/metadata.json'
+    if path not in jar.namelist():
+        return
+    for item in json_entry(jar, path)['jars']:
+        name = item['identifier']['artifact']
+        content = entry(jar, item['path'], 16 * 1024**2)
+        if name == 'com.qb20nh.cbbg.lib':
+            if expected != 'cbbg':
+                raise ValueError('Recursive CBBG Lib')
+            read_mod(content, product, 'cbbg_lib')
+        if name in product['embedded']:
+            raise ValueError('Duplicate JarJar dependency ' + name)
+        product['embedded'][name] = item['version']['artifactVersion']
+        product['requirements'].setdefault('jarjar', {})[name] = item['version']['range']
+
+
+def forge_requirements(jar, path):
+    if path == 'mcmod.info':
+        mod, = json_entry(jar, path)
+        required = unique(item.split('@', 1) for item in mod['requiredMods'])
+        required['minecraft'] = '[' + mod['mcversion'] + ']'
+        return mod['modid'], mod['version'], required
+
+    header = tomllib.loads(entry(jar, path).decode())
+    mod, = header['mods']
+    dependencies = header.get('dependencies', {}).get(mod['modId'], [])
+    required = unique((d['modId'], d['versionRange']) for d in dependencies
+                      if d.get('mandatory', d.get('type', 'required') == 'required'))
+    if 'loaderVersion' in header:
+        required['language-loader'] = header['loaderVersion']
+    return mod['modId'], mod['version'], required
+
+
+def read_mod(data, product, expected):
+    with zipfile.ZipFile(io.BytesIO(data)) as jar:
+        paths = set(jar.namelist()) & {'fabric.mod.json', 'mcmod.info',
+                                      'META-INF/mods.toml', 'META-INF/neoforge.mods.toml'}
+        if len(paths) != 1:
+            raise ValueError(f'Missing or ambiguous loader metadata for {expected}')
+        path = paths.pop()
+        syntax = 'fabric' if path == 'fabric.mod.json' else 'maven'
+        if product.setdefault('syntax', syntax) != syntax:
+            raise ValueError('Mismatched nested loader metadata')
+        if syntax == 'fabric':
+            mod = json_entry(jar, path)
+            identity, version, required = mod['id'], mod['version'], mod['depends']
+            if expected != 'cbbg' and mod.get('jars'):
+                raise ValueError('Unexpected nested library in CBBG Lib')
+            for nested in mod.get('jars', []):
+                read_mod(entry(jar, nested['file'], 16 * 1024**2), product, 'cbbg_lib')
+        else:
+            identity, version, required = forge_requirements(jar, path)
+            if path != 'mcmod.info':
+                read_jarjar(jar, product, expected)
+
+    if identity != expected or identity in product['requirements']:
+        raise ValueError('Unexpected mod ' + identity)
+    product['requirements'][identity] = required
+    if identity == 'cbbg':
+        product['version'] = version
+    else:
+        product['embedded'][identity] = version
+
+
 def artifact_requirements(payload):
     product = {'sha256': hashlib.sha256(payload).hexdigest(), 'embedded': {}, 'requirements': {}}
-
-    def read(data, expected):
-        with zipfile.ZipFile(io.BytesIO(data)) as jar:
-            def metadata(path):
-                return json.loads(entry(jar, path), object_pairs_hook=unique)
-
-            paths = set(jar.namelist()) & {'fabric.mod.json', 'mcmod.info',
-                                          'META-INF/mods.toml', 'META-INF/neoforge.mods.toml'}
-            if len(paths) != 1:
-                raise ValueError(f'Missing or ambiguous loader metadata for {expected}')
-            path = paths.pop()
-            syntax = 'fabric' if path == 'fabric.mod.json' else 'maven'
-            if product.setdefault('syntax', syntax) != syntax:
-                raise ValueError('Mismatched nested loader metadata')
-            if syntax == 'fabric':
-                mod = metadata(path)
-                identity = mod['id']
-                required = mod['depends']
-                if expected != 'cbbg' and mod.get('jars'):
-                    raise ValueError('Unexpected nested library in CBBG Lib')
-                for nested in mod.get('jars', []):
-                    read(entry(jar, nested['file'], 16 * 1024**2), 'cbbg_lib')
-            elif path == 'mcmod.info':
-                mod, = metadata(path)
-                identity = mod['modid']
-                required = unique(item.split('@', 1) for item in mod['requiredMods'])
-                required['minecraft'] = '[' + mod['mcversion'] + ']'
-            else:
-                header = tomllib.loads(entry(jar, path).decode())
-                mod, = header['mods']
-                identity = mod['modId']
-                dependencies = header.get('dependencies', {}).get(identity, [])
-                required = unique((d['modId'], d['versionRange']) for d in dependencies
-                                  if d.get('mandatory', d.get('type', 'required') == 'required'))
-                if 'loaderVersion' in header:
-                    required['language-loader'] = header['loaderVersion']
-                if 'META-INF/jarjar/metadata.json' in jar.namelist():
-                    items = metadata('META-INF/jarjar/metadata.json')['jars']
-                    for item in items:
-                        name = item['identifier']['artifact']
-                        content = entry(jar, item['path'], 16 * 1024**2)
-                        if name == 'com.qb20nh.cbbg.lib':
-                            if expected != 'cbbg':
-                                raise ValueError('Recursive CBBG Lib')
-                            read(content, 'cbbg_lib')
-                        if name in product['embedded']:
-                            raise ValueError('Duplicate JarJar dependency ' + name)
-                        product['embedded'][name] = item['version']['artifactVersion']
-                        product['requirements'].setdefault('jarjar', {})[name] = item['version']['range']
-            if identity != expected or identity in product['requirements']:
-                raise ValueError('Unexpected mod ' + identity)
-            product['requirements'][identity] = required
-            if identity == 'cbbg':
-                product['version'] = mod['version']
-            else:
-                product['embedded'][identity] = mod['version']
-
-    read(payload, 'cbbg')
+    read_mod(payload, product, 'cbbg')
     if 'minecraft' not in product['requirements']['cbbg']:
         raise ValueError('Missing Minecraft requirement')
     if 'cbbg_lib' in product['requirements']['cbbg'] and 'cbbg_lib' not in product['embedded']:

@@ -93,7 +93,8 @@ The sources JAR includes the ProGuard mapping and CycloneDX SBOM under
 
 ### Check packaged compatibility
 
-Run the scan on the release JARs you intend to test. Use a directory with one
+Use Python 3.11 or newer with the packages in `.github/scripts/requirements.txt`
+for the scan. Run it on the release JARs you intend to test. Use a directory with one
 CBBG binary per artifact, or omit `-PcompatibilityJars` to use `build/targets`.
 
 ```sh

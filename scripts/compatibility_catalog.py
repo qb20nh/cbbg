@@ -1,14 +1,17 @@
 """Published versions and the dependency metadata supplied by loader and API JARs."""
 
+from contextlib import closing
 from functools import cache
 import hashlib
+from http.client import HTTPSConnection
 import io
 import json
 from pathlib import Path
 import re
-import urllib.request
-import xml.etree.ElementTree as ET
+from urllib.parse import urlsplit
 import zipfile
+
+from defusedxml.ElementTree import fromstring
 
 from runtime_catalog import load_catalog
 
@@ -35,10 +38,15 @@ STABLE = re.compile(r'\d+(?:\.\d+)+(?:\+[\d.]+)?')
 
 
 def download(url, limit=16 * 1024**2):
-    request = urllib.request.Request(url, headers={'User-Agent': 'qb20nh/cbbg compatibility scanner'})
-    with urllib.request.urlopen(request, timeout=45) as response:
-        if response.url != url:
-            raise ValueError('Unexpected redirect for ' + url)
+    parts = urlsplit(url)
+    if parts.scheme != 'https' or not parts.hostname or parts.netloc != parts.hostname or parts.fragment:
+        raise ValueError('Expected an HTTPS catalog URL without credentials or a custom port')
+    path = parts.path + ('?' + parts.query if parts.query else '')
+    with closing(HTTPSConnection(parts.hostname, timeout=45)) as connection:
+        connection.request('GET', path, headers={'User-Agent': 'qb20nh/cbbg compatibility scanner'})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError(f'HTTP {response.status} for {url}')
         data = response.read(limit + 1)
     if not data or len(data) > limit:
         raise ValueError('Invalid size for ' + url)
@@ -113,12 +121,33 @@ class Catalogs:
 
     @cache
     def maven(self, name):
-        document = ET.fromstring(self.read(MAVEN[name] + '/maven-metadata.xml'))
+        document = fromstring(self.read(MAVEN[name] + '/maven-metadata.xml'), forbid_dtd=True)
         return {item.text for item in document.findall('versioning/versions/version')}
 
     @cache
     def modrinth(self, project):
         return json.loads(self.read(MODRINTH + project + '/version'))
+
+    def fabric_loaders(self, target):
+        if target['loader'] == 'quilt':
+            return {q['fabric'] for q in self.quilt().values()}
+        host = 'legacyfabric.net' if target['loader'] == 'legacy-fabric' else 'fabricmc.net'
+        records = json.loads(self.read('https://meta.' + host + '/v2/versions/loader'))
+        return {v['version'] for v in records if STABLE.fullmatch(v['version'])}
+
+    def fabric_apis(self, target):
+        mc = target['minecraft']
+        owner = self.targets[target['artifactOf']] if 'artifactOf' in target else target
+        suffixes = {mc, owner['minecraft'], *owner.get('compatibleMinecraft', []),
+                    target['dependencies'].get('fabricApi', mc).split('+')[-1]}
+        releases = {v for v in self.maven('fabric-api') if v.split('+')[-1] in suffixes}
+        releases.update(row['version_number'] for row in self.modrinth('P7dR8mSH') if mc in row['game_versions'])
+        return {v for v in releases if STABLE.fullmatch(v)}
+
+    def unimixins(self, mc):
+        releases = json.loads(self.read('https://api.github.com/repos/LegacyModdingMC/UniMixins/releases?per_page=100'))
+        return {row['tag_name'] for row in releases if not row['draft'] and not row['prerelease']
+                and any(a['name'] == f"+unimixins-all-{mc}-{row['tag_name']}.jar" for a in row['assets'])}
 
     def versions(self, target, dependency):
         mc = target['minecraft']
@@ -130,18 +159,9 @@ class Catalogs:
             releases = json.loads(self.read('https://api.adoptium.net/v3/info/available_releases'))
             return {str(i) for i in range(8, releases['most_recent_feature_release'] + 1)}
         if dependency == 'fabricloader':
-            if target['loader'] == 'quilt':
-                return {q['fabric'] for q in self.quilt().values()}
-            host = 'legacyfabric.net' if target['loader'] == 'legacy-fabric' else 'fabricmc.net'
-            records = json.loads(self.read('https://meta.' + host + '/v2/versions/loader'))
-            return {v['version'] for v in records if STABLE.fullmatch(v['version'])}
+            return self.fabric_loaders(target)
         if dependency in ('fabric', 'fabric-api'):
-            owner = self.targets[target['artifactOf']] if 'artifactOf' in target else target
-            suffixes = {mc, owner['minecraft'], *owner.get('compatibleMinecraft', []),
-                        deps.get('fabricApi', mc).split('+')[-1]}
-            releases = {v for v in self.maven('fabric-api') if v.split('+')[-1] in suffixes}
-            releases.update(row['version_number'] for row in self.modrinth('P7dR8mSH') if mc in row['game_versions'])
-            return {v for v in releases if STABLE.fullmatch(v)}
+            return self.fabric_apis(target)
         if dependency == RESOURCE_LOADER:
             return {v for v in self.maven(dependency) if v.endswith('+' + mc) and STABLE.fullmatch(v)}
         if dependency in ('forge', 'early-neoforge'):
@@ -157,9 +177,7 @@ class Catalogs:
                 releases |= self.versions(target, 'early-neoforge')
             return releases
         if dependency == 'unimixins':
-            releases = json.loads(self.read('https://api.github.com/repos/LegacyModdingMC/UniMixins/releases?per_page=100'))
-            return {row['tag_name'] for row in releases if not row['draft'] and not row['prerelease']
-                    and any(a['name'] == f"+unimixins-all-{mc}-{row['tag_name']}.jar" for a in row['assets'])}
+            return self.unimixins(mc)
         if dependency in ('mixinbooter', 'language-loader', 'mixinextras', 'mixinextras-forge'):
             return {v for v in self.maven(dependency) if STABLE.fullmatch(v)}
         raise ValueError('No version source for required dependency ' + dependency)
