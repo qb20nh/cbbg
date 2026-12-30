@@ -125,6 +125,30 @@ tasks.register('verifyRouting') {
         runner('verifyRouting').build()
     }
 
+    @Test void keepsTheForgeEventBusSelectorOnForgeReleasesWithoutChangingFixedVersions() {
+        new File(directory, 'settings.gradle').text = "rootProject.name = 'cbbg-forge-classic'"
+        for (String version : ['10.0.8', '10.0.9', '10.0.10']) {
+            File jar = new File(directory, "repo/cpw/mods/modlauncher/${version}/modlauncher-${version}.jar")
+            jar.parentFile.mkdirs()
+            jar.text = version
+        }
+        new File(directory, 'build.gradle').text = '''
+repositories { maven { url = uri('repo'); metadataSources { artifact() } } }
+configurations { eventBus; fixed }
+dependencies {
+    eventBus 'cpw.mods:modlauncher:10.0.+'
+    fixed 'cpw.mods:modlauncher:10.0.8'
+}
+tasks.register('verifyLauncher') {
+    doLast {
+        assert configurations.eventBus.singleFile.text == '10.0.9'
+        assert configurations.fixed.singleFile.text == '10.0.8'
+    }
+}
+'''
+        runner('verifyLauncher').build()
+    }
+
     @Test void rejectsAnUnexpectedJarJarWorkerBeforeExecution() {
         // Register the same plugin ID and worker input without making TestKit download Forge.
         new File(directory, 'settings.gradle').text = "rootProject.name = 'jarjar'"

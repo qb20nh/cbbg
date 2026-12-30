@@ -13,12 +13,13 @@ import java.util.concurrent.Executors
 /** Stages verified Forge inputs for CI, including Mavenizer's separate five-second downloader. */
 class ForgeMavenizerCache {
     private static final URI FORGE = new URI('https://maven.minecraftforge.net/')
+    private static final URI SPONGE = new URI('https://repo.spongepowered.org/repository/maven-public/')
     private static final String MIXIN = 'org/spongepowered/mixin/'
     private static final Logger LOG = Logging.getLogger(ForgeMavenizerCache)
 
     static void prepare(File root, File gradleHome, Map target,
                         URI repository = FORGE,
-                        URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/'),
+                        URI sponge = SPONGE,
                         URI central = new URI('https://maven-central.storage-download.googleapis.com/maven2/')) {
         File cache = new File(gradleHome, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         List<Callable> missing = []
@@ -55,6 +56,52 @@ class ForgeMavenizerCache {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    static Map<String, String> classicInputs(File root, Map target) {
+        String profile = "${target.minecraft}-${target.dependencies.forge}"
+        Map<String, String> pins = [:]
+        new File(root, 'build-config/forge-classic/mcp.sha256').eachLine('UTF-8') { line ->
+            def (digest, path, owner) = line.tokenize()
+            if (owner != profile) {
+                return
+            }
+            if (!(digest ==~ /[0-9a-f]{64}/) || path.contains('..') ||
+                    !(path ==~ /de\/oceanlabs\/mcp\/(mcp_config|mcinjector)\/[0-9.-]+\/[a-z0-9_.-]+\.(zip|jar)/)) {
+                throw new GradleException("Invalid classic MCP input: ${path}")
+            }
+            pins[path] = digest
+        }
+        if (pins.keySet().count { it.startsWith("de/oceanlabs/mcp/mcp_config/${target.minecraft}-") } != 1) {
+            throw new GradleException("Expected one pinned MCP configuration for ${profile}")
+        }
+        pins
+    }
+
+    // ForgeGradle resolves these outside Gradle's normal dependency cache. The bare
+    // coordinate can vary across mirrors, so both names use the same dated ZIP.
+    static List<File> prepareClassicMcp(File root, File gradleHome, Map target,
+                                        URI repository = FORGE, URI sponge = SPONGE) {
+        File cache = new File(gradleHome, 'caches/forge_gradle')
+        File downloads = new File(cache, 'maven_downloader')
+        List<File> prepared = []
+        classicInputs(root, target).each { path, digest ->
+            URI source = sponge.resolve(path)
+            List<File> files = [new File(downloads, path)]
+            if (path.endsWith('.zip')) {
+                String mc = target.minecraft
+                files.add(new File(downloads, "de/oceanlabs/mcp/mcp_config/${mc}/mcp_config-${mc}.zip"))
+                File extracted = new File(cache, "minecraft_repo/versions/${mc}/mcp.zip")
+                if (extracted.isFile()) {
+                    verify(extracted, digest, source)
+                }
+            }
+            def (present, absent) = files.split { it.isFile() }
+            present.each { verify(it, digest, source) }
+            populate(absent, source, repository.resolve(path), digest, present ? present.first() : null)
+            prepared.addAll(files)
+        }
+        prepared
     }
 
     // Forge alone publishes this fork. Never let the mirror resolve dependencies or choose versions.
