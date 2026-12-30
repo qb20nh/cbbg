@@ -38,19 +38,32 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Minecraft 1.7.10 — Forge
 
-- Install [UniMixins 0.3.2](https://github.com/LegacyModdingMC/UniMixins/releases/tag/0.3.2) or newer. Choose the `+unimixins-all` JAR.
+- Install [UniMixins 0.3.0](https://modrinth.com/mod/unimixins/versions) or newer. Keep the original `+unimixins-all` filename. Forge 10.13.4.1614 passed with 0.3.0, 0.3.1 and 0.3.2.
 
 #### Minecraft 1.12.2 — Forge
 
-- Install [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer.
+- Install [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer. Versions 11.17 and 12.8 passed on Forge 14.23.5.2847, 14.23.5.2851–14.23.5.2852 and 14.23.5.2854–14.23.5.2864. Forge 14.23.5.2847 also passed with 11.18 and 12.0 through 12.7.
 
 #### Minecraft 1.20.1 — Forge
 
-- The Forge build also supports early NeoForge for Minecraft 1.20.1.
+- Use the Forge JAR for both Forge and early NeoForge. It passed on Forge 47.4.23 and NeoForge 47.1.106.
 
 #### NeoForge
 
 - Added NeoForge builds with CBBG Lib included. Open CBBG settings from the Mods screen or, with compatible Sodium versions, from Video Settings.
+- You can update NeoForge within the same Minecraft version.
+
+#### Minecraft 1.21.11 — NeoForge
+
+- Requires NeoForge 21.11.48 or newer.
+
+#### Minecraft 26.1.2 — NeoForge
+
+- Requires NeoForge 26.1.2.120 or newer.
+
+#### Minecraft 26.2 — NeoForge
+
+- Requires NeoForge 26.2.0.93 or newer.
 
 ### Changed
 
