@@ -1,5 +1,6 @@
 package cbbg.gradle
 
+import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import groovy.json.JsonOutput
 import org.gradle.api.GradleException
@@ -16,6 +17,7 @@ class ForgeMavenizerCacheTest {
     private static final String SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
     private static final Map TARGET = [id: '26.3-forge', minecraft: '26.3', dependencies: [forge: '66.1.9']]
     private int requests
+    private String lastPath
     private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
 
     private File fixture(String artifact = ARTIFACT) {
@@ -30,7 +32,8 @@ class ForgeMavenizerCacheTest {
     }
 
     private URI repository(String payload, int delay = 0, List<Integer> errors = [], String artifact = ARTIFACT) {
-        server.createContext('/' + artifact) { exchange ->
+        HttpHandler serve = { exchange ->
+            lastPath = exchange.requestURI.path
             if (++requests <= errors.size()) {
                 exchange.sendResponseHeaders(errors[requests - 1], -1)
                 exchange.close()
@@ -42,6 +45,8 @@ class ForgeMavenizerCacheTest {
             exchange.sendResponseHeaders(200, payload.length())
             exchange.responseBody.withCloseable { it.write(payload.bytes) }
         }
+        server.createContext('/' + artifact, serve)
+        server.createContext('/releases/' + artifact, serve)
         server.start()
         new URI('http://127.0.0.1:' + server.address.port + '/')
     }
@@ -79,11 +84,12 @@ class ForgeMavenizerCacheTest {
     }
 
     @Test
-    void recoversWhenAKnownArtifactTemporarilyReturnsNotFound() {
+    void retriesMissingForgeInputsAtTheReleasesEndpoint() {
         File cached = fixture()
         ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 0, [404]))
         assertEquals('abc', cached.text)
         assertEquals(2, requests)
+        assertEquals('/releases/' + ARTIFACT, lastPath)
     }
 
     @Test

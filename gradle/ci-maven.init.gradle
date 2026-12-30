@@ -27,7 +27,22 @@ def routeRepositories = { repositories, boolean plugins ->
                 repo.content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
             }
             // The mirror can return a missing JAR even when its POM resolved.
-            repo.artifactUrls 'https://maven.minecraftforge.net/releases/'
+            def releases = 'https://maven.minecraftforge.net/releases/'
+            repo.artifactUrls releases
+            // artifactUrls cannot recover a missing POM or module descriptor.
+            if (!repositories.findByName('ForgeReleases')) {
+                repositories.maven {
+                    name = 'ForgeReleases'
+                    url = releases
+                    content {
+                        includeGroupByRegex 'net\\.minecraftforge(\\..*)?'
+                        if (!plugins) {
+                            includeGroup 'cpw.mods'
+                            includeGroup 'de.oceanlabs.mcp'
+                        }
+                    }
+                }
+            }
         }
     }
 }

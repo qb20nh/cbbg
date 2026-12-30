@@ -36,7 +36,7 @@ repositories {
         }.collect { uri('fixture/ForgeReleases') })
         repo.metadataSources {
             mavenPom()
-            artifact()
+            if (repo.name != 'ForgeLibraries') artifact()
         }
     }
 }
@@ -51,6 +51,7 @@ dependencies {
     probe 'fixture:fallback:1'
     probe 'net.minecraftforge:forgegradle:1'
     probe 'cpw.mods:modlauncher:1'
+    probe 'cpw.mods:securejarhandler:1'
     probe 'net.minecraftforge.gradle:net.minecraftforge.gradle.gradle.plugin:1'
     probe 'com.guardsquare:proguard-gradle:1'
 }
@@ -59,6 +60,7 @@ tasks.register('verifyRouting') {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
         assert origins == ['forgegradle-1.jar': 'ForgeReleases',
                 'modlauncher-1.jar': 'ForgeReleases',
+                'securejarhandler-1.jar': 'ForgeReleases',
                 'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
                 'proguard-gradle-1.jar': 'MavenRepo',
                 'gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
@@ -74,6 +76,8 @@ tasks.register('verifyRouting') {
         // Simulate a missing JAR after the mirror has already served the POM.
         missingJar('ForgePlugins', 'net.minecraftforge', 'forgegradle')
         missingJar('ForgeLibraries', 'cpw.mods', 'modlauncher')
+        // Some Forge libraries have no metadata at all on the root endpoint.
+        module('ForgeReleases', 'cpw/mods', 'securejarhandler')
         module('ForgePlugins', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
         module('ForgePlugins', 'com/guardsquare', 'proguard-gradle')
         module('MavenRepo', 'com/guardsquare', 'proguard-gradle')

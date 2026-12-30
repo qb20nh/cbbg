@@ -153,6 +153,10 @@ class ForgeMavenizerCache {
             } finally {
                 connection.disconnect()
             }
+            // The root mirror and Forge's release repository can disagree on availability.
+            if (source.path.startsWith('/net/minecraftforge/') || source.path.startsWith('/de/oceanlabs/mcp/')) {
+                source = source.resolve('/releases' + source.path)
+            }
             LOG.warn("Retrying Forge Maven download once: ${source}")
             Thread.sleep(2000L)
         }
