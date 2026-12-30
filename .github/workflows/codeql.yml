@@ -165,7 +165,7 @@ jobs:
           CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
           BATCH: ${{ matrix.batch }}
         run: |
-          ./gradlew --no-daemon codeqlScan \
+          ./gradlew --no-daemon --max-workers=4 codeqlScan \
             "-PcodeqlExecutable=$CODEQL_EXECUTABLE" -PcodeqlLegacyTarget=26.2-fabric "-PcodeqlBatch=$BATCH"
       - name: Save Java reports
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

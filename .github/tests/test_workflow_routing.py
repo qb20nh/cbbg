@@ -300,7 +300,7 @@ class WorkflowRoutingTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), [
-                "--no-daemon", "codeqlScan", "-PcodeqlExecutable=/local/codeql with spaces",
+                "--no-daemon", "--max-workers=4", "codeqlScan", "-PcodeqlExecutable=/local/codeql with spaces",
                 "-PcodeqlLegacyTarget=26.2-fabric", "-PcodeqlBatch=3",
             ])
 
