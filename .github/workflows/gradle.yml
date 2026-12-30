@@ -26,6 +26,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Verify Gradle wrapper JARs
+        run: |
+          # https://gradle.org/release-checksums/ (wrapper versions 9.9.4 and 9.4.1)
+          sha256sum --check <<'EOF'
+          621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar
+          55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c  build-config/forge-classic/gradle/wrapper/gradle-wrapper.jar
+          EOF
       - name: Set up build Java 25
         uses: actions/setup-java@v6.3.0
         with:
@@ -137,6 +144,8 @@ jobs:
           python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
           python3 -m unittest discover -s scripts/tests
           python3 -m unittest discover -s .github/tests
+          python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements-fuzz.txt
+          python3 scripts/fuzz_parity_evidence.py -runs=1000 -max_len=256
 
   core:
     needs: selection
