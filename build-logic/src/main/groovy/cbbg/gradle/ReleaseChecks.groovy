@@ -862,7 +862,7 @@ class ReleaseChecks {
 
     static Map<String, String> publicFiles(CandidateManifest candidate) {
         Map<String, String> files = [:]
-        List<String> kinds = [ARTIFACT, SOURCES, 'library_provenance']
+        List<String> kinds = [ARTIFACT, SOURCES]
         if (candidate.identity.product == 'lib' || !candidate.data.containsKey('product')) {
             kinds += [UTILITIES, UTILITIES_SOURCES]
         }

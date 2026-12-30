@@ -183,7 +183,7 @@ class ReleaseChecksTest {
         assertEquals(dependency.commit, bound.library_source_commit)
         fixture.file.text = JsonOutput.toJson(candidate.data)
         Map publicFiles = ReleaseChecks.publicFiles(new CandidateManifest(fixture.file))
-        assertEquals(bound.library_provenance.sha256, publicFiles[bound.library_provenance.path])
+        assertFalse(publicFiles.containsKey(bound.library_provenance.path))
         assertFalse(publicFiles.containsKey(bound.library.path))
         assertFalse(publicFiles.containsKey(bound.utilities.path))
         draftFallback = true
@@ -312,6 +312,32 @@ class ReleaseChecksTest {
         assertTrue(assertThrows(IllegalArgumentException) {
             ReleaseChecks.provenance(fixture.file, bundle, 'owner/repo', changing)
         }.message.contains('changed'))
+    }
+
+    @Test
+    void modReleaseKeepsLibraryProvenanceInThePrivateCandidate() {
+        Map fixture = CandidateFixture.create(directory, true, true)
+        fixture.manifest.product = 'cbbg'
+        fixture.manifest.release = 'v1.5.1'
+        fixture.record.library_source_commit = 'b' * 40
+        fixture.record.library_release = 'lib/v1.1.0'
+        [library: 'library.jar', library_sources: 'library-sources.jar',
+         library_provenance: 'cbbg-lib-1.1.0-provenance.jsonl'].each { kind, name ->
+            new File(fixture.bundle, name).text = name
+            fixture.record[kind] = CandidateFiles.reference(fixture.bundle, name)
+        }
+        fixture.file.text = JsonOutput.toJson(fixture.manifest)
+        CandidateFixture.checksums(fixture.bundle)
+        CandidateManifest candidate = new CandidateManifest(fixture.file)
+        ReleaseEvidence.assemble(candidate, fixture.target.id)
+        Map dependency = fixture.record.library_provenance
+        assertEquals(dependency.sha256, candidate.releaseFiles()[dependency.path])
+
+        File output = new File(directory, 'public-assets')
+        Map assets = ReleaseChecks.preparePublicAssets(fixture.file, output)
+        assertEquals([fixture.record.artifact.path, fixture.record.sources.path, 'provenance.jsonl', 'SHA256SUMS'] as Set,
+                assets.keySet())
+        assertFalse(new File(output, 'SHA256SUMS').text.contains(dependency.path))
     }
 
     @Test
