@@ -97,6 +97,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
           gradle-home-cache-excludes: |
             caches/fabric-loom
             caches/forge_gradle
@@ -110,6 +111,19 @@ jobs:
         run: |
           targets=$(jq -er --argjson n "$BATCH" '.[$n-1] | select(.batch == $n) | .targets' <<< "$BATCHES")
           python3 .github/scripts/forge_cache.py keys "$targets" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/gradle_modules.py key java "$targets" >> "$GITHUB_OUTPUT"
+      - name: Restore immutable Gradle modules
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.java }}
+          path: ~/.cache/cbbg-modules
+      - name: Verify Gradle modules before use
+        id: import_modules
+        if: steps.modules.outputs.cache-hit == 'true'
+        env:
+          MODULE_KEY: ${{ steps.forge.outputs.java }}
+        run: python3 .github/scripts/gradle_modules.py restore java >> "$GITHUB_OUTPUT"
       - name: Restore Forge preparation one
         id: forge_one
         if: steps.forge.outputs.key != ''
@@ -181,6 +195,27 @@ jobs:
         with:
           key: ${{ steps.stage_forge.outputs.key2 }}
           path: ~/.cache/cbbg-forge/${{ steps.stage_forge.outputs.key2 }}
+      - name: Keep restored JARs out of Gradle's post-job archive
+        if: >-
+          !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.import_modules.outputs.ready == 'true'
+        env:
+          MODULE_KEY: ${{ steps.forge.outputs.java }}
+        run: python3 .github/scripts/gradle_modules.py separate java
+      - name: Stage missing Gradle modules
+        id: stage_modules
+        if: >-
+          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.modules.outputs.cache-hit != 'true' && steps.modules.outputs.cache-primary-key != ''
+        env:
+          MODULE_KEY: ${{ steps.forge.outputs.java }}
+        run: python3 .github/scripts/gradle_modules.py stage java >> "$GITHUB_OUTPUT"
+      - name: Save immutable Gradle modules
+        if: steps.stage_modules.outputs.ready == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.modules.outputs.cache-primary-key }}
+          path: ~/.cache/cbbg-modules
 
   analyze-targets:
     name: Analyze (java-kotlin)

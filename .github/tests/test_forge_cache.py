@@ -280,7 +280,8 @@ class ForgeWorkflowTest(unittest.TestCase):
                                       step["with"]["gradle-home-cache-excludes"].splitlines())
                 if name == "gradle":
                     self.assertEqual(by_id["graph"]["with"]["cache-overwrite-existing"],
-                                     "${{ steps.forge_one.outputs.cache-hit == 'true' }}")
+                                     "${{ steps.forge_one.outputs.cache-hit == 'true' || steps.modules.outputs.cache-hit == 'true' "
+                                     "|| steps.owner_modules.outputs.cache-hit == 'true' }}")
 
     def test_only_successful_main_batch_can_save_its_missing_owners(self):
         steps = self.steps("codeql", "java-batches")
@@ -289,7 +290,8 @@ class ForgeWorkflowTest(unittest.TestCase):
         self.assertEqual(stage["if"], "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'")
         self.assertLess(next(i for i, s in enumerate(steps) if s.get("name") == "Save Java reports"),
                         steps.index(stage))
-        saves = [s for s in steps if s.get("uses", "").startswith("actions/cache/save@")]
+        saves = [s for s in steps if s.get("uses", "").startswith("actions/cache/save@")
+                 and s["with"]["path"].startswith("~/.cache/cbbg-forge/")]
         self.assertEqual(len(saves), 2)
         for save, restore, key in zip(saves, ("forge_one", "forge_two"), ("key", "key2")):
             self.assertIn(f"steps.{restore}.outputs.cache-hit != 'true'", str(stage["env"]))
