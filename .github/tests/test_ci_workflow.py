@@ -30,7 +30,7 @@ class CiWorkflowTest(unittest.TestCase):
                 "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
             }, name)
 
-    def test_verifier_only_changes_skip_java_analysis_but_keep_actions_analysis(self):
+    def test_docs_and_verifier_changes_skip_java_analysis_but_keep_actions_analysis(self):
         jobs = yaml.safe_load(WORKFLOW.with_name("codeql.yml").read_text())["jobs"]
         self.assertEqual(jobs["java-batches"]["needs"], "changes")
         self.assertEqual(jobs["java-batches"]["if"], "needs.changes.outputs.java == 'true'")
@@ -51,16 +51,29 @@ class CiWorkflowTest(unittest.TestCase):
                                 "commit", "--no-gpg-sign", "-qm", "test"], cwd=directory, check=True)
 
             subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
-            commit("README.md")
+            commit("src/Original.java")
             base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
             output = Path(directory, ".git/output")
-            for path, expected in [(".github/workflows/actions.lock", "false"),
-                                   (".github/workflows/verify-actions-lock.yml", "false"),
-                                   ("src/Example.java", "true")]:
-                commit(path)
+
+            def scope(before):
+                output.write_text("")
                 subprocess.run(["bash", "-ec", command], cwd=directory, check=True,
-                               env=dict(os.environ, BASE_COMMIT=base, GITHUB_OUTPUT=str(output)))
-                self.assertEqual(output.read_text().splitlines()[-1], "java=" + expected, path)
+                               env=dict(os.environ, BASE_COMMIT=before, GITHUB_OUTPUT=str(output)))
+                return output.read_text().strip()
+
+            for path in ["README.md", "docs/badges/forge.svg", "docs/guide/setup.md",
+                         "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+                         ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml"]:
+                commit(path)
+                self.assertEqual(scope(base), "java=false", path)
+            self.assertEqual(scope(""), "java=true")  # Scheduled scan
+            Path(directory, "src/Original.java").rename(Path(directory, "docs/moved.md"))
+            commit("docs/moved.md")
+            self.assertEqual(scope(base), "java=true")
+            commit("src/Original.java")
+            self.assertEqual(scope(base), "java=false")
+            commit("docs/Example.java")
+            self.assertEqual(scope(base), "java=true")
 
     def test_plan_writes_impact_report_and_github_outputs(self):
         command = script("Select catalog targets", WORKFLOW)

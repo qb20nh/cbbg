@@ -31,6 +31,8 @@ jobs:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ -n "$BASE_COMMIT" ]] && git diff --quiet --no-renames "$BASE_COMMIT" HEAD -- . \
+              ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)CONTRIBUTING.md' ':(exclude)SECURITY.md' \
+              ':(exclude,glob)docs/**/*.md' ':(exclude,glob)docs/badges/*.svg' \
               ':(exclude).github/workflows/actions.lock' ':(exclude).github/workflows/verify-actions-lock.yml'; then
             echo 'java=false' >> "$GITHUB_OUTPUT"
           else
