@@ -33,22 +33,25 @@ def routeRepositories = { repositories, boolean plugins ->
                 }
             }
             repo.content(forgeModules)
-            // The mirror can return a missing JAR even when its POM resolved.
+            // Both Forge paths can cache a 404 even after the POM resolved.
             def releases = 'https://maven.minecraftforge.net/releases/'
-            repo.artifactUrls releases
+            def sponge = 'https://repo.spongepowered.org/repository/maven-public/'
+            repo.artifactUrls releases, sponge
             // artifactUrls cannot recover a missing POM or module descriptor.
             if (!repositories.findByName('ForgeReleases')) {
                 repositories.maven {
                     name = 'ForgeReleases'
                     url = releases
+                    artifactUrls sponge
                     content(forgeModules)
                 }
+                repositories.maven {
+                    name = 'SpongeForge'
+                    url = sponge
+                    content(forgeModules)
+                    if (!plugins) content { includeModule 'org.spongepowered', 'mixin' }
+                }
                 if (!plugins) {
-                    repositories.maven {
-                        name = 'SpongeMixin'
-                        url = 'https://repo.spongepowered.org/repository/maven-public/'
-                        content { includeModule 'org.spongepowered', 'mixin' }
-                    }
                     repositories.maven {
                         name = 'NeoForgeBootstrap'
                         url = 'https://maven.neoforged.net/releases/'

@@ -31,6 +31,8 @@ class ForgeMavenizerCache {
                 origin = central
             }
             URI source = origin.resolve(coordinate)
+            // Use an independent mirror on retry when both Forge paths cache the same failure.
+            URI retry = origin == repository ? sponge.resolve(coordinate) : source
             if (pins.values().toSet().size() != 1) {
                 throw new GradleException("Conflicting checksums for ${source}")
             }
@@ -41,7 +43,7 @@ class ForgeMavenizerCache {
             if (absent) {
                 missing.add({ ->
                     File local = present ? present.first() : cachedModule(gradleHome, coordinate, digest)
-                    populate(absent, source, digest, local)
+                    populate(absent, source, retry, digest, local)
                 } as Callable)
             }
         }
@@ -107,20 +109,20 @@ class ForgeMavenizerCache {
         }
     }
 
-    private static void populate(List<File> files, URI source, String digest, File cached) {
+    private static void populate(List<File> files, URI source, URI retry, String digest, File cached) {
         File local = cached
         for (File file : files) {
-            fetch(file, source, digest, local)
+            fetch(file, source, retry, digest, local)
             local = file
         }
     }
 
-    private static void fetch(File file, URI source, String digest, File local) {
+    private static void fetch(File file, URI source, URI retry, String digest, File local) {
         file.parentFile.mkdirs()
         File staged = File.createTempFile('forge-', '.tmp', file.parentFile)
         try {
             if (local == null) {
-                download(source, staged)
+                source = download(source, retry, staged)
             } else {
                 Files.copy(local.toPath(), staged.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
@@ -137,7 +139,7 @@ class ForgeMavenizerCache {
         }
     }
 
-    private static void download(URI source, File staged) {
+    private static URI download(URI source, URI retry, File staged) {
         for (int attempt = 1; attempt <= 2; attempt++) {
             HttpURLConnection connection = source.toURL().openConnection() as HttpURLConnection
             connection.connectTimeout = 30000
@@ -147,7 +149,7 @@ class ForgeMavenizerCache {
                 int status = connection.responseCode
                 if (status == 200) {
                     saveResponse(connection, staged)
-                    return
+                    return source
                 }
                 // Forge Maven also returned short-lived 404s for known, immutable releases.
                 if (attempt == 2 || (status < 500 && status != 404 && status != 408)) {
@@ -160,10 +162,7 @@ class ForgeMavenizerCache {
             } finally {
                 connection.disconnect()
             }
-            // The root mirror and Forge's release repository can disagree on availability.
-            if (source.path.startsWith('/net/minecraftforge/') || source.path.startsWith('/de/oceanlabs/mcp/')) {
-                source = source.resolve('/releases' + source.path)
-            }
+            source = retry
             LOG.warn("Retrying Forge Maven download once: ${source}")
             Thread.sleep(2000L)
         }

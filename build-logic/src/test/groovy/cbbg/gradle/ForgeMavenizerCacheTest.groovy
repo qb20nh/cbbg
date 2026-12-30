@@ -46,7 +46,7 @@ class ForgeMavenizerCacheTest {
             exchange.responseBody.withCloseable { it.write(payload.bytes) }
         }
         server.createContext('/' + artifact, serve)
-        server.createContext('/releases/' + artifact, serve)
+        server.createContext('/sponge/' + artifact, serve)
         server.start()
         new URI('http://127.0.0.1:' + server.address.port + '/')
     }
@@ -84,22 +84,36 @@ class ForgeMavenizerCacheTest {
     }
 
     @Test
-    void retriesMissingForgeInputsAtTheReleasesEndpoint() {
+    void retriesMissingForgeInputsAtAnIndependentMirror() {
         File cached = fixture()
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 0, [404]))
+        URI forge = repository('abc', 0, [404])
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
         assertEquals('abc', cached.text)
         assertEquals(2, requests)
-        assertEquals('/releases/' + ARTIFACT, lastPath)
+        assertEquals('/sponge/' + ARTIFACT, lastPath)
     }
 
     @Test
     void repeatedServerFailureStopsAfterOneRetry() {
         File cached = fixture()
+        URI forge = repository('abc', 0, [503, 503])
         def failure = assertThrows(GradleException) {
-            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 0, [503, 503]))
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
         }
         assertTrue(failure.message.contains('503'))
         assertTrue(failure.message.contains(ARTIFACT))
+        assertEquals(2, requests)
+        assertFalse(cached.exists())
+    }
+
+    @Test
+    void rejectsAnIncorrectMirrorResponse() {
+        File cached = fixture()
+        URI forge = repository('wrong', 0, [404])
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge.resolve('sponge/'))
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
         assertEquals(2, requests)
         assertFalse(cached.exists())
     }

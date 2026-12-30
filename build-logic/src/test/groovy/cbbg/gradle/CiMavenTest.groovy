@@ -31,9 +31,9 @@ repositories {
     gradlePluginPortal()
     withType(MavenArtifactRepository).configureEach { repo ->
         repo.url = uri("fixture/${repo.name}")
-        repo.setArtifactUrls(repo.artifactUrls.findAll {
-            it.toString() == 'https://maven.minecraftforge.net/releases/'
-        }.collect { uri('fixture/ForgeReleases') })
+        def mirrors = ['https://maven.minecraftforge.net/releases/': 'ForgeReleases',
+                       'https://repo.spongepowered.org/repository/maven-public/': 'SpongeForge']
+        repo.setArtifactUrls(repo.artifactUrls.collect { mirrors[it.toString()] }.findAll().collect { uri('fixture/' + it) })
         repo.metadataSources {
             mavenPom()
             if (repo.name != 'ForgeLibraries') artifact()
@@ -50,6 +50,8 @@ dependencies {
     probe 'org.cyclonedx:cyclonedx-core-java:1'
     probe 'fixture:fallback:1'
     probe 'net.minecraftforge:forgegradle:1'
+    probe 'net.minecraftforge:jarjar-gradle:1'
+    probe 'net.minecraftforge:unsafe:1'
     probe 'cpw.mods:modlauncher:1'
     probe 'cpw.mods:securejarhandler:1'
     probe 'cpw.mods:bootstraplauncher:1'
@@ -63,11 +65,13 @@ tasks.register('verifyRouting') {
     doLast {
         def origins = configurations.probe.files.collectEntries { [(it.name): it.text] }
         assert origins == ['forgegradle-1.jar': 'ForgeReleases',
+                'jarjar-gradle-1.jar': 'SpongeForge',
+                'unsafe-1.jar': 'SpongeForge',
                 'modlauncher-1.jar': 'ForgeReleases',
                 'securejarhandler-1.jar': 'ForgeReleases',
                 'bootstraplauncher-1.jar': 'NeoForgeBootstrap',
                 'typetools-1.jar': 'ForgeReleases',
-                'mixin-1.jar': 'SpongeMixin',
+                'mixin-1.jar': 'SpongeForge',
                 'netty-buffer-1.jar': 'MavenRepo',
                 'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
                 'proguard-gradle-1.jar': 'MavenRepo',
@@ -84,6 +88,9 @@ tasks.register('verifyRouting') {
         // Simulate a missing JAR after the mirror has already served the POM.
         missingJar('ForgePlugins', 'net.minecraftforge', 'forgegradle')
         missingJar('ForgeLibraries', 'cpw.mods', 'modlauncher')
+        // Both Forge endpoints can cache a 404 for a published artifact or its descriptor.
+        missingJar('ForgePlugins', 'net.minecraftforge', 'jarjar-gradle', 'SpongeForge')
+        module('SpongeForge', 'net/minecraftforge', 'unsafe')
         // Some Forge libraries have no metadata at all on the root endpoint.
         module('ForgeReleases', 'cpw/mods', 'securejarhandler')
         module('NeoForgeBootstrap', 'cpw/mods', 'bootstraplauncher')
@@ -92,9 +99,9 @@ tasks.register('verifyRouting') {
         missingJar('ForgeLibraries', 'io.netty', 'netty-buffer')
         missingJar('ForgeLibraries', 'org.spongepowered', 'mixin')
         module('MavenRepo', 'io/netty', 'netty-buffer')
-        module('SpongeMixin', 'org/spongepowered', 'mixin')
+        module('SpongeForge', 'org/spongepowered', 'mixin')
         module('NeoForgeBootstrap', 'io/netty', 'netty-buffer')
-        module('SpongeMixin', 'io/netty', 'netty-buffer')
+        module('SpongeForge', 'io/netty', 'netty-buffer')
         module('ForgePlugins', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
         module('ForgePlugins', 'com/guardsquare', 'proguard-gradle')
         module('MavenRepo', 'com/guardsquare', 'proguard-gradle')
@@ -145,13 +152,13 @@ tasks.register('jarJarMetadata', Metadata) {
         GradleRunner.create().withProjectDir(directory).withArguments(args)
     }
 
-    private void missingJar(String repo, String group, String name) {
+    private void missingJar(String repo, String group, String name, String fallback = 'ForgeReleases') {
         String path = group.replace('.', '/')
         File pom = new File(directory, "fixture/${repo}/${path}/${name}/1/${name}-1.pom")
         pom.parentFile.mkdirs()
         pom.text = "<project><modelVersion>4.0.0</modelVersion><groupId>${group}</groupId>" +
                 "<artifactId>${name}</artifactId><version>1</version></project>"
-        module('ForgeReleases', path, name)
+        module(fallback, path, name)
     }
 
     private void module(String repo, String group, String name) {
