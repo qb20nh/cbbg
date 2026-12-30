@@ -12,15 +12,23 @@ HOME = Path.home()
 GRADLE = Path(os.environ.get("GRADLE_USER_HOME") or HOME / ".gradle")
 LIVE = GRADLE / "caches/modules-2/files-2.1"
 
-# These tool groups contributed 71 MiB of common JARs to all twelve measured
-# package graphs. Other modules stay with the exact target that requested them.
-TOOLS = {
+# Build tools are always kept out of target-specific archives.
+TOOL_ONLY = {
     "com.diffplug.durian", "com.diffplug.spotless", "com.fasterxml.jackson.core",
     "com.fasterxml.woodstox", "com.google.errorprone", "com.google.guava", "com.google.protobuf",
     "com.guardsquare", "com.networknt", "com.uber.nullaway", "commons-io", "io.github.eisop",
     "net.sf.saxon", "net.sourceforge.pmd", "org.apache.commons", "org.apache.maven",
     "org.apache.maven.resolver", "org.checkerframework", "org.cyclonedx", "org.eclipse.jgit",
     "org.eclipse.platform", "org.jetbrains.kotlin", "org.xmlresolver",
+}
+# All twelve sampled package graphs also used 42 identical library JARs.
+# Share those first. Older owner archives and targets that need other versions
+# can still supply them. Only verified matches leave the live cache before staging.
+SHARED = TOOL_ONLY | {
+    "com.fasterxml.jackson.dataformat", "com.github.ben-manes.caffeine", "com.google.inject",
+    "com.squareup.okhttp3", "com.squareup.okio", "dev.equo.ide", "info.picocli",
+    "org.apache.logging.log4j", "org.codehaus.plexus", "org.codehaus.woodstox",
+    "org.eclipse.sisu", "org.junit.jupiter", "org.junit.platform", "org.yaml",
 }
 # Observed package extras reached 164 MiB and batch dependency archives 461 MiB.
 # Bound new immutable uploads. Any excess stays available to setup-gradle.
@@ -36,6 +44,8 @@ def key(scope, targets):
     inputs = [os.environ[name] for name in ("GITHUB_REPOSITORY_ID", "RUNNER_OS", "RUNNER_ARCH")]
     files = ["gradle/wrapper/gradle-wrapper.properties", "build-logic/build.gradle",
              "gradle/ci-maven.init.gradle"]
+    if scope == "tools":
+        inputs.append(sorted(SHARED))
     if scope in ("tools", "java"):
         quality = Path("build-logic/src/main/groovy/cbbg/gradle/QualityPlugin.groovy")
         inputs.extend(line.strip() for line in quality.read_text().splitlines() if "_VERSION =" in line)
@@ -69,10 +79,10 @@ def key(scope, targets):
 
 def eligible(path, root, scope):
     parts = path.relative_to(root).parts
-    if (len(parts) != 5 or (scope == "tools" and parts[0] not in TOOLS)
-            or (scope == "owner" and parts[0] in TOOLS)):
+    if (len(parts) != 5 or (scope == "tools" and parts[0] not in SHARED)
+            or (scope == "owner" and parts[0] in TOOL_ONLY)):
         return False
-    return (re.fullmatch("[0-9a-f]{40}", parts[3]) and path.suffix == ".jar"
+    return (re.fullmatch("[0-9a-f]{1,40}", parts[3]) and path.suffix == ".jar"
             and path.is_file() and path.resolve() == path.absolute() and path.stat().st_nlink == 1)
 
 
@@ -84,7 +94,9 @@ def digest(path):
         while chunk := stream.read(1024**2):
             identity.update(chunk)
             checksum.update(chunk)
-    if identity.hexdigest() != path.parent.name:
+    # Gradle can write the file-store directory without leading zeroes.
+    full = identity.hexdigest()
+    if path.parent.name not in (full, full.lstrip("0") or "0"):
         return None
     return checksum.hexdigest()
 

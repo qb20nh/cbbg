@@ -37,9 +37,9 @@ class GradleModulesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout + result.stderr
 
-    def artifact(self, group, content=b"test", name="artifact.jar"):
+    def artifact(self, group, content=b"test", name="artifact.jar", version="1.2"):
         folder = hashlib.sha1(content, usedforsecurity=False).hexdigest()
-        path = self.live / group / "artifact" / "1.2" / folder / name
+        path = self.live / group / "artifact" / version / folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         return path
@@ -113,6 +113,52 @@ class GradleModulesTest(unittest.TestCase):
         self.run_script("separate", "owner")
         self.assertTrue(tool.exists())
         self.assertFalse(owner.exists())
+
+    def test_gradle_file_store_uses_unpadded_hex_without_losing_digest_checks(self):
+        path = self.artifact("org.example", b"127")
+        full = path.parent.name
+        self.assertTrue(full.startswith("008"))
+        unpadded = path.parent.with_name(full[2:]) / path.name
+        path.parent.rename(unpadded.parent)
+        invalid = []
+        for name in (full[1:], full[3:]):
+            other = unpadded.parent.with_name(name) / path.name
+            other.parent.mkdir()
+            other.write_bytes(b"127")
+            invalid.append(other)
+        self.assertIn("ready=true", self.run_script("stage", "java"))
+        self.assertFalse(unpadded.exists())
+        self.assertTrue(all(p.exists() for p in invalid))
+        self.run_script("restore", "java")
+        self.assertEqual(unpadded.read_bytes(), b"127")
+
+    def test_common_libraries_share_exact_jars_and_keep_target_versions(self):
+        common = self.artifact("org.junit.platform")
+        self.assertIn("ready=true", self.run_script("stage", "tools"))
+        self.run_script("restore", "tools")
+        self.assertEqual(common.read_bytes(), b"test")
+        extra = self.artifact("org.junit.platform", b"another release", version="1.3")
+        self.run_script("separate", "tools")
+        self.run_script("stage", "owner")
+        files = json.loads((self.home / ".cache/cbbg-owner/index.json").read_bytes())["files"]
+        self.assertEqual(list(files), [str(extra.relative_to(self.live))])
+        self.run_script("restore", "owner")
+        self.assertFalse(common.exists())
+        self.assertEqual(extra.read_bytes(), b"another release")
+
+    def test_older_owner_archive_can_overlap_new_shared_libraries(self):
+        shared = self.artifact("org.codehaus.plexus")
+        private = self.artifact("net.minecraftforge")
+        self.run_script("stage", "owner")
+        self.assertFalse(shared.exists())
+        self.artifact("org.codehaus.plexus")
+        self.run_script("stage", "tools")
+        self.assertIn("ready=true", self.run_script("restore", "tools"))
+        before = shared.stat().st_ino
+        self.assertIn("ready=true", self.run_script("restore", "owner"))
+        self.assertEqual(shared.stat().st_ino, before)
+        self.assertEqual(shared.read_bytes(), b"test")
+        self.assertEqual(private.read_bytes(), b"test")
 
     def test_import_rejects_injected_parent_directory_and_untracked_links(self):
         path = self.artifact("net.sourceforge.pmd")
