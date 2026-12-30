@@ -103,7 +103,7 @@ tasks.named('processResources') {
     inputs.property 'version', project.version
     inputs.property 'minecraft', target.minecraft
     inputs.property 'loader', target.dependencies.loader
-    String apiId = cbbg.gradle.PackageChecks.fabricApiId(target.minecraft)
+    String apiId = cbbg.gradle.PackageChecks.fabricApiId(target)
     inputs.property 'fabric_api_id', apiId
     def metadata = new File(repositoryRoot, 'src/main/resources/fabric.mod.json')
     inputs.file(metadata)

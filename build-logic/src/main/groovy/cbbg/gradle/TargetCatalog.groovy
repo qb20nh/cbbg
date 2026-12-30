@@ -82,6 +82,10 @@ class TargetCatalog {
             if (target.buildProfile != null && !safeProfile(target.buildProfile)) {
                 throw new IllegalArgumentException('Invalid build profile: ' + id)
             }
+            if (target.containsKey('fabricApiId') &&
+                    (target.buildProfile != 'fabric-classic' || !(target.fabricApiId in [FABRIC, 'fabric-api']))) {
+                throw new IllegalArgumentException('Invalid Fabric API ID: ' + id)
+            }
             if (target.containsKey('versionIncludesLoader') && !(target.versionIncludesLoader instanceof Boolean)) {
                 throw new IllegalArgumentException('Invalid package version format: ' + id)
             }

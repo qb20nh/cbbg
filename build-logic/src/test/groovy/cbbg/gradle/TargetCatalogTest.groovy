@@ -32,6 +32,17 @@ class TargetCatalogTest {
     }
 
     @Test
+    void onlyClassicFabricBuildsMaySelectAnApiId() {
+        Map data = copyData()
+        target(data, '1.18.2-fabric').fabricApiId = 'fabricloader'
+        rejects(data, 'Fabric API ID')
+
+        data = copyData()
+        target(data, '1.21.1-fabric').fabricApiId = 'fabric'
+        rejects(data, 'Fabric API ID')
+    }
+
+    @Test
     void actualCatalogSelectsRuntimeTargetsAndArtifactOwners() {
         TargetCatalog catalog = TargetCatalog.read(CATALOG)
         Map data = copyData()

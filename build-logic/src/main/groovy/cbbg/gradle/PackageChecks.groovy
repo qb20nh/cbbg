@@ -174,9 +174,9 @@ class PackageChecks {
         [java_sources: expected.size()]
     }
 
-    // Earlier API builds use 'fabric' directly. Later builds on these targets still provide it.
-    static String fabricApiId(String minecraft) {
-        minecraft in ['1.16.5', '1.18.2', '1.19.2'] ? 'fabric' : 'fabric-api'
+    // Catalogs predating the alias selection used 'fabric' only on 1.16.5.
+    static String fabricApiId(Map target) {
+        target.fabricApiId ?: (target.minecraft == '1.16.5' ? 'fabric' : 'fabric-api')
     }
 
     static Map verifyFabricMetadata(File artifact, Map target, String version, String product = 'cbbg',
@@ -204,7 +204,7 @@ class PackageChecks {
             if (legacy) {
                 dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
             } else if (product != 'lib') {
-                String apiId = fabricApiId(target.minecraft)
+                String apiId = fabricApiId(target)
                 dependencies[apiId] = (target.dependencies.minimumFabricApi ? '>=' + target.dependencies.minimumFabricApi : '*') +
                         (target.dependencies.fabricApiUpperExclusive ? ' <' + target.dependencies.fabricApiUpperExclusive : '')
             }
