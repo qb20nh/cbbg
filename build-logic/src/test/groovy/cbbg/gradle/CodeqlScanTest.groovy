@@ -117,11 +117,24 @@ if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args 
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys, time
 root = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 with (root / 'calls.jsonl').open('a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
+if 'OVERLAP':
+    plan = json.loads((root / '.gradle/codeql-results/plan.json').read_text())
+    pair = [('analyze', plan[0]['id']), ('trace-command', plan[1]['id'])]
+    current = (args[1], pathlib.Path(args[2]).name)
+    if current in pair:
+        (root / args[1]).touch()
+        peer = root / pair[1 - pair.index(current)][0]
+        for _ in range(200):
+            if peer.exists():
+                break
+            time.sleep(0.05)
+        else:
+            sys.exit('Analysis and the next trace did not overlap')
 if args[1] == 'init':
     database = pathlib.Path(args[2])
     database.mkdir(parents=True)
@@ -141,6 +154,7 @@ elif args[1] == 'analyze':
                      'partialFingerprints': {'primaryLocationLineHash': 'fixture'}}]
     }]}))
 '''.replace('FAILURE', failure == 'command' ? '26.3-fabric' : '')
+                .replace('OVERLAP', failure == 'overlap' ? 'yes' : '')
                 .replace('WRONG_CATEGORY', failure == 'category' ? 'yes' : '')
         assertTrue(cli.setExecutable(true))
         root
@@ -150,6 +164,22 @@ elif args[1] == 'analyze':
         GradleRunner.create().withProjectDir(root).withPluginClasspath().withArguments(
                 'codeqlScan', '-PcodeqlExecutable=' + new File(root, 'fake-codeql').absolutePath,
                 '-PcodeqlLegacyTarget=26.2-fabric', '--offline', '--stacktrace')
+    }
+
+    @Test
+    void overlapsOneAnalysisWithTheNextBuildWithinFourWorkers() {
+        File root = fixture('overlap')
+        def gradle = runner(root)
+        gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1']).build()
+        def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
+        def traces = calls.findAll { it[1] == 'trace-command' }
+        def queries = calls.findAll { it[1] == 'analyze' }
+        assertTrue(traces.first().contains('--max-workers=4'))
+        assertTrue(traces.drop(1).every { it.contains('--max-workers=2') })
+        assertTrue(calls.findAll { it[1] == 'finalize' }.every { it.contains('--threads=4') })
+        assertTrue(queries.dropRight(1).every { it.contains('--threads=2') })
+        assertTrue(queries.last().contains('--threads=4'))
+        assertEquals(traces*.getAt(2), queries*.getAt(2))
     }
 
     @Test

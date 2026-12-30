@@ -5,6 +5,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -14,6 +15,10 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.process.ExecOperations
+import org.gradle.workers.WorkAction
+import org.gradle.workers.WorkParameters
+import org.gradle.workers.WorkQueue
+import org.gradle.workers.WorkerExecutor
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
@@ -28,6 +33,27 @@ abstract class CodeqlScan extends DefaultTask {
     @OutputDirectory abstract DirectoryProperty getOutputDirectory()
     @Inject abstract ExecOperations getExecOperations()
     @Inject abstract JavaToolchainService getToolchains()
+
+    @Inject abstract WorkerExecutor getWorkers()
+
+    static interface QueryParameters extends WorkParameters {
+        ListProperty<String> getCommand()
+        DirectoryProperty getRoot()
+        DirectoryProperty getJavaHome()
+    }
+
+    abstract static class Query implements WorkAction<QueryParameters> {
+        @Inject abstract ExecOperations getExecOperations()
+
+        @Override
+        void execute() {
+            execOperations.exec { spec ->
+                spec.workingDir parameters.root.get().asFile
+                spec.environment 'JAVA_HOME', parameters.javaHome.get().asFile.absolutePath
+                spec.commandLine(parameters.command.get())
+            }.assertNormalExitValue()
+        }
+    }
 
     static List<Map> targets(TargetCatalog catalog, String legacyTarget) {
         List<String> ids = catalog.defaults()*.id + catalog.select().findAll { it.implemented }*.id
@@ -78,6 +104,8 @@ abstract class CodeqlScan extends DefaultTask {
         reports.mkdirs()
         new File(output, 'plan.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(selected)) + '\n'
         String executable = codeqlExecutable.get().asFile.absolutePath
+        int budget = Math.min(4, project.gradle.startParameter.maxWorkerCount)
+        Closure finishQuery = null
         for (Map target : selected) {
             File profile = new File(root, 'build-config/' + target.buildProfile).canonicalFile
             if (profile.parentFile != new File(root, 'build-config').canonicalFile ||
@@ -87,6 +115,9 @@ abstract class CodeqlScan extends DefaultTask {
             List<String> gradleArgs = TargetBuild.wrapperCommand(root, profile, windows) +
                     ['-p', profile.absolutePath, '--no-daemon', '--no-watch-fs', '--project-cache-dir',
                      new File(root, '.gradle/codeql/' + target.id).absolutePath]
+            if (budget == 4) {
+                gradleArgs.add(finishQuery == null ? '--max-workers=4' : '--max-workers=2')
+            }
             if (target.buildProfile != 'fabric-upstream') {
                 gradleArgs.add('-Ptarget=' + target.id)
             }
@@ -120,23 +151,49 @@ abstract class CodeqlScan extends DefaultTask {
             run([executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
                  '--source-root=' + root.absolutePath])
             run([executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-            run([executable, DATABASE, 'finalize', database.absolutePath, '--threads=2', '--ram=4096'])
-            run([executable, DATABASE, 'analyze', database.absolutePath,
-                 'codeql/java-queries:codeql-suites/java-code-scanning.qls',
-                 '--format=sarif-latest', '--output=' + report.absolutePath,
-                 '--sarif-category=' + target.category, '--threads=2', '--ram=4096'])
-            Map result = CandidateFiles.read(report) as Map
-            if (result.version != '2.1.0' || !(result.runs instanceof List) || result.runs.size() != 1 ||
-                    result.runs.first().automationDetails?.id?.replaceFirst('/+$', '') != target.category) {
-                throw new GradleException('Unexpected CodeQL report for ' + target.id)
+            // Builds share Gradle outputs. Only query a finalized database alongside the next build.
+            finishQuery?.call()
+            boolean overlap = budget == 4 && target != selected.last()
+            String threads = budget == 4 ? '--threads=4' : '--threads=2'
+            run([executable, DATABASE, 'finalize', database.absolutePath, threads, '--ram=4096'])
+            List<String> query = [executable, DATABASE, 'analyze', database.absolutePath,
+                    'codeql/java-queries:codeql-suites/java-code-scanning.qls',
+                    '--format=sarif-latest', '--output=' + report.absolutePath,
+                    '--sarif-category=' + target.category, overlap ? '--threads=2' : threads, '--ram=4096']
+            if (overlap) {
+                WorkQueue queue = getWorkers().noIsolation()
+                queue.submit(Query) { params ->
+                    params.root.set(root)
+                    params.javaHome.set(javaHome)
+                    params.command.set(query)
+                }
+                finishQuery = completion(queue, target, database, report)
+            } else {
+                run(query)
+                verifyReport(target, database, report)
             }
-            if (target.category == '/language:java-kotlin') {
-                // Preserve the target category previously uploaded by the Java matrix.
-                result.runs.first().automationDetails.id = '/language:java-kotlin/target:' + target.id + '/'
-                new File(reports, target.id + '-target.sarif').setText(JsonOutput.toJson(result) + '\n', 'UTF-8')
-            }
-            project.delete(database)
         }
         logger.lifecycle('Analyzed {} distinct artifact builds', selected.size())
+    }
+
+    private Closure completion(WorkQueue queue, Map target, File database, File report) {
+        return {
+            queue.await()
+            verifyReport(target, database, report)
+        }
+    }
+
+    void verifyReport(Map target, File database, File report) {
+        Map result = CandidateFiles.read(report) as Map
+        if (result.version != '2.1.0' || !(result.runs instanceof List) || result.runs.size() != 1 ||
+                result.runs.first().automationDetails?.id?.replaceFirst('/+$', '') != target.category) {
+            throw new GradleException('Unexpected CodeQL report for ' + target.id)
+        }
+        if (target.category == '/language:java-kotlin') {
+            // Preserve the target category previously uploaded by the Java matrix.
+            result.runs.first().automationDetails.id = '/language:java-kotlin/target:' + target.id + '/'
+            new File(report.parentFile, target.id + '-target.sarif').setText(JsonOutput.toJson(result) + '\n', 'UTF-8')
+        }
+        project.delete(database)
     }
 }
