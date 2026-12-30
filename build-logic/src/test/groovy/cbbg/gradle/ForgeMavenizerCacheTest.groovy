@@ -1,0 +1,183 @@
+package cbbg.gradle
+
+import com.sun.net.httpserver.HttpServer
+import groovy.json.JsonOutput
+import org.gradle.api.GradleException
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+import static org.junit.jupiter.api.Assertions.*
+
+class ForgeMavenizerCacheTest {
+    @TempDir File directory
+
+    private static final String ARTIFACT = 'net/minecraftforge/bootstrap/2.1.8/bootstrap-2.1.8.jar'
+    private static final String SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    private static final Map TARGET = [id: '26.3-forge', minecraft: '26.3', dependencies: [forge: '66.1.9']]
+    private int requests
+    private final HttpServer server = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+
+    private File fixture() {
+        File lock = new File(directory, 'runtime-locks/26.3-forge-linux-x86_64.json')
+        lock.parentFile.mkdirs()
+        lock.text = JsonOutput.toJson([profile: '26.3-forge-66.1.9', classpath: ['libraries/' + ARTIFACT],
+                                      modulePath: [], files: [('libraries/' + ARTIFACT): SHA256]])
+        File tools = new File(directory, 'build-config/forge-modern/mavenizer.sha256')
+        tools.parentFile.mkdirs()
+        tools.text = ''
+        new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven/forge/' + ARTIFACT)
+    }
+
+    private URI repository(String payload, int delay = 0, List<Integer> errors = []) {
+        server.createContext('/' + ARTIFACT) { exchange ->
+            if (++requests <= errors.size()) {
+                exchange.sendResponseHeaders(errors[requests - 1], -1)
+                exchange.close()
+                return
+            }
+            if (delay) Thread.sleep(delay)
+            exchange.sendResponseHeaders(200, payload.length())
+            exchange.responseBody.withCloseable { it.write(payload.bytes) }
+        }
+        server.start()
+        new URI('http://127.0.0.1:' + server.address.port + '/')
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0)
+    }
+
+    @Test
+    void preparesColdInputsAndReusesThemWithoutNetwork() {
+        File cached = fixture()
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        assertEquals('abc', cached.text)
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, new URI('http://127.0.0.1:1/'))
+        assertEquals('abc', cached.text)
+    }
+
+    @Test
+    void acceptsAResponseSlowerThanMavenizersFiveSecondTimeout() {
+        File cached = fixture()
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 5250))
+        assertEquals('abc', cached.text)
+    }
+
+    @Test
+    void recoversWhenAKnownArtifactTemporarilyReturnsNotFound() {
+        File cached = fixture()
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 0, [404]))
+        assertEquals('abc', cached.text)
+        assertEquals(2, requests)
+    }
+
+    @Test
+    void repeatedServerFailureStopsAfterOneRetry() {
+        File cached = fixture()
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc', 0, [503, 503]))
+        }
+        assertTrue(failure.message.contains('503'))
+        assertTrue(failure.message.contains(ARTIFACT))
+        assertEquals(2, requests)
+        assertFalse(cached.exists())
+    }
+
+    @Test
+    void neverPublishesAnUnverifiedDownload() {
+        File cached = fixture()
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('wrong'))
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
+        assertEquals([], cached.parentFile.list().toList())
+        assertEquals(1, requests)
+    }
+
+    @Test
+    void rejectsTamperedCachedFilesWithoutOverwritingThem() {
+        File cached = fixture()
+        cached.parentFile.mkdirs()
+        cached.text = 'corrupt'
+        def failure = assertThrows(GradleException) {
+            ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        }
+        assertTrue(failure.message.contains('checksum mismatch'))
+        assertEquals('corrupt', cached.text)
+    }
+
+    @Test
+    void downloadsOnlyThisVersionsBuildToolsToTheirOwnCache() {
+        fixture()
+        File tools = new File(directory, 'build-config/forge-modern/mavenizer.sha256')
+        String tool = 'org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar'
+        tools.text = "${SHA256}  mcp-tools/${tool}  26.2,26.3\n" +
+                "${SHA256}  forge/net/minecraftforge/other/1/other-1.jar  1.21.1\n"
+        server.createContext('/' + tool) { exchange ->
+            exchange.sendResponseHeaders(200, 3)
+            exchange.responseBody.withCloseable { it.write('abc'.bytes) }
+        }
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        File cache = new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
+        assertEquals('abc', new File(cache, 'mcp-tools/' + tool).text)
+        assertFalse(new File(cache, 'forge/' + tool).exists())
+    }
+
+    @Test
+    void rejectsUnsafePathsAndInvalidHashesBeforeDownloading() {
+        fixture()
+        File tools = new File(directory, 'build-config/forge-modern/mavenizer.sha256')
+        URI source = repository('abc')
+        for (String entry : ["${SHA256}  forge/../outside.jar", 'xyz  forge/net/minecraftforge/test.jar']) {
+            tools.text = entry + '  26.3\n'
+            def error = assertThrows(GradleException) {
+                ForgeMavenizerCache.prepare(directory, directory, TARGET, source)
+            }
+            assertTrue(error.message.contains('Invalid Mavenizer input'))
+        }
+    }
+
+    @Test
+    void everyModernForgeBuildUsesItsOwnDeveloperAndRuntimeArtifacts() {
+        File root = new File(System.getProperty('cbbg.repository'))
+        def targets = TargetCatalog.read(new File(root, 'targets.json')).select().findAll { it.buildProfile == 'forge-modern' }
+        assertFalse(targets.empty)
+        targets.each { target ->
+            String version = target.minecraft + '-' + target.dependencies.forge
+            String prefix = "forge/net/minecraftforge/forge/${version}/forge-${version}-"
+            def paths = ForgeMavenizerCache.inputs(root, target).keySet()
+            String universal = target.minecraft.startsWith('1.21.') ? 'universal-srg.jar' : 'universal.jar'
+            assertEquals([prefix + 'sources.jar', prefix + 'userdev.jar', prefix + universal] as Set,
+                    paths.findAll { it.startsWith('forge/net/minecraftforge/forge/') } as Set)
+            assertTrue(paths.any { it.startsWith('mcp-tools/org/vineflower/vineflower/') })
+            assertTrue(paths.any { it.startsWith('forge/net/minecraftforge/bootstrap/') })
+            assertTrue(paths.any { it.startsWith('forge/de/oceanlabs/mcp/mcp_config/' + target.minecraft + '-') })
+        }
+    }
+
+    @Test
+    void reusesAnExactGradleModuleWithoutContactingForge() {
+        File cached = fixture()
+        File module = new File(directory, 'caches/modules-2/files-2.1/net.minecraftforge/bootstrap/2.1.8')
+        File jar = new File(module, 'a9993e364706816aba3e25717850c26c9cd0d89d/bootstrap-2.1.8.jar')
+        jar.parentFile.mkdirs()
+        jar.text = 'abc'
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('unexpected'))
+        assertEquals('abc', cached.text)
+        assertEquals(0, requests)
+    }
+
+    @Test
+    void downloadsSharedForgeAndMcpToolsOnlyOnce() {
+        File cached = fixture()
+        new File(directory, 'build-config/forge-modern/mavenizer.sha256').text =
+                "${SHA256}  mcp-tools/${ARTIFACT}  26.3\n"
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        assertEquals('abc', cached.text)
+        File cache = new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
+        assertEquals('abc', new File(cache, 'mcp-tools/' + ARTIFACT).text)
+        assertEquals(1, requests)
+    }
+}

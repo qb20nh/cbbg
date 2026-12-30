@@ -98,10 +98,6 @@ class CodeqlScanTest {
         new File(root, 'settings.gradle').text = "rootProject.name = 'codeql-test'\n"
         new File(root, 'build.gradle').text = "plugins { id 'cbbg.targets' }\n"
         Map data = catalog()
-        String timeout = failure in ['once', 'always', 'unrelated'] ? failure : ''
-        if (timeout) {
-            (expectedOwners(data).keySet() - ['26.2-fabric', '26.3-forge']).each { disableArtifact(data, it) }
-        }
         new File(root, 'targets.json').text = JsonOutput.toJson(data)
         for (String profile : expectedOwners(data).values()*.buildProfile.toSet()) {
             File build = new File(root, 'build-config/' + profile + '/build.gradle')
@@ -114,20 +110,10 @@ import json, os, sys
 args = sys.argv[1:]
 with open('gradle.jsonl', 'a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
-timeout = 'TIMEOUT_MODE'
-if '--dry-run' in args and timeout:
-    if timeout == 'always' or not os.path.exists('timed-out'):
-        with open('timed-out', 'a') as marker:
-            marker.write('timeout\\n')
-        print('Caused by: java.net.http.HttpTimeoutException: request timed out', file=sys.stderr)
-        if timeout != 'unrelated':
-            print('    at net.minecraftforge.mcmaven.impl.cache.MavenCache.downloadFile(MavenCache.java:266)', file=sys.stderr)
-        sys.exit(9)
 if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args and 'FAIL_SDK'):
     sys.exit(9)
 '''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
                 .replace('FAIL_SDK', failure == 'sdk' ? 'yes' : '')
-                .replace('TIMEOUT_MODE', timeout)
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
@@ -254,33 +240,6 @@ elif args[1] == 'analyze':
         String output = runner(root).buildAndFail().output
         assertTrue(output.contains('non-zero exit value 9'), output)
         assertFalse(new File(root, '.gradle/codeql-results/sarif/26.3-forge.sarif').exists())
-    }
-
-    @Test
-    void resumesOnlyTimedOutMavenizerPreparation() {
-        File root = fixture('once')
-        String output = runner(root).build().output
-        assertTrue(output.contains('HttpTimeoutException'))
-        List calls = new File(root, 'gradle.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
-        List preparations = calls.findAll { it.contains('--dry-run') }
-        assertEquals(2, preparations.size())
-        assertEquals(preparations[0], preparations[1])
-        assertEquals(2, calls.count { it.contains('compileJava') && !it.contains('--dry-run') })
-        assertTrue(new File(root, '.gradle/codeql-results/sarif/26.3-forge.sarif').isFile())
-    }
-
-    @Test
-    void stopsAfterSecondMavenizerTimeout() {
-        File root = fixture('always')
-        assertTrue(runner(root).buildAndFail().output.contains('non-zero exit value 9'))
-        assertEquals(2, new File(root, 'timed-out').readLines().size())
-    }
-
-    @Test
-    void doesNotRetryUnrelatedTimeouts() {
-        File root = fixture('unrelated')
-        assertTrue(runner(root).buildAndFail().output.contains('non-zero exit value 9'))
-        assertEquals(1, new File(root, 'timed-out').readLines().size())
     }
 
     @Test
