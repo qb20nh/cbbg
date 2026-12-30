@@ -170,6 +170,43 @@ class ChangeImpactTest {
     }
 
     @Test
+    void graphSubmissionRefreshesEveryAffectedBuildWithoutChangingPullRequestSelection() {
+        TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
+        Map report = ChangeImpact.select(catalog,
+                ['build-config/forge-classic/build.gradle', 'build-config/neoforge-modern/settings.gradle'], true)
+        List expected = catalog.data.targets.findAll {
+            it.implemented && it.buildProfile in ['forge-classic', 'neoforge-modern']
+        }*.id
+        assertEquals(['1.20.1-forge', '26.3-neoforge'], ChangeImpact.ci(catalog, report).matrix.include*.id)
+        assertEquals(expected.sort(), ChangeImpact.ci(catalog, report, true).matrix.include*.id.sort())
+        assertEquals(['1.20.1-forge', '26.3-neoforge'], ChangeImpact.ci(catalog, report).matrix.include*.id)
+        Map wrapper = ChangeImpact.select(catalog, ['build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties'], true)
+        assertEquals(expected.findAll { it.endsWith('-forge') },
+                ChangeImpact.ci(catalog, wrapper, true).matrix.include*.id.sort())
+    }
+
+    @Test
+    void sharedGraphChangesRefreshOwnersOnceAndOrdinaryEditsKeepTheirExistingMatrix() {
+        TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
+        List expected = catalog.data.targets.findAll { it.implemented && !it.artifactOf }*.id.sort()
+        for (String path : ['<initial-push>', 'core/build.gradle', 'libraries/utilities/build.gradle',
+                            'build-config/game-classpaths.gradle', 'gradle/dependency-sbom.init.gradle',
+                            'gradle/wrapper/gradle-wrapper.properties',
+                            'build-logic/src/main/groovy/cbbg/gradle/ChangeImpact.groovy']) {
+            Map change = ChangeImpact.select(catalog, [path], true)
+            Map report = change + [after: change.changes, changes: []]
+            List rows = ChangeImpact.ci(catalog, report, true).matrix.include
+            assertEquals(expected, rows*.id.sort(), path)
+            assertTrue(rows.containsAll(ChangeImpact.ci(catalog, report).matrix.include), path)
+        }
+        for (String path : ['core/src/main/java/Example.java', 'README.md',
+                            'build-config/forge-classic/src/main/java/Example.java']) {
+            Map report = ChangeImpact.select(catalog, [path], true)
+            assertEquals(ChangeImpact.ci(catalog, report), ChangeImpact.ci(catalog, report, true), path)
+        }
+    }
+
+    @Test
     void developmentToolingSkipsTargetBuildsWithoutNarrowingReleaseChecks() {
         TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
         for (String path : ['scripts/fabric_dependency_lock.py', 'runtime-locks/26.2-fabric-mods.json',

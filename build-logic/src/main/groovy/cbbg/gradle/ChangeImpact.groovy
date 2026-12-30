@@ -232,12 +232,29 @@ class ChangeImpact {
                 path ==~ /\.github\/workflows\/(codeql|osv-scanner|scorecard|dev|release|publish|dependabot-major-batch(-signal)?|verify-actions-lock)\.yml/
     }
 
-    static Map ci(TargetCatalog catalog, Map report) {
+    private static boolean graphInput(String path) {
+        path in ['<initial-push>', 'build-config/game-classpaths.gradle', 'build-config/library-dependency.gradle',
+                 'gradle/dependency-sbom.init.gradle', 'gradle/wrapper/gradle-wrapper.properties',
+                 'libraries/fabric/library-testing.gradle',
+                 'build-logic/src/main/groovy/cbbg/gradle/ChangeImpact.groovy'] ||
+                path ==~ '(core|libraries/[^/]+|build-config/[^/]+)/(build[.]gradle|settings[.]gradle|gradle[.]properties)' ||
+                path ==~ 'build-config/[^/]+/gradle/wrapper/gradle-wrapper[.]properties'
+    }
+
+    static Map ci(TargetCatalog catalog, Map report, boolean submitGraphs = false) {
+        // GitHub keeps a separate dependency snapshot per artifact. Refresh the affected
+        // owners on pushes without adding aliases to existing graph correlators.
+        Set<String> refresh = [] as Set
+        if (submitGraphs) {
+            for (Map change : report.after ?: report.changes ?: []) {
+                if (graphInput(change.path)) refresh.addAll(change.targets)
+            }
+        }
         List<String> selected = catalog.defaults().collect { it.id as String }
                 .findAll { it in report.targets }
-        if (report.direct) {
+        if (report.direct || refresh) {
             Set<String> owners = catalog.data.targets.findAll {
-                it.id in report.direct && it.implemented
+                it.implemented && (it.id in report.direct || it.id in refresh)
             }.collect { it.artifactOf ?: it.id } as Set
             selected += catalog.data.targets.findAll {
                 it.implemented && !(it.id in selected) && (it.id in owners && it.buildProfile ||
