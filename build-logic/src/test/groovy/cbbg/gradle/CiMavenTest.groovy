@@ -52,6 +52,9 @@ dependencies {
     probe 'net.minecraftforge:forgegradle:1'
     probe 'cpw.mods:modlauncher:1'
     probe 'cpw.mods:securejarhandler:1'
+    probe 'cpw.mods:bootstraplauncher:1'
+    probe 'org.spongepowered:mixin:1'
+    probe 'io.netty:netty-buffer:1'
     probe 'net.minecraftforge.gradle:net.minecraftforge.gradle.gradle.plugin:1'
     probe 'com.guardsquare:proguard-gradle:1'
 }
@@ -61,6 +64,9 @@ tasks.register('verifyRouting') {
         assert origins == ['forgegradle-1.jar': 'ForgeReleases',
                 'modlauncher-1.jar': 'ForgeReleases',
                 'securejarhandler-1.jar': 'ForgeReleases',
+                'bootstraplauncher-1.jar': 'NeoForgeBootstrap',
+                'mixin-1.jar': 'SpongeMixin',
+                'netty-buffer-1.jar': 'MavenRepo',
                 'net.minecraftforge.gradle.gradle.plugin-1.jar': 'ForgePlugins',
                 'proguard-gradle-1.jar': 'MavenRepo',
                 'gradle-errorprone-plugin-1.jar': 'Gradle Central Plugin Repository',
@@ -78,6 +84,14 @@ tasks.register('verifyRouting') {
         missingJar('ForgeLibraries', 'cpw.mods', 'modlauncher')
         // Some Forge libraries have no metadata at all on the root endpoint.
         module('ForgeReleases', 'cpw/mods', 'securejarhandler')
+        module('NeoForgeBootstrap', 'cpw/mods', 'bootstraplauncher')
+        // A project's Forge mirror can offer metadata for unrelated libraries.
+        missingJar('ForgeLibraries', 'io.netty', 'netty-buffer')
+        missingJar('ForgeLibraries', 'org.spongepowered', 'mixin')
+        module('MavenRepo', 'io/netty', 'netty-buffer')
+        module('SpongeMixin', 'org/spongepowered', 'mixin')
+        module('NeoForgeBootstrap', 'io/netty', 'netty-buffer')
+        module('SpongeMixin', 'io/netty', 'netty-buffer')
         module('ForgePlugins', 'net/minecraftforge/gradle', 'net.minecraftforge.gradle.gradle.plugin')
         module('ForgePlugins', 'com/guardsquare', 'proguard-gradle')
         module('MavenRepo', 'com/guardsquare', 'proguard-gradle')

@@ -22,10 +22,15 @@ def routeRepositories = { repositories, boolean plugins ->
                 content(excludePortalPlugins)
             }
         } else if (repo.url.toString() == 'https://maven.minecraftforge.net/') {
-            if (plugins) {
-                // Keep unrelated plugin dependencies off Forge's Central mirror.
-                repo.content { includeGroupByRegex 'net\\.minecraftforge(\\..*)?' }
+            // Forge proxies Central, including POMs for which it may not serve the JAR.
+            def forgeModules = {
+                includeGroupByRegex 'net\\.minecraftforge(\\..*)?'
+                if (!plugins) {
+                    includeGroup 'cpw.mods'
+                    includeGroup 'de.oceanlabs.mcp'
+                }
             }
+            repo.content(forgeModules)
             // The mirror can return a missing JAR even when its POM resolved.
             def releases = 'https://maven.minecraftforge.net/releases/'
             repo.artifactUrls releases
@@ -34,12 +39,18 @@ def routeRepositories = { repositories, boolean plugins ->
                 repositories.maven {
                     name = 'ForgeReleases'
                     url = releases
-                    content {
-                        includeGroupByRegex 'net\\.minecraftforge(\\..*)?'
-                        if (!plugins) {
-                            includeGroup 'cpw.mods'
-                            includeGroup 'de.oceanlabs.mcp'
-                        }
+                    content(forgeModules)
+                }
+                if (!plugins) {
+                    repositories.maven {
+                        name = 'SpongeMixin'
+                        url = 'https://repo.spongepowered.org/repository/maven-public/'
+                        content { includeModule 'org.spongepowered', 'mixin' }
+                    }
+                    repositories.maven {
+                        name = 'NeoForgeBootstrap'
+                        url = 'https://maven.neoforged.net/releases/'
+                        content { includeGroup 'cpw.mods' }
                     }
                 }
             }

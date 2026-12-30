@@ -128,17 +128,18 @@ class ForgeMavenizerCacheTest {
     }
 
     @Test
-    void downloadsOnlyThisVersionsBuildToolsToTheirOwnCache() {
+    void downloadsOnlyThisVersionsVineflowerFromCentralIntoTheToolsCache() {
         fixture()
         File tools = new File(directory, 'build-config/forge-modern/mavenizer.sha256')
         String tool = 'org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar'
         tools.text = "${SHA256}  mcp-tools/${tool}  26.2,26.3\n" +
                 "${SHA256}  forge/net/minecraftforge/other/1/other-1.jar  1.21.1\n"
-        server.createContext('/' + tool) { exchange ->
+        server.createContext('/central/' + tool) { exchange ->
             exchange.sendResponseHeaders(200, 3)
             exchange.responseBody.withCloseable { it.write('abc'.bytes) }
         }
-        ForgeMavenizerCache.prepare(directory, directory, TARGET, repository('abc'))
+        URI forge = repository('abc')
+        ForgeMavenizerCache.prepare(directory, directory, TARGET, forge, forge, forge.resolve('central/'))
         File cache = new File(directory, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         assertEquals('abc', new File(cache, 'mcp-tools/' + tool).text)
         assertFalse(new File(cache, 'forge/' + tool).exists())

@@ -17,13 +17,20 @@ class ForgeMavenizerCache {
 
     static void prepare(File root, File gradleHome, Map target,
                         URI repository = new URI('https://maven.minecraftforge.net/'),
-                        URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/')) {
+                        URI sponge = new URI('https://repo.spongepowered.org/repository/maven-public/'),
+                        URI central = new URI('https://maven-central.storage-download.googleapis.com/maven2/')) {
         File cache = new File(gradleHome, 'caches/minecraftforge/forgegradle/mavenizer/caches/maven')
         List<Callable> missing = []
         // Forge and MCP can request the same tool in two separate cache directories.
         def artifacts = inputs(root, target).groupBy { path, digest -> path.substring(path.indexOf('/') + 1) }
         artifacts.each { coordinate, pins ->
-            URI source = (coordinate.startsWith(MIXIN) ? sponge : repository).resolve(coordinate)
+            URI origin = repository
+            if (coordinate.startsWith(MIXIN)) {
+                origin = sponge
+            } else if (coordinate.startsWith('org/vineflower/vineflower/')) {
+                origin = central
+            }
+            URI source = origin.resolve(coordinate)
             if (pins.values().toSet().size() != 1) {
                 throw new GradleException("Conflicting checksums for ${source}")
             }
