@@ -249,6 +249,17 @@ class TargetCatalogTest {
     }
 
     @Test
+    void neoForgePermitsLoaderUpdatesForTheSameGameAndLibrary() {
+        copyData().targets.findAll { it.buildProfile == 'neoforge-modern' }.each { neo ->
+            String adapter = NeoForgeSources.adapterRoot(neo)
+            String metadata = new File("../${adapter}/main/resources/META-INF/neoforge.mods.toml").text.normalize()
+            assertTrue(metadata.contains('versionRange = "[${neoforge},)"'), neo.id)
+            assertTrue(metadata.contains('versionRange = "[${minecraft}]"'), neo.id)
+            assertTrue(metadata.contains('versionRange = "[${libraryVersion}]"'), neo.id)
+        }
+    }
+
+    @Test
     void neoForgeRegistersTheSharedSodiumSettingsPage() {
         Map data = copyData()
         String entry = 'com.qb20nh.cbbg.compat.sodium.CbbgSodiumConfig'

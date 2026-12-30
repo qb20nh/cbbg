@@ -371,7 +371,7 @@ class PackageChecksTest {
         boolean worldClear = minecraft == '26.1.2'
         boolean textureFormat = worldClear || minecraft == '1.21.11'
         int java = gl3 || minecraft == '1.21.11' ? 21 : 25
-        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.45', '26.1.2': '26.1.2.109', '26.2': '26.2.0.88', '26.3': '26.3.0.118',
+        Map loaders = ['1.21.1': '21.1.268', '1.21.11': '21.11.48', '26.1.2': '26.1.2.120', '26.2': '26.2.0.93', '26.3': '26.3.0.118',
                        '26.4': '26.4.0.31-beta', '26.4.1': '26.4.1.4-beta']
         String loader = loaders[minecraft]
         Map target = [loader: 'neoforge', minecraft: minecraft, java: java, dependencies: [loader: loader],

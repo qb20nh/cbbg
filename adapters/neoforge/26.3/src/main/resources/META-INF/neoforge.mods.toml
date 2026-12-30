@@ -22,7 +22,7 @@ side = "CLIENT"
 [[dependencies.cbbg]]
 modId = "neoforge"
 type = "required"
-versionRange = "[${neoforge}]"
+versionRange = "[${neoforge},)"
 ordering = "NONE"
 side = "CLIENT"
 

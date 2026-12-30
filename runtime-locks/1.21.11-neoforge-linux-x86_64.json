@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "scope": "neoforge-installed-libraries",
   "platform": "linux-x86_64",
-  "installerSha256": "e54350cc68d7dec6cb0523a0597a6a2fa664c1acd878b456af4564ee126da00a",
-  "profile": "neoforge-21.11.45",
+  "installerSha256": "1f14a4bac4aa885a497550fa5a8374451b7014cec27e1bb69ab16742fb689db0",
+  "profile": "neoforge-21.11.48",
   "profiles": [
-    "neoforge-21.11.45",
+    "neoforge-21.11.48",
     "1.21.11"
   ],
   "classpath": [
@@ -99,7 +99,7 @@
   ],
   "modulePath": [],
   "absentClasspathEntries": [
-    "versions/neoforge-21.11.45/neoforge-21.11.45.jar"
+    "versions/neoforge-21.11.48/neoforge-21.11.48.jar"
   ],
   "files": {
     "libraries/at/yawk/lz4/lz4-java/1.8.1/lz4-java-1.8.1.jar": "1de8ff91b90fba9d4896b8617ed3594c2e4390d321d5a92c34f80e62e406c1b0",
@@ -155,8 +155,8 @@
     "libraries/net/neoforged/fancymodloader/loader/10.0.36/loader-10.0.36.jar": "5711bb95b45b421ada6e5f0f4600ac441c3509446178da5de927135f8bd6b0c9",
     "libraries/net/neoforged/installertools/installertools/4.0.6/installertools-4.0.6-fatjar.jar": "a2e8131b38084eeed3b2974e72822fb7d670a0e159f19b7596b9a457911978a5",
     "libraries/net/neoforged/mergetool/2.0.0/mergetool-2.0.0-api.jar": "0260881294d8b218afe3d673f084d3745a55c28b35205d07d5e62d7f22202a00",
-    "libraries/net/neoforged/minecraft-client-patched/21.11.45/minecraft-client-patched-21.11.45.jar": "173da16a8aac2edb0e99d583c797c85fb9aadcd034b3b54c0d7240a29f0e7a30",
-    "libraries/net/neoforged/neoforge/21.11.45/neoforge-21.11.45-universal.jar": "0d9ab82c37319ed6514e8e28e5ab357ba5e9b8043ee4621333cf45b743039cba",
+    "libraries/net/neoforged/minecraft-client-patched/21.11.48/minecraft-client-patched-21.11.48.jar": "173da16a8aac2edb0e99d583c797c85fb9aadcd034b3b54c0d7240a29f0e7a30",
+    "libraries/net/neoforged/neoforge/21.11.48/neoforge-21.11.48-universal.jar": "95882e7dda195b8cdf8c7fcddd69c32b9163ca1c84cd33ea47a1afc9e51960a6",
     "libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar": "df26cc58f235f477db07f753ba5a3ab243ebe5789d9f89ecf68dd62ea9a66c28",
     "libraries/org/apache/commons/commons-compress/1.28.0/commons-compress-1.28.0.jar": "e1522945218456f3649a39bc4afd70ce4bd466221519dba7d378f2141a4642ca",
     "libraries/org/apache/commons/commons-lang3/3.19.0/commons-lang3-3.19.0.jar": "32733ab4bc90b45b63eb72677d886961003fd4ed113e07b1028f9877cb2ac735",
@@ -193,6 +193,6 @@
     "libraries/org/ow2/asm/asm/9.8/asm-9.8.jar": "876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051",
     "libraries/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
     "versions/1.21.11/1.21.11.json": "2a8f2b9937eaa72b06bd7e1ac21ce31c8232a21707c566a18e06a23fa2363482",
-    "versions/neoforge-21.11.45/neoforge-21.11.45.json": "5f03e4fc0c4c75893f138d3d61a9459fa6f5ce99e471f4bd6b4d6b5aaa704e44"
+    "versions/neoforge-21.11.48/neoforge-21.11.48.json": "bbb54b26a53044eaeb85f0c53cb79b6f8c4bba3827d4e2805959d6c0a42aacad"
   }
 }

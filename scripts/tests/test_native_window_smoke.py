@@ -87,12 +87,12 @@ class NativeWindowSmokeTests(unittest.TestCase):
                 ('1.21.1', 'forge', 'gl3', 'opengl', {'forge': '52.1.20'}, '1.21.1-forge-52.1.20'),
                 ('1.21.11', 'forge', 'blaze-texture-format', 'opengl', {'forge': '61.2.1'},
                  '1.21.11-forge-61.2.1'),
-                ('1.21.11', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '21.11.45'},
-                 'neoforge-21.11.45'),
+                ('1.21.11', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '21.11.48'},
+                 'neoforge-21.11.48'),
                 ('26.1.2', 'forge', 'blaze-texture-format', 'opengl', {'forge': '64.1.3'},
                  '26.1.2-forge-64.1.3'),
-                ('26.1.2', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '26.1.2.109'},
-                 'neoforge-26.1.2.109'),
+                ('26.1.2', 'neoforge', 'blaze-texture-format', 'opengl', {'loader': '26.1.2.120'},
+                 'neoforge-26.1.2.120'),
                 ('26.2', 'neoforge', 'blaze-gpu-format', 'vulkan', {'loader': 'test'}, 'neoforge-test')):
             with self.subTest(minecraft=minecraft, loader=loader), TemporaryDirectory() as temporary:
                 root = Path(temporary)
