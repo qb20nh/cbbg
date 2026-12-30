@@ -342,6 +342,24 @@ jobs:
             core/build/reports/
             core/*/build/reports/
 
+  required-ci:
+    needs: [selection, plan, core, build]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all selected checks
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            def passed($job):
+              [.selection.outputs[$job], .[$job].result] as $pair |
+              $pair == ["true", "success"] or $pair == ["false", "skipped"];
+            .selection.result == "success" and .plan.result == "success" and
+            passed("core") and passed("build")
+          ' <<< "$JOBS"
+
   dependency-submission:
     if: >-
       !cancelled() && github.event_name == 'push' && needs.selection.result == 'success' &&

@@ -36,10 +36,10 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(jobs["java-batches"]["if"], "needs.changes.outputs.java == 'true'")
         self.assertNotIn("needs", jobs["analyze"])
         triggers = yaml.safe_load(WORKFLOW.with_name("osv-scanner.yml").read_text())[True]
-        for event in ("push", "pull_request"):
-            self.assertEqual(triggers[event]["paths-ignore"], [
-                ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml",
-            ])
+        self.assertEqual(triggers["pull_request"], {"branches": ["main"]})
+        self.assertEqual(triggers["push"]["paths-ignore"], [
+            ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml",
+        ])
         command = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "scope")
         with tempfile.TemporaryDirectory() as directory:
             def commit(path):
@@ -176,6 +176,27 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertIn("if: matrix.java == 25", workflow)
         self.assertIn("core/*/build/reports/", workflow)
         self.assertIn("build/reports/", workflow)
+
+    def test_required_ci_checks_every_selected_job(self):
+        gate = self.jobs["required-ci"]
+        self.assertEqual(gate["needs"], ["selection", "plan", "core", "build"])
+        self.assertEqual(gate["if"], "always()")
+        step, = gate["steps"]
+        self.assertEqual(step["env"], {"JOBS": "${{ toJSON(needs) }}"})
+        for core, build in [(False, False), (True, False), (False, True), (True, True)]:
+            jobs = {name: {"result": "success"} for name in gate["needs"]}
+            jobs["selection"]["outputs"] = {"core": str(core).lower(), "build": str(build).lower()}
+            for name, selected in [("core", core), ("build", build)]:
+                if not selected:
+                    jobs[name]["result"] = "skipped"
+            for name in gate["needs"]:
+                expected = jobs[name]["result"]
+                for result in ("success", "failure", "cancelled", "skipped"):
+                    jobs[name]["result"] = result
+                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]],
+                                         env=dict(os.environ, JOBS=json.dumps(jobs)), capture_output=True)
+                    self.assertEqual(run.returncode == 0, result == expected, jobs)
+                jobs[name]["result"] = expected
 
     def test_target_jobs_start_after_selection_without_waiting_for_tooling(self):
         selection = self.jobs["selection"]
