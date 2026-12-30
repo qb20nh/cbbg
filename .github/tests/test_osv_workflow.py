@@ -20,7 +20,8 @@ class OsvWorkflowTest(unittest.TestCase):
     def test_loader_cache_is_separate_and_saved_only_after_a_clean_main_push_miss(self):
         steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["osv-scan"]["steps"]
         setup = next(s for s in steps if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
-        restore, save = [s for s in steps if s.get("uses", "").startswith("actions/cache/")]
+        restore = next(s for s in steps if s.get("id") == "loaders")
+        save = next(s for s in steps if s.get("uses", "").startswith("actions/cache/save@"))
         pin = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
         self.assertEqual(restore["uses"], "actions/cache/restore@" + pin)
         self.assertEqual(save["uses"], "actions/cache/save@" + pin)
@@ -28,11 +29,11 @@ class OsvWorkflowTest(unittest.TestCase):
                    "caches/minecraftforge/forgegradle/mavenizer/caches", "caches/neoformruntime"]
         self.assertEqual(setup["with"]["gradle-home-cache-excludes"].splitlines(), loaders)
         self.assertTrue(setup["with"]["gradle-home-cache-strict-match"])
-        self.assertEqual(restore["with"]["path"].splitlines(), ["~/.gradle/" + p for p in loaders])
+        self.assertEqual(restore["with"]["path"].splitlines(), ["~/.gradle/" + p for p in loaders if "mavenizer" not in p])
         self.assertEqual(restore["with"]["path"], save["with"]["path"])
         self.assertNotIn("restore-keys", restore["with"])
         self.assertEqual(restore["with"]["key"],
-                         "osv-loaders-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}")
+                         "osv-loaders-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}")
         self.assertEqual(save["with"]["key"], "${{ steps.loaders.outputs.cache-primary-key }}")
         resolve = next(s for s in steps if s.get("id") == "dependencies")
         stop = next(s for s in steps if s.get("id") == "stop_loaders")
@@ -71,13 +72,15 @@ class OsvWorkflowTest(unittest.TestCase):
             baseline = digest()
             catalog["targets"].append({"id": "unused", "buildProfile": "fabric-modern"})
             catalog["ciTargets"].reverse()
-            build = current / "build-config/forge-modern/build.gradle"
+            modern = next(t for t in catalog["targets"] if t["id"] == "26.3-forge")
+            modern["dependencies"]["forge"] = "changed"
+            build = current / "build-config/forge-classic/build.gradle"
             build.write_text(build.read_text() + "\n// unrelated task change\n")
             self.assertEqual(digest(), baseline)
-            owner = next(t for t in catalog["targets"] if t["id"] == "26.3-forge")
-            owner["minecraft"] = "26.3.1"
+            owner = next(t for t in catalog["targets"] if t["id"] == "1.20.1-forge")
+            owner["minecraft"] = "1.20.2"
             self.assertNotEqual(digest(), baseline)
-            owner["minecraft"] = "26.3"
+            owner["minecraft"] = "1.20.1"
             owner["dependencies"]["forge"] = "changed"
             upgraded = digest()
             self.assertNotEqual(upgraded, baseline)

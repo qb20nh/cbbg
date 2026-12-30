@@ -62,22 +62,44 @@ jobs:
         run: |
           cd current
           {
-            jq -c '.ciTargets as $ids | [.targets[] | select(.id as $id | $ids | index($id)) |
+            jq -c '.ciTargets as $ids | [.targets[] | select(.id as $id | $ids | index($id)) | select(.buildProfile != "forge-modern") |
               [.id, .minecraft, .buildProfile, .java, .buildJava, .dependencies.loader, .dependencies.forge]] | sort' targets.json
             cat gradle/wrapper/gradle-wrapper.properties build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties
             sed -n '/^loom_version=/p; /^upstreamTarget=/p' gradle.properties build-config/fabric-upstream/gradle.properties
-            sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,forge-modern,neoforge-modern}/build.gradle
+            sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,neoforge-modern}/build.gradle
           } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
       - name: Restore loader data
         id: loaders
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: osv-loaders-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
+          key: osv-loaders-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
           path: &loader_paths |
             ~/.gradle/caches/fabric-loom
             ~/.gradle/caches/forge_gradle
-            ~/.gradle/caches/minecraftforge/forgegradle/mavenizer/caches
             ~/.gradle/caches/neoformruntime
+      - name: Identify matching Forge preparation
+        id: forge
+        run: |
+          current=$(cd current && python3 .github/scripts/forge_cache.py keys)
+          if [[ -d baseline ]]; then
+            base=$(cd baseline && python3 ../current/.github/scripts/forge_cache.py keys)
+            # A shared Gradle home must never seed a different comparison build.
+            [[ "$current" == "$base" ]] || exit 0
+          fi
+          echo "$current" >> "$GITHUB_OUTPUT"
+      - name: Restore Forge preparation one
+        id: forge_one
+        if: steps.forge.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+      - name: Import verified Forge preparation
+        if: steps.forge_one.outputs.cache-hit == 'true'
+        working-directory: current
+        env:
+          KEY: ${{ steps.forge.outputs.key }}
+        run: python3 .github/scripts/forge_cache.py restore "$KEY"
       - name: Resolve Gradle dependencies
         id: dependencies
         shell: bash

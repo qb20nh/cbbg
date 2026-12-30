@@ -282,6 +282,29 @@ jobs:
         with:
           gradle-home-cache-strict-match: true
           cache-cleanup: on-success
+          gradle-home-cache-excludes: &loader_excludes |
+            caches/fabric-loom
+            caches/forge_gradle
+            caches/minecraftforge/forgegradle/mavenizer/caches
+            caches/neoformruntime
+      - name: Identify Forge preparation
+        id: forge
+        if: matrix.buildProfile == 'forge-modern'
+        env:
+          TARGET_ID: ${{ matrix.id }}
+        run: python3 .github/scripts/forge_cache.py keys "$TARGET_ID" >> "$GITHUB_OUTPUT"
+      - name: Restore Forge preparation one
+        id: forge_one
+        if: steps.forge.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+      - name: Import verified Forge preparation
+        if: steps.forge_one.outputs.cache-hit == 'true'
+        env:
+          KEY: ${{ steps.forge.outputs.key }}
+        run: python3 .github/scripts/forge_cache.py restore "$KEY"
       - name: Preserve dependency graph identity
         if: github.event_name == 'push'
         env:
@@ -303,6 +326,9 @@ jobs:
         with:
           gradle-home-cache-strict-match: true
           cache-cleanup: on-success
+          gradle-home-cache-excludes: *loader_excludes
+          # This action initializes Gradle after the Forge import on pushes.
+          cache-overwrite-existing: ${{ steps.forge_one.outputs.cache-hit == 'true' }}
           dependency-graph: generate-and-upload
           build-root-directory: ${{ matrix.buildProfile == 'forge-classic' && 'build-config/forge-classic' || '.' }}
           additional-arguments: >-

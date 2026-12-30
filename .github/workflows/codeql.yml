@@ -95,6 +95,38 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/forge_gradle
+            caches/minecraftforge/forgegradle/mavenizer/caches
+            caches/neoformruntime
+      - name: Identify Forge preparations in this batch
+        id: forge
+        env:
+          BATCHES: ${{ needs.changes.outputs.batches }}
+          BATCH: ${{ matrix.batch }}
+        run: |
+          targets=$(jq -er --argjson n "$BATCH" '.[$n-1] | select(.batch == $n) | .targets' <<< "$BATCHES")
+          python3 .github/scripts/forge_cache.py keys "$targets" >> "$GITHUB_OUTPUT"
+      - name: Restore Forge preparation one
+        id: forge_one
+        if: steps.forge.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+      - name: Restore Forge preparation two
+        id: forge_two
+        if: steps.forge.outputs.key2 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key2 }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key2 }}
+      - name: Import verified Forge preparations
+        env:
+          FIRST: ${{ steps.forge_one.outputs.cache-hit == 'true' && steps.forge.outputs.key || '' }}
+          SECOND: ${{ steps.forge_two.outputs.cache-hit == 'true' && steps.forge.outputs.key2 || '' }}
+        run: python3 .github/scripts/forge_cache.py restore "$FIRST" "$SECOND"
       - name: Install CodeQL CLI
         id: codeql
         env:
@@ -128,6 +160,25 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+      - name: Stage missing Forge preparations
+        id: stage_forge
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          FIRST: ${{ steps.forge_one.outputs.cache-hit != 'true' && steps.forge_one.outputs.cache-primary-key || '' }}
+          SECOND: ${{ steps.forge_two.outputs.cache-hit != 'true' && steps.forge_two.outputs.cache-primary-key || '' }}
+        run: python3 .github/scripts/forge_cache.py stage "$FIRST" "$SECOND"
+      - name: Save Forge preparation one
+        if: steps.stage_forge.outputs.key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.stage_forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.stage_forge.outputs.key }}
+      - name: Save Forge preparation two
+        if: steps.stage_forge.outputs.key2 != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.stage_forge.outputs.key2 }}
+          path: ~/.cache/cbbg-forge/${{ steps.stage_forge.outputs.key2 }}
 
   analyze-targets:
     name: Analyze (java-kotlin)
