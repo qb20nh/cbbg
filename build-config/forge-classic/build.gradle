@@ -37,6 +37,20 @@ if (!gl2) {
 minecraft {
     mappings channel: 'official', version: target.minecraft
 }
+if (System.getenv('GITHUB_ACTIONS') == 'true' && !gradle.startParameter.offline) {
+    File typeTools = cbbg.gradle.ForgeMavenizerCache.prepareTypeTools(repositoryRoot, gradle.gradleUserHomeDir, target)
+    if (typeTools) {
+        repositories.exclusiveContent {
+            forRepository {
+                repositories.maven {
+                    url = typeTools
+                    metadataSources { mavenPom(); artifact() }
+                }
+            }
+            filter { includeModule 'net.jodah', 'typetools' }
+        }
+    }
+}
 repositories {
     mavenCentral()
     maven { url = 'https://maven.minecraftforge.net/' }

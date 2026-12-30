@@ -348,6 +348,8 @@ class CiWorkflowTest(unittest.TestCase):
         submit = self.jobs["dependency-submission"]
         self.assertEqual(submit["needs"], ["selection", "build"])
         self.assertIn("github.event_name == 'push'", submit["if"])
+        # A failed Gradle invocation can still upload an incomplete graph.
+        self.assertIn("needs.build.result == 'success'", submit["if"])
         self.assertNotIn("strategy", submit)
         self.assertEqual(submit["permissions"], {"contents": "write"})
         uses = [step for step in submit["steps"] if "uses" in step]

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="55" height="20" role="img" aria-label="Quilt">
+  <title>Quilt</title>
+  <rect width="55" height="20" rx="3" fill="#7047a3"/>
+  <path fill="#fff" d="M3 0h19v20H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3Z"/>
+  <!-- Icon from https://raw.githubusercontent.com/QuiltMC/quilt-loader/HEAD/src/main/resources/assets/quilt_loader/icon.png -->
+  <image x="3" y="2" width="16" height="16" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9kT1Iw0AcxV/TFkUqHSwi6pChOlkQFXHUKhShQqgVWnUwufQLmjQkKS6OgmvBwY/FqoOLs64OroIg+AHi5uak6CIl/q8ptIjx4Lgf7+497t4BQr3MNCswDmi6baYScTGTXRW7XhFAP8IIYkhmljEnSUl4jq97+Ph6F+NZ3uf+HL1qzmKATySeZYZpE28QT2/aBud94ggryirxOfGYSRckfuS64vIb50KTBZ4ZMdOpeeIIsVjoYKWDWdHUiKeIo6qmU76QcVnlvMVZK1dZ6578haGcvrLMdZrDSGARS5AgQkEVJZRhI0arToqFFO3HPfyDTb9ELoVcJTByLKACDXLTD/4Hv7u18pMTblIoDgRfHOdjBOjaBRo1x/k+dpzGCeB/Bq70tr9SB2Y+Sa+1tegREN4GLq7bmrIHXO4AA0+GbMpNyU9TyOeB9zP6pizQdwv0rLm9tfZx+gCkqavkDXBwCIwWKHvd493dnb39e6bV3w8jNXKHN8/XhQAAAAZiS0dEADMARAD/RVOzuAAAAAlwSFlzAAAN1wAADdcBQiibeAAAAAd0SU1FB+UEFg8mNOOZvr4AAAEiSURBVFjD7VbLDcIwDK1TJmkrIc5doXP03ol6Zw5W4FxVgk4CDQdkZFl1PjRJQZBLXj5KbD/nxVn26w0Q9IXWpo3dBHA5XLXtwGooYX+8G/eNbf66V20dAScDugkAvbN5zz0MYgDSY6MA120UeBvwpyApBegtx+80GgmfqGwjRBi+aihBwi6hHdsc6uZJ2fkEIhYpoDwLnM+kR3xbMgYv5HjtM1SkR7yjPFMPU+nATLNf8vZ7hSjmOUEp2DIHVLAcoHovaT9XtY9VOa/WF1rjpyPhutEaw4uYj20f2qqa0IXbpQSkZ/MPzqse8MluyTE+9qoHfLLbFFU6r2LmlMt6FApsl9N9UShwraS6CSAaBTYjcB1S6IvJOEglcqEK3eCv4gHpLNhf1TzHugAAAABJRU5ErkJggg=="/>
+  <text x="38.5" y="14" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" fill="#fff">Quilt</text>
+</svg>
