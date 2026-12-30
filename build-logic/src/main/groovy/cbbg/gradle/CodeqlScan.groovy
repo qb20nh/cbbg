@@ -25,6 +25,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
+    private static final String FORGE_MODERN = 'forge-modern'
+    private static final String CPU_FIELD = 'Cpus_allowed_list:'
     static final int DEFAULT_BATCHES = 4
     private static final String DATABASE = 'database'
 
@@ -94,7 +96,7 @@ abstract class CodeqlScan extends DefaultTask {
         List<Integer> loads = capacity.collect { it * 8 }
         def ordered = rows.toSorted { a, b -> cost(b) <=> cost(a) }
         // The workflow can restore at most two Mavenizer entries per runner.
-        def modern = ordered.findAll { it.buildProfile == 'forge-modern' }
+        def modern = ordered.findAll { it.buildProfile == FORGE_MODERN }
         modern.eachWithIndex { target, index ->
             int slot = count - 1 - index % count
             groups[slot] << target.id
@@ -112,12 +114,26 @@ abstract class CodeqlScan extends DefaultTask {
     static int cost(Map target) {
         switch (target.buildProfile) {
             case 'forge-classic': return 13
-            case 'forge-modern': return 12
+            case FORGE_MODERN: return 12
             case 'forge-legacy': return 11
             case 'legacy-fabric':
             case 'fabric-classic':
             case 'fabric-upstream': return 8
             default: return 10
+        }
+    }
+
+    static List<Integer> allowedCpus(List<String> status) {
+        String value = status.find { it.startsWith(CPU_FIELD) }?.substring(CPU_FIELD.length())?.trim()
+        if (!value) {
+            throw new GradleException('Missing Linux CPU affinity list')
+        }
+        value.split(',', -1).collectMany { block ->
+            if (!(block ==~ /[0-9]+(-[0-9]+)?/)) {
+                throw new GradleException('Invalid Linux CPU affinity list')
+            }
+            def bounds = block.split('-')*.toInteger()
+            bounds.first()..bounds.last()
         }
     }
 
@@ -167,11 +183,7 @@ abstract class CodeqlScan extends DefaultTask {
         }
         if (parallel) {
             def queue = workers.noIsolation()
-            def allowed = new File('/proc/self/status').readLines().find { it.startsWith('Cpus_allowed_list:') }
-            List cpus = allowed.split(':')[1].trim().split(',').collectMany { block ->
-                def bounds = block.split('-')*.toInteger()
-                bounds.first()..bounds.last()
-            }
+            List<Integer> cpus = allowedCpus(new File('/proc/self/status').readLines())
             int limit = Math.min(4, project.gradle.startParameter.maxWorkerCount)
             cpus.take(limit).each { core ->
                 queue.submit(ScanWorker) { params ->
@@ -232,7 +244,7 @@ abstract class CodeqlScan extends DefaultTask {
             // that compiler invocation outside the trace, even on a cold runner.
             run(gradleArgs + [':compilePatchedMcJava'])
             build.addAll(['-x', ':compilePatchedMcJava'])
-        } else if (target.buildProfile == 'forge-modern') {
+        } else if (target.buildProfile == FORGE_MODERN) {
             // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
             run(build + ['--dry-run'])
         }

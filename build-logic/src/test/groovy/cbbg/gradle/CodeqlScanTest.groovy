@@ -169,6 +169,14 @@ elif args[1] == 'analyze':
     }
 
     @Test
+    void validatesLinuxAffinityBeforeSchedulingWorkers() {
+        assertEquals([1, 3, 4, 5, 9], CodeqlScan.allowedCpus(['Name: java', 'Cpus_allowed_list: 1,3-5,9']))
+        for (String line : ['Name: java', 'Cpus_allowed_list:', 'Cpus_allowed_list: 0-,1']) {
+            assertThrows(GradleException) { CodeqlScan.allowedCpus([line]) }
+        }
+    }
+
+    @Test
     void runsFourIndependentBuildsOnDistinctCpus() {
         File root = fixture('parallel')
         assumeFalse(!new File('/proc/self/status').isFile() || Runtime.runtime.availableProcessors() < 4)
