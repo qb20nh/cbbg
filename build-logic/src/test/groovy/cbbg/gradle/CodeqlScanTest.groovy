@@ -82,6 +82,7 @@ class CodeqlScanTest {
         assertThrows(GradleException) { CodeqlScan.batches(rows, 7) }
         assertTrue(batches*.size().max() - batches*.size().min() <= 1)
         assertTrue(batches.every { batch -> batch.count { byId[it].buildProfile == 'forge-legacy' } <= 1 })
+        assertTrue(batches.every { batch -> batch.count { byId[it].buildProfile == 'forge-classic' } == 1 })
         def forgeCounts = batches.collect { batch ->
             catalog.select(batch.join(',')).count { it.buildProfile == 'forge-modern' }
         }

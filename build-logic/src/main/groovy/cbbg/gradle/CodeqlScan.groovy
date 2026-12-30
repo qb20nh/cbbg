@@ -111,12 +111,15 @@ abstract class CodeqlScan extends DefaultTask {
         def ordered = rows.toSorted { a, b -> cost(b) <=> cost(a) }
         // The workflow can restore at most two Mavenizer entries per runner.
         def modern = ordered.findAll { it.buildProfile == FORGE_MODERN }
-        modern.eachWithIndex { target, index ->
+        // Classic ForgeGradle builds can race while writing the same tool JAR.
+        def classic = ordered.findAll { it.buildProfile == 'forge-classic' }
+        def distributed = modern + classic
+        distributed.eachWithIndex { target, index ->
             int slot = count - 1 - index % count
             groups[slot] << target.id
             loads[slot] += cost(target) - 8
         }
-        (ordered - modern).each { target ->
+        (ordered - distributed).each { target ->
             int slot = (0..<count).findAll { groups[it].size() < capacity[it] }.min { loads[it] }
             groups[slot] << target.id
             loads[slot] += cost(target) - 8
