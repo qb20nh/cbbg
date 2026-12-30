@@ -114,12 +114,46 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
+          # A single named development build can still replenish its own Gradle home.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' || strategy.job-total > 1 }}
           cache-cleanup: on-success
           gradle-home-cache-excludes: |
             caches/fabric-loom
             caches/forge_gradle
             caches/minecraftforge/forgegradle/mavenizer/caches
             caches/neoformruntime
+      - name: Select the shared Gradle tools
+        id: module_key
+        if: inputs.product == 'cbbg'
+        env:
+          TARGET_ID: ${{ matrix.id }}
+        run: python3 .github/scripts/gradle_modules.py key tools "$TARGET_ID" >> "$GITHUB_OUTPUT"
+      - name: Restore immutable Gradle modules
+        id: modules
+        if: inputs.product == 'cbbg'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.module_key.outputs.tools }}
+          path: ~/.cache/cbbg-modules
+      - name: Verify Gradle modules before use
+        id: import_modules
+        if: steps.modules.outputs.cache-hit == 'true'
+        env:
+          MODULE_KEY: ${{ steps.module_key.outputs.tools }}
+        run: python3 .github/scripts/gradle_modules.py restore tools >> "$GITHUB_OUTPUT"
+      - name: Restore owner dependencies
+        id: owner_modules
+        if: steps.module_key.outputs.owner != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.module_key.outputs.owner }}
+          path: ~/.cache/cbbg-owner
+      - name: Verify owner dependencies before use
+        id: import_owner
+        if: steps.owner_modules.outputs.cache-hit == 'true'
+        env:
+          MODULE_KEY: ${{ steps.module_key.outputs.owner }}
+        run: python3 .github/scripts/gradle_modules.py restore owner >> "$GITHUB_OUTPUT"
       - name: Identify Forge preparation
         id: forge
         if: matrix.buildProfile == 'forge-modern'
@@ -157,3 +191,17 @@ jobs:
                 matrix.buildProfile == 'fabric-upstream' && 'build/libs/*-dev-*.jar' ||
                 format('build/targets/{0}/dev/*.jar', matrix.id) }}
           if-no-files-found: error
+      - name: Keep restored JARs out of Gradle's post-job archive
+        if: >-
+          !cancelled() && github.ref == 'refs/heads/main' && strategy.job-total == 1 &&
+          steps.import_modules.outputs.ready == 'true'
+        env:
+          MODULE_KEY: ${{ steps.module_key.outputs.tools }}
+        run: python3 .github/scripts/gradle_modules.py separate tools
+      - name: Separate unchanged owner dependencies
+        if: >-
+          !cancelled() && github.ref == 'refs/heads/main' && strategy.job-total == 1 &&
+          steps.import_owner.outputs.ready == 'true'
+        env:
+          MODULE_KEY: ${{ steps.module_key.outputs.owner }}
+        run: python3 .github/scripts/gradle_modules.py separate owner

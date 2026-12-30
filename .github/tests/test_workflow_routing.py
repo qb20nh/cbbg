@@ -282,7 +282,8 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertLess(cache_index, build_index)
         cache = steps[cache_index]
         self.assertEqual(cache["name"], "Cache Gradle dependencies")
-        self.assertNotIn("cache-read-only", cache.get("with", {}))
+        self.assertEqual(cache["with"]["cache-read-only"],
+                         "${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}")
         self.assertFalse(cache.get("with", {}).get("cache-disabled", False))
 
     def test_codeql_passes_cli_path_to_gradle(self):

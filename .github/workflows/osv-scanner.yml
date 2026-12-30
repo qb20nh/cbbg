@@ -50,6 +50,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
           # Keep Gradle's dependency deduplication, without packing loader data once per commit.
           gradle-home-cache-excludes: |
             caches/fabric-loom
@@ -72,8 +73,18 @@ jobs:
         id: loaders
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          key: osv-loaders-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
+          path: &loader_paths ~/.cache/cbbg-osv
+      - name: Separate shared loader JARs before running Gradle
+        if: steps.loaders.outputs.cache-hit == 'true'
+        run: python3 current/.github/scripts/osv_cache.py restore
+      - name: Reuse an exact pre-migration loader archive on a miss
+        id: legacy_loaders
+        if: steps.loaders.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
           key: osv-loaders-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
-          path: &loader_paths |
+          path: |
             ~/.gradle/caches/fabric-loom
             ~/.gradle/caches/forge_gradle
             ~/.gradle/caches/neoformruntime
@@ -278,12 +289,14 @@ jobs:
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: results.sarif
-      - name: Stop Gradle before saving loader data
+      - name: Stop Gradle and stage a compact loader snapshot
         id: stop_loaders
         if: >-
           success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           steps.loaders.outputs.cache-hit != 'true' && steps.loaders.outputs.cache-primary-key != ''
-        run: current/gradlew --stop
+        run: |
+          current/gradlew --stop
+          python3 current/.github/scripts/osv_cache.py stage
       - name: Save loader data
         if: steps.stop_loaders.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

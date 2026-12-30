@@ -1,11 +1,13 @@
 """Exercise the Forge cache used by Actions without launching Gradle."""
 
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -133,7 +135,7 @@ class ForgeCacheTest(unittest.TestCase):
         (base / "build-config/forge-modern/build.gradle").write_text("different plugin")
         self.assertEqual(selection(), "")
 
-    def cold_build(self):
+    def cold_build(self, payload=None):
         key = self.keys("26.3-forge")["key"]
         cache = self.home / ".gradle/caches/minecraftforge/forgegradle/mavenizer/caches"
         sources = cache / "forge/.global/mcp/26.3-20260918.230105/forge" / ("a" * 40)
@@ -147,6 +149,11 @@ class ForgeCacheTest(unittest.TestCase):
         for path in saved + ignored:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(path.name)
+        if payload:
+            for name in ("recompiled.jar", "injected.jar"):
+                jar = forge / "official/26.3" / name
+                jar.write_bytes(payload + name.encode())
+                os.utime(jar, (1234567890, 1234567890))
         self.invoke("stage", key)
         cache.rename(self.home / "cold")
         return key, cache, saved, ignored
@@ -156,6 +163,62 @@ class ForgeCacheTest(unittest.TestCase):
         self.invoke("restore", key)
         self.assertEqual([p.read_text() for p in saved], [p.name for p in saved])
         self.assertEqual([p for p in ignored if p.exists()], [])
+
+    def test_large_similar_jars_share_storage_and_restore_exact_bytes(self):
+        payload = os.urandom(3 * 1024 * 1024)
+        key, _, saved, _ = self.cold_build(payload)
+        archive = self.home / ".cache/cbbg-forge" / key
+        self.assertLess(sum(p.stat().st_size for p in archive.rglob("*") if p.is_file()),
+                        len(payload) * 1.2)
+        self.invoke("restore", key)
+        for name in ("recompiled.jar", "injected.jar"):
+            jar = saved[1].parent / name
+            self.assertEqual(jar.read_bytes(), payload + name.encode())
+            self.assertEqual(jar.stat().st_mtime, 1234567890)
+
+    def test_damaged_bundle_and_unsafe_members_never_reach_the_cache(self):
+        key, cache, _, _ = self.cold_build(os.urandom(2 * 1024 * 1024))
+        archive = self.home / ".cache/cbbg-forge" / key
+        bundle = archive / "jars.zst"
+        good = subprocess.check_output(["zstd", "-qdc", bundle])
+        with tarfile.open(fileobj=io.BytesIO(good)) as stream:
+            first = stream.getmembers()[0]
+        for name, kind in (("../outside.jar", tarfile.REGTYPE), ("/outside.jar", tarfile.REGTYPE),
+                           (first.name, tarfile.REGTYPE),
+                           ("extra.jar", tarfile.REGTYPE),
+                           ("linked.jar", tarfile.SYMTYPE), ("alias.jar", tarfile.LNKTYPE)):
+            with self.subTest(member=name):
+                data = io.BytesIO(good)
+                with tarfile.open(fileobj=data, mode="a") as stream:
+                    info = tarfile.TarInfo(name)
+                    info.type = kind
+                    info.linkname = "../outside.jar"
+                    stream.addfile(info)
+                bundle.write_bytes(subprocess.check_output(["zstd", "-qc"], input=data.getvalue()))
+                self.assertIn("::warning::", self.invoke("restore", key))
+                self.assertFalse(cache.exists())
+                self.assertFalse((archive / "outside.jar").exists())
+        # A valid zstd frame and intact tar headers still require the original digest.
+        offset = first.offset_data
+        damaged = good[:offset] + bytes([good[offset] ^ 1]) + good[offset + 1:]
+        bundle.write_bytes(subprocess.check_output(["zstd", "-qc"], input=damaged))
+        self.assertIn("::warning::", self.invoke("restore", key))
+        self.assertFalse(cache.exists())
+        bundle.write_bytes(b"truncated")
+        self.assertIn("::warning::", self.invoke("restore", key))
+        self.assertFalse(cache.exists())
+
+    def test_old_unpacked_entries_still_restore_without_cold_preparation(self):
+        key, cache, saved, _ = self.cold_build()
+        archive = self.home / ".cache/cbbg-forge" / key
+        (archive / "jars.zst").unlink()
+        for jar in (self.home / "cold/forge").rglob("*.jar"):
+            path = archive / jar.relative_to(self.home / "cold/forge")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(jar, path)
+        self.assertIn("Restored 6 files", self.invoke("restore", key))
+        self.assertTrue(cache.is_dir())
+        self.assertEqual([p.read_text() for p in saved], [p.name for p in saved])
 
     def test_corrupt_or_missing_files_leave_the_whole_owner_cold(self):
         key, cache, saved, _ = self.cold_build()
@@ -217,7 +280,8 @@ class ForgeWorkflowTest(unittest.TestCase):
                                       step["with"]["gradle-home-cache-excludes"].splitlines())
                 if name == "gradle":
                     self.assertEqual(by_id["graph"]["with"]["cache-overwrite-existing"],
-                                     "${{ steps.forge_one.outputs.cache-hit == 'true' }}")
+                                     "${{ steps.forge_one.outputs.cache-hit == 'true' || steps.modules.outputs.cache-hit == 'true' "
+                                     "|| steps.owner_modules.outputs.cache-hit == 'true' }}")
 
     def test_only_successful_main_batch_can_save_its_missing_owners(self):
         steps = self.steps("codeql", "java-batches")
@@ -226,7 +290,8 @@ class ForgeWorkflowTest(unittest.TestCase):
         self.assertEqual(stage["if"], "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'")
         self.assertLess(next(i for i, s in enumerate(steps) if s.get("name") == "Save Java reports"),
                         steps.index(stage))
-        saves = [s for s in steps if s.get("uses", "").startswith("actions/cache/save@")]
+        saves = [s for s in steps if s.get("uses", "").startswith("actions/cache/save@")
+                 and s["with"]["path"].startswith("~/.cache/cbbg-forge/")]
         self.assertEqual(len(saves), 2)
         for save, restore, key in zip(saves, ("forge_one", "forge_two"), ("key", "key2")):
             self.assertIn(f"steps.{restore}.outputs.cache-hit != 'true'", str(stage["env"]))
