@@ -107,7 +107,7 @@ def evidence_files(inputs, backend, wayland=False):
 def observe(game, backend, inputs, wayland=False):
     if window_driver(inputs):
         log = (game / 'client.log').read_text(encoding='utf-8', errors='replace')
-        observations = native_window_smoke.observe(log, backend)
+        observations = native_window_smoke.observe(log, backend, sodium=game.name == 'sodium')
         if disable_early_window(inputs, backend, wayland):
             config = (game / 'config/fml.toml').read_text(encoding='utf-8')
             if tomllib.loads(config).get('earlyWindowControl') is not False:

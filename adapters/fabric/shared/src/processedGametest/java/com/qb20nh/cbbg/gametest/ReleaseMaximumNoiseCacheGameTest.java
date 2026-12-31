@@ -28,6 +28,7 @@ import org.jspecify.annotations.NullMarked;
 public final class ReleaseMaximumNoiseCacheGameTest implements FabricClientGameTest {
   private static final int SIZE = 256;
   private static final int DEPTH = 128;
+  private static final int MANIFEST_HEADER_LINES = 2;
   private static final long SEED = 913727L;
   private static final int WARM_WAIT_TICKS = 600;
   private static final int COLD_WAIT_TICKS = 6000;
@@ -180,7 +181,7 @@ public final class ReleaseMaximumNoiseCacheGameTest implements FabricClientGameT
     try {
       if (!Files.isRegularFile(path(-1))) return false;
       int lines = Files.readAllLines(path(-1)).size();
-      return lines == DEPTH || lines == DEPTH + 1;
+      return lines == DEPTH + MANIFEST_HEADER_LINES;
     } catch (IOException incomplete) {
       return false;
     }
@@ -189,8 +190,7 @@ public final class ReleaseMaximumNoiseCacheGameTest implements FabricClientGameT
   private static CacheEvidence verifyCache() {
     try {
       List<String> manifest = Files.readAllLines(path(-1));
-      int firstEntry = 2;
-      if (manifest.size() != DEPTH + firstEntry
+      if (manifest.size() != DEPTH + MANIFEST_HEADER_LINES
           || !manifest.getFirst().equals("# seed " + SEED)
           || !manifest.get(1).equals("# algorithm " + NoiseVolume.algorithmVersion())) {
         throw new AssertionError("Maximum cache manifest is incomplete or has the wrong seed");
@@ -202,7 +202,7 @@ public final class ReleaseMaximumNoiseCacheGameTest implements FabricClientGameT
         Path imagePath = path(frame);
         byte[] png = Files.readAllBytes(imagePath);
         aggregatePngDigest.update(png);
-        String[] entry = manifest.get(frame + firstEntry).trim().split("\\s+", 0);
+        String[] entry = manifest.get(frame + MANIFEST_HEADER_LINES).trim().split("\\s+", 0);
         String expectedName = Objects.requireNonNull(imagePath.getFileName()).toString();
         String pngHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(png));
         if (entry.length != 2 || !entry[0].equals(pngHash) || !entry[1].equals(expectedName)) {
