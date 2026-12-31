@@ -149,6 +149,16 @@ class ForgeLauncherTests(unittest.TestCase):
         result, _ = observe(self.game, checked, None, args.compat, target_id=args.target)
         self.assertEqual(result['divider'], 191)
 
+    def test_gl2_embeddium_xml_requires_matching_logger_and_message(self):
+        event = ('<log4j:Event logger="Embeddium" timestamp="123" level="INFO" thread="main">\r\n'
+                 '  <log4j:Message><![CDATA[Loaded configuration file for Embeddium: 36 options available'
+                 ']]></log4j:Message></log4j:Event>')
+        observe(self.game, event + '\n' + self.gl2_log(settings=True), None, 'embeddium', target_id='1.16.5-forge')
+        with self.assertRaisesRegex(ValueError, 'Embeddium'):
+            launcher.verify_gl2_profile(event.replace('logger="Embeddium"', 'logger="Other"'), 'embeddium')
+        with self.assertRaisesRegex(ValueError, 'Embeddium'):
+            launcher.verify_gl2_profile(event.replace('Loaded configuration', 'Missing configuration'), 'embeddium')
+
     def test_gl2_rejects_unimplemented_scenarios(self):
         for flag in ('pixels', 'lifecycle', 'notifications', 'commands', 'cache_lifecycle', 'gameplay'):
             with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'plain smoke'):
