@@ -113,7 +113,7 @@ class ForgeCacheTest(unittest.TestCase):
         self.assertNotEqual(old["key"], new["key"])
         self.assertEqual(old["key2"], new["key2"])
 
-    def test_current_and_baseline_share_only_identical_preparations(self):
+    def test_isolated_resolver_uses_its_own_preparation(self):
         output = self.home / "keys"
         root = self.home / "osv"
         current = root / "current"
@@ -124,7 +124,7 @@ class ForgeCacheTest(unittest.TestCase):
 
         def selection():
             output.write_text("")
-            command = script("Identify matching Forge preparation", ROOT / ".github/workflows/osv-scanner.yml")
+            command = script("Identify matching Forge preparation", ROOT / ".github/workflows/osv-worker.yml")
             subprocess.run(["bash", "-ec", command], cwd=root, check=True, env=self.environment(GITHUB_OUTPUT=str(output)))
             return output.read_text().strip()
 
@@ -133,7 +133,9 @@ class ForgeCacheTest(unittest.TestCase):
         shutil.copytree(self.repo, base)
         self.assertEqual(selection(), expected)
         (base / "build-config/forge-modern/build.gradle").write_text("different plugin")
-        self.assertEqual(selection(), "")
+        self.assertEqual(selection(), expected)
+        (current / "build-config/forge-modern/build.gradle").write_text("different plugin")
+        self.assertNotEqual(selection(), expected)
 
     def cold_build(self, payload=None):
         key = self.keys("26.3-forge")["key"]
@@ -257,7 +259,7 @@ class ForgeWorkflowTest(unittest.TestCase):
         for name, job, start in (("gradle", "build", "Generate target dependency graph"),
                                  ("dev", "dev", "Check and build development jars"),
                                  ("codeql", "java-batches", "Analyze Java artifact builds"),
-                                 ("osv-scanner", "osv-scan", "Resolve Gradle dependencies")):
+                                 ("osv-worker", "osv-scan", "Resolve Gradle dependencies")):
             with self.subTest(job=job):
                 steps = self.steps(name, job)
                 by_id = {s["id"]: s for s in steps if "id" in s}

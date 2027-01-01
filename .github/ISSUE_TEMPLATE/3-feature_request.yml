@@ -1,19 +1,24 @@
 name: Feature Request
-description: Suggest an idea or enhancement
+description: Suggest a new feature, improvement, or Minecraft version backport.
+type: Feature
 labels: ["enhancement", "feature req"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/qb20nh/cbbg/issues?q=is%3Aissue) before submitting.
+        To request support for another mod, choose Compatibility Request.
+
   - type: textarea
     id: description
     attributes:
-      label: Description
-      description: Is your feature request related to a problem? Please describe.
+      label: Problem or desired improvement
+      description: What would you like to do, and why? For a backport, include the Minecraft version and loader.
     validations:
       required: true
 
   - type: textarea
     id: solution
     attributes:
-      label: Solution
-      description: Describe the solution you'd like.
-    validations:
-      required: true
+      label: Suggested solution
+      description: How would you like it to work?

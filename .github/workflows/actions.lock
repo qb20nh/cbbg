@@ -28,7 +28,8 @@ workflows:
         - 'actions/upload-artifact@v7'
         - 'gradle/actions@e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
         - 'gradle/actions@v6.5.0'
-    '.github/workflows/osv-scanner.yml':
+    '.github/workflows/osv-scanner.yml': []
+    '.github/workflows/osv-worker.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/setup-java@v6.3.0'
@@ -41,7 +42,7 @@ workflows:
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
         - 'gradle/actions@v6.5.0'
-        - 'qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f'
+        - 'qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@v4'
         - 'actions/checkout@v7'
@@ -141,8 +142,8 @@ dependencies:
         commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
         owner_id: 67707773
         repo_id: 421101922
-    'qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f':
-        ref: 'v4.2.0'
-        commit: 'sha1-98d295c26b7104f35ec46fecbece37f0e026285f'
+    'qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d':
+        ref: 'v4.2.1'
+        commit: 'sha1-9033131d9a278bcd4bea8297e971231626e6248d'
         owner_id: 1734074
         repo_id: 1404680653

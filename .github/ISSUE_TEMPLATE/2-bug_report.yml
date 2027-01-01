@@ -1,17 +1,23 @@
 name: Bug Report
-description: Create a report to help us improve
+description: Report visual glitches, performance problems, or unexpected behavior.
+type: Bug
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/qb20nh/cbbg/issues?q=is%3Aissue) before submitting.
+        If Minecraft crashes, choose Crash Report.
+
   - type: textarea
     id: steps-to-reproduce
     attributes:
       label: Steps to reproduce
-      description: What did you do?
+      description: Include the scene, relevant CBBG settings and how often it happens.
       placeholder: |
-        1. Go to '...'
-        2. Click on '...'
-        3. Scroll down to '...'
-        4. See error
+        1. Load a world at sunset.
+        2. Enable CBBG.
+        3. Look at the sky near the horizon.
     validations:
       required: true
 
@@ -27,40 +33,46 @@ body:
     id: actual-outcome
     attributes:
       label: Actual behavior
-      description: What actually happened?
-    validations:
-      required: true
-
-  - type: textarea
-    id: mod-list
-    attributes:
-      label: List of installed mods
-      description: Please provide a list of all mods installed when the issue occurred.
-    validations:
-      required: true
-
-  - type: textarea
-    id: logs
-    attributes:
-      label: Logs
-      description: Please paste the full game logs here. verify that the logs are not truncated.
-      value: |
-        <details>
-        <summary>Logs</summary>
-        
-        ```
-        <!-- Paste your logs here -->
-        ```
-        </details>
+      description: For visual issues, describe which parts are affected, such as the sky, lighting, vignette or menus.
     validations:
       required: true
 
   - type: input
     id: mod-version
     attributes:
-      label: Mod Version
-      description: Which version of the mod are you using?
-      placeholder: e.g., 1.0.0
+      label: CBBG version or JAR filename
+      description: Copy the full CBBG filename from your mods folder if possible.
+    validations:
+      required: true
+
+  - type: input
+    id: minecraft-version
+    attributes:
+      label: Minecraft version
+      description: Enter the exact game version shown in your launcher.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Mod loader
+      description: Choose the loader you launched, even if the JAR names a different loader.
+      options:
+        - Fabric
+        - Legacy Fabric
+        - Quilt
+        - Forge
+        - NeoForge
+        - Other / Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: loader-version
+    attributes:
+      label: Loader version
+      description: Enter the version or write “Unknown”. If you chose Other, include the loader name.
     validations:
       required: true
 
@@ -68,14 +80,54 @@ body:
     id: screenshots
     attributes:
       label: Screenshots
-      description: If applicable, add screenshots to help explain your problem.
-    validations:
-      required: false
+      description: For banding, try `/cbbg mode set DEMO` and attach a lossless PNG showing both sides of the split view.
 
-  - type: checkboxes
-    id: compatibility-warning
+  - type: textarea
+    id: logs
     attributes:
-      label: Compatibility
+      label: Game logs
+      description: Attach, link or paste `logs/latest.log` from your game folder if relevant. Remove personal information and credentials before posting.
+      placeholder: |
+        Log file or link
+
+  - type: input
+    id: graphics
+    attributes:
+      label: System and graphics
+      description: Include your operating system, GPU and driver version if known.
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
       options:
-        - label: I acknowledge that if other mods are installed, this issue might be closed as "won't fix" if it is determined to be an incompatibility.
-          required: true
+        - OpenGL
+        - Vulkan
+        - Unknown
+
+  - type: textarea
+    id: rendering
+    attributes:
+      label: Rendering mods and shaders
+      description: List rendering mods and any active shader pack. CBBG turns off while an Iris shader pack is active.
+
+  - type: textarea
+    id: mod-list
+    attributes:
+      label: Other installed mods
+      description: Skip this if your logs already list your mods. You can attach a file.
+
+  - type: input
+    id: last-working
+    attributes:
+      label: Last working version
+      description: What changed since this last worked, if known?
+
+  - type: dropdown
+    id: minimal
+    attributes:
+      label: Does this happen with only CBBG and its required dependencies?
+      options:
+        - Still happens
+        - Stops happening
+        - Not tested

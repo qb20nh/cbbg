@@ -235,7 +235,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
             self.assertIn('!inputs.dry_run', upload)
             self.assertIn('dry_run: ${{ inputs.dry_run }}', upload)
         for invocation in uploads:
-            self.assertIn('qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f', invocation)
+            self.assertIn('qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d', invocation)
         publisher = (ROOT / 'build-config/publishing/build.gradle').read_text()
         self.assertIn('Publication.requireUploadAllowed(CandidateFiles.read(metadataFile))', publisher)
 
@@ -313,15 +313,45 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertLess(workflow.index('name: Save CurseForge upload record'),
                         workflow.index('name: Plan CurseForge attachments'))
 
+    def test_publish_selection_matches_artifact_owners_and_limits_retry_plans(self):
+        owners = ['26.4-fabric', '26.2-neoforge', '26.3-forge']
+        metadata = {'records': [{'targets': [owner]} for owner in owners]}
+        metadata['records'][0]['targets'].append('26.4.1-fabric')
+        original = self.root / 'build/publication.json'
+        original.write_text(json.dumps(metadata))
+        for requested, expected in [('', owners), ('26.2-neoforge', owners[1:2]),
+                                    ('26.3-forge, 26.2-neoforge', owners[1:])]:
+            self.env['TARGETS'] = requested
+            result = self.run_step('Select publication targets')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            matrix = Path(self.env['GITHUB_OUTPUT']).read_text().splitlines()[-1]
+            self.assertEqual(json.loads(matrix.removeprefix('matrix=')), {'target': expected})
+            selected = json.loads((self.root / 'build/selected-owners.json').read_text())
+            self.assertEqual([record['targets'][0] for record in selected['records']], expected)
+            self.assertEqual(json.loads(original.read_text()), metadata)
+
+    def test_invalid_publish_selection_cannot_fall_back_to_all(self):
+        (self.root / 'build/publication.json').write_text('{"records":[{"targets":["owner","alias"]}]}')
+        for requested in ['alias', 'owner,missing', 'owner,owner', 'owner,', '  ', '$(touch bad)']:
+            self.env['TARGETS'] = requested
+            self.assertNotEqual(self.run_step('Select publication targets').returncode, 0)
+        self.assertFalse(Path(self.env['GITHUB_OUTPUT']).exists())
+        self.assertFalse((self.root / 'bad').exists())
+
     def test_matrix_waits_for_all_preflight_checks_and_selects_owner(self):
         workflow = (ROOT / '.github/workflows/publish.yml').read_text()
         preflight, publish = workflow.split('\n  publish:', 1)
         self.assertIn('name: Check all Modrinth retry plans', preflight)
+        self.assertIn("matrix: ${{ steps.selection.outputs.matrix }}", preflight)
+        self.assertIn("-PpublicationMetadata=build/selected-owners.json", preflight)
         self.assertNotIn('uses: qb20nh/curseforge-upload', preflight)
         self.assertIn('needs: preflight', publish)
         self.assertIn('matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}', publish)
         self.assertIn('fail-fast: false', publish)
         self.assertIn('max-parallel: ${{ inputs.dry_run && 4 || 1 }}', publish)
+        self.assertIn("group: publish-${{ inputs.tag }}", preflight)
+        self.assertIn("cancel-in-progress: false", preflight)
+        self.assertLess(publish.index("name: Upload main file to CurseForge"), publish.index("name: Upload to CurseForge"))
         self.assertIn('name: Recheck publication', publish)
         self.assertIn('name: publication-${{ inputs.tag }}-${{ inputs.services }}-${{ matrix.target }}', publish)
         self.assertEqual(workflow.count('ref: ${{ github.workflow_sha }}'), 2)

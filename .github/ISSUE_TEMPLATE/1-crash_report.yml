@@ -1,56 +1,126 @@
 name: Crash Report
-description: Report a crash
-labels: ["crash"]
+description: Minecraft crashes during startup, gameplay, or shutdown.
+type: Bug
+labels: ["bug", "crash"]
 body:
-  - type: input
-    id: mod-version
+  - type: markdown
     attributes:
-      label: Mod Version
-      description: Which version of the mod are you using?
-      placeholder: e.g., 1.0.0
-    validations:
-      required: true
+      value: |
+        Search [existing issues](https://github.com/qb20nh/cbbg/issues?q=is%3Aissue) before submitting.
+        For startup problems, check the [installation instructions](https://github.com/qb20nh/cbbg#installation) for required mods and Java versions.
 
   - type: dropdown
     id: crash-type
     attributes:
-      label: Crash Type
-      description: When did the crash happen?
+      label: When did Minecraft crash?
       options:
-        - Select...
-        - During Minecraft Launch
-        - During Gameplay
+        - Startup
+        - World loading
+        - Gameplay
+        - Opening or changing settings
+        - Resource reload
+        - Shutdown
+        - Other
     validations:
       required: true
 
   - type: textarea
-    id: mod-list
+    id: steps-to-reproduce
     attributes:
-      label: List of installed mods
-      description: Please provide a list of all mods installed when the crash occurred.
+      label: What happened before the crash?
+      description: Include the steps to reproduce it, if known.
+      placeholder: |
+        I opened CBBG settings from Mod Menu and the game closed.
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: CBBG version or JAR filename
+      description: Copy the full CBBG filename from your mods folder if possible.
+    validations:
+      required: true
+
+  - type: input
+    id: minecraft-version
+    attributes:
+      label: Minecraft version
+      description: Enter the exact game version shown in your launcher.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Mod loader
+      description: Choose the loader you launched, even if the JAR names a different loader.
+      options:
+        - Fabric
+        - Legacy Fabric
+        - Quilt
+        - Forge
+        - NeoForge
+        - Other / Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: loader-version
+    attributes:
+      label: Loader version
+      description: Enter the version or write “Unknown”. If you chose Other, include the loader name.
     validations:
       required: true
 
   - type: textarea
     id: crash-logs
     attributes:
-      label: Crash Report / Logs
-      description: Please paste the full crash report or game logs here. verify that the logs are not truncated.
-      value: |
-        <details>
-        <summary>Crash Report</summary>
-        
-        ```
-        <!-- Paste your crash report here -->
-        ```
-        </details>
+      label: Crash report or logs
+      description: Look in `crash-reports/` or `logs/latest.log` in your game folder. Attach the file, link it, paste the report or explain why it is unavailable. Remove personal information and credentials before posting.
+      placeholder: |
+        Report, link or reason no report is available
     validations:
       required: true
 
-  - type: checkboxes
-    id: compatibility-warning
+  - type: input
+    id: graphics
     attributes:
-      label: Compatibility
+      label: System and graphics
+      description: Include your operating system, GPU and driver version if known.
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
       options:
-        - label: I acknowledge that if other mods are installed, this issue might be closed as "won't fix" if it is determined to be an incompatibility.
-          required: true
+        - OpenGL
+        - Vulkan
+        - Unknown
+
+  - type: textarea
+    id: rendering
+    attributes:
+      label: Rendering mods and shaders
+      description: List rendering mods and any active shader pack. CBBG turns off while an Iris shader pack is active.
+
+  - type: textarea
+    id: mod-list
+    attributes:
+      label: Other installed mods
+      description: Skip this if your logs already list your mods. You can attach a file.
+
+  - type: input
+    id: last-working
+    attributes:
+      label: Last working version
+      description: What changed since this last worked, if known?
+
+  - type: dropdown
+    id: minimal
+    attributes:
+      label: Does this happen with only CBBG and its required dependencies?
+      options:
+        - Still happens
+        - Stops happening
+        - Not tested
