@@ -19,25 +19,29 @@ permissions:
   contents: read
 
 jobs:
-  osv-scan:
+  resolve-current:
+    if: &comparison github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - name: Checkout proposed code
+    env:
+      SIDE: current
+      REVISION: ${{ github.sha }}
+    outputs: &inventory
+      artifact: ${{ steps.inventory.outputs.artifact-id }}
+      attempt: ${{ github.run_attempt }}
+    steps: &resolve
+      - name: Require a pinned checkout
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Checkout inventory source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.REVISION }}
           path: current
           persist-credentials: false
-      - name: Checkout comparison base
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          path: baseline
-          persist-credentials: false
-      - name: Set up dependency resolution JDKs
+      # Reuse these steps locally on pushes and schedules. The comparison
+      # runner skips all build steps and never executes proposed code.
+      - &jdks
+        if: env.COMPARE != 'true'
+        name: Set up dependency resolution JDKs
         uses: actions/setup-java@v6.3.0
         with:
           java-version: |
@@ -45,9 +49,13 @@ jobs:
             21
             25
           distribution: temurin
-      - name: Configure Maven Central mirror
+      - &mirror
+        if: env.COMPARE != 'true'
+        name: Configure Maven Central mirror
         run: install -Dm644 current/gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - &gradle
+        if: env.COMPARE != 'true'
+        uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-home-cache-strict-match: true
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
@@ -57,7 +65,9 @@ jobs:
             caches/forge_gradle
             caches/minecraftforge/forgegradle/mavenizer/caches
             caches/neoformruntime
-      - name: Fingerprint loader inputs
+      - &fingerprint
+        if: env.COMPARE != 'true'
+        name: Fingerprint loader inputs
         id: loader_inputs
         shell: bash
         run: |
@@ -69,18 +79,22 @@ jobs:
             sed -n '/^loom_version=/p; /^upstreamTarget=/p' gradle.properties build-config/fabric-upstream/gradle.properties
             sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,neoforge-modern}/build.gradle
           } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
-      - name: Restore loader data
+      - &loaders
+        if: env.COMPARE != 'true'
+        name: Restore loader data
         id: loaders
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: osv-loaders-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
           path: &loader_paths ~/.cache/cbbg-osv
-      - name: Separate shared loader JARs before running Gradle
-        if: steps.loaders.outputs.cache-hit == 'true'
+      - &separate
+        name: Separate shared loader JARs before running Gradle
+        if: env.COMPARE != 'true' && steps.loaders.outputs.cache-hit == 'true'
         run: python3 current/.github/scripts/osv_cache.py restore
-      - name: Reuse an exact pre-migration loader archive on a miss
+      - &legacy
+        name: Reuse an exact pre-migration loader archive on a miss
         id: legacy_loaders
-        if: steps.loaders.outputs.cache-hit != 'true'
+        if: env.COMPARE != 'true' && steps.loaders.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: osv-loaders-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
@@ -88,31 +102,31 @@ jobs:
             ~/.gradle/caches/fabric-loom
             ~/.gradle/caches/forge_gradle
             ~/.gradle/caches/neoformruntime
-      - name: Identify matching Forge preparation
+      - &forge
+        if: env.COMPARE != 'true'
+        name: Identify matching Forge preparation
         id: forge
         run: |
-          current=$(cd current && python3 .github/scripts/forge_cache.py keys)
-          if [[ -d baseline ]]; then
-            base=$(cd baseline && python3 ../current/.github/scripts/forge_cache.py keys)
-            # A shared Gradle home must never seed a different comparison build.
-            [[ "$current" == "$base" ]] || exit 0
-          fi
-          echo "$current" >> "$GITHUB_OUTPUT"
-      - name: Restore Forge preparation one
+          cd current
+          python3 .github/scripts/forge_cache.py keys >> "$GITHUB_OUTPUT"
+      - &restore
+        name: Restore Forge preparation one
         id: forge_one
-        if: steps.forge.outputs.key != ''
+        if: env.COMPARE != 'true' && steps.forge.outputs.key != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.forge.outputs.key }}
           path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
-      - name: Import verified Forge preparation
-        if: steps.forge_one.outputs.cache-hit == 'true'
+      - &import
+        name: Import verified Forge preparation
+        if: env.COMPARE != 'true' && steps.forge_one.outputs.cache-hit == 'true'
         working-directory: current
         env:
           KEY: ${{ steps.forge.outputs.key }}
         run: python3 .github/scripts/forge_cache.py restore "$KEY"
-      - name: Resolve Gradle dependencies
-        id: dependencies
+      - &resolve_deps
+        if: env.COMPARE != 'true'
+        name: Resolve Gradle dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -217,20 +231,170 @@ jobs:
               error "Dependency reports in $output must be valid CycloneDX JSON with at least one Maven component across the reports. Check the cyclonedxBom output above and the osv-dependencies artifact."
               exit 1
             fi
-            {
-              echo "$1-args<<SBOM_ARGS"
-              for sbom in "${sboms[@]}"; do echo "--sbom=${sbom#"$GITHUB_WORKSPACE/"}"; done
-              echo SBOM_ARGS
-            } >> "$GITHUB_OUTPUT"
           }
           generate current
-          if [[ -d baseline ]]; then
-            # Keep the comparison on a fresh JVM, with the same dependency caches.
-            "$GITHUB_WORKSPACE/current/gradlew" --stop
-            generate baseline
-          fi
+      - name: Transfer fresh inventories
+        id: inventory
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: osv-${{ env.SIDE }}-${{ github.run_attempt }}
+          path: .osv/current/*.cdx.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  resolve-baseline:
+    if: *comparison
+    runs-on: ubuntu-latest
+    env:
+      SIDE: baseline
+      REVISION: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+    outputs: *inventory
+    steps: *resolve
+
+  osv-scan:
+    needs: [resolve-current, resolve-baseline]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    env:
+      COMPARE: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    steps:
+      - name: Require successful resolution
+        if: env.COMPARE == 'true'
+        env:
+          CURRENT: ${{ needs.resolve-current.result }}
+          BASELINE: ${{ needs.resolve-baseline.result }}
+        run: |
+          [[ "$CURRENT" == success ]]
+          [[ "$BASELINE" == success ]]
+      - name: Checkout proposed code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: current
+          persist-credentials: false
+      - name: Checkout comparison base
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          path: baseline
+          persist-credentials: false
+      - *jdks
+      - *mirror
+      - *gradle
+      - *fingerprint
+      - *loaders
+      - *separate
+      - *legacy
+      - *forge
+      - *restore
+      - *import
+      - *resolve_deps
+      - name: Collect fresh inventories
+        id: dependencies
+        shell: bash
+        env:
+          GH_TOKEN: ${{ env.COMPARE == 'true' && github.token || '' }}
+          CURRENT_ATTEMPT: ${{ needs.resolve-current.outputs.attempt }}
+          BASELINE_ATTEMPT: ${{ needs.resolve-baseline.outputs.attempt }}
+          CURRENT: ${{ needs.resolve-current.outputs.artifact }}
+          BASELINE: ${{ needs.resolve-baseline.outputs.artifact }}
+        run: |
+          python3 -I - <<'PYTHON'
+          import hashlib, json, os, pathlib, re, subprocess, zipfile
+
+          compare = os.environ['COMPARE'] == 'true'
+
+          def regular(source, path):
+              file = source / path
+              if file.is_symlink() or file.resolve() != file.absolute():
+                  raise ValueError('Symlink in inventory input')
+              return file.is_file()
+
+          def expected_files(source):
+              builds = ['.', 'core', 'build-logic', 'build-config/publishing', 'build-config/fabric-upstream']
+              labels = ['root' if b == '.' else b.replace('/', '-') for b in builds
+                        if regular(source, b + '/settings.gradle')]
+              catalog = source / 'targets.json'
+              if regular(source, 'targets.json'):
+                  if catalog.stat().st_size > 4 * 1024**2:
+                      raise ValueError('Oversized target catalog')
+                  targets = json.loads(catalog.read_bytes())['ciTargets']
+                  if not isinstance(targets, list) or not targets:
+                      raise ValueError('Missing CI targets')
+                  labels.extend(targets)
+              expected = {label + '.cdx.json' for label in labels}
+              if not expected or len(expected) != len(labels) or any(
+                      not re.fullmatch(r'[a-zA-Z0-9._-]+', label) for label in labels):
+                  raise ValueError('Invalid inventory selection')
+              return expected
+
+          def download(side, directory, expected):
+              artifact = os.environ[side.upper()]
+              if not re.fullmatch(r'[0-9]+', artifact):
+                  raise ValueError('Missing inventory artifact ID')
+              api = ['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/artifacts/' + artifact]
+              meta = json.loads(subprocess.check_output(api))
+              if (str(meta['workflow_run']['id']) != os.environ['GITHUB_RUN_ID']
+                      or meta['name'] != f'osv-{side}-' + os.environ[side.upper() + '_ATTEMPT']
+                      or meta['size_in_bytes'] > 64 * 1024**2):
+                  raise ValueError('Unexpected inventory artifact')
+              archive = pathlib.Path(os.environ['RUNNER_TEMP']) / (side + '.zip')
+              with archive.open('wb') as output:
+                  subprocess.run(api[:-1] + [api[-1] + '/zip'], stdout=output, check=True)
+              if 'sha256:' + hashlib.sha256(archive.read_bytes()).hexdigest() != meta['digest']:
+                  raise ValueError('Inventory digest mismatch')
+
+              directory.mkdir(parents=True)
+              with zipfile.ZipFile(archive) as z:
+                  if (sorted(z.namelist()) != sorted(expected)
+                          or sum(i.file_size for i in z.infolist()) > 256 * 1024**2):
+                      raise ValueError('Unexpected inventory files')
+                  for name in expected:
+                      (directory / name).write_bytes(z.read(name))
+
+          def collect(side):
+              directory = pathlib.Path('.osv') / side
+              expected = expected_files(pathlib.Path(side))
+              if compare:
+                  download(side, directory, expected)
+              maven = False
+              for name in expected:
+                  bom = json.loads((directory / name).read_bytes())
+                  if bom['bomFormat'] != 'CycloneDX':
+                      raise ValueError('Invalid inventory')
+                  maven |= any((c.get('purl') or '').startswith('pkg:maven/') for c in bom.get('components', []))
+              if not maven:
+                  raise ValueError('Missing Maven components')
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  print(side + '-args<<SBOM_ARGS', file=output)
+                  for name in sorted(expected):
+                      print('--sbom=' + str(directory / name), file=output)
+                  print('SBOM_ARGS', file=output)
+
+          collect('current')
+          if compare:
+              collect('baseline')
+              # Different resolver policies cannot safely suppress proposed findings.
+              def policy(side, name):
+                  root = pathlib.Path(side)
+                  if not regular(root, name) or (root / name).stat().st_size > 1024**2:
+                      raise ValueError('Missing or oversized inventory policy')
+                  return (root / name).read_bytes()
+
+              scripts = ['gradle/dependency-sbom.init.gradle', 'gradle/ci-maven.init.gradle']
+              if all(policy('current', name) == policy('baseline', name) for name in scripts):
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      print('same-policy=true', file=output)
+              else:
+                  print('::notice::Inventory policy changed. Checking all proposed vulnerabilities.')
+          PYTHON
       - name: Scan base dependencies
-        if: steps.dependencies.outputs.baseline-args != ''
+        if: env.COMPARE == 'true'
         continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
@@ -248,8 +412,6 @@ jobs:
             ${{ steps.dependencies.outputs.current-args }}
       - name: Require completed scans
         shell: bash
-        env:
-          COMPARE: ${{ steps.dependencies.outputs.baseline-args != '' }}
         run: |
           set -euo pipefail
           if ! jq -e '.results | type == "array"' new-results.json; then
@@ -269,7 +431,7 @@ jobs:
             --output-files=sarif:results.sarif
             --output-files=gh-annotations:#stderr
             --fail-on-vuln=true
-            ${{ steps.dependencies.outputs.baseline-args != '' && '--old=old-results.json' || '' }}
+            ${{ steps.dependencies.outputs.same-policy == 'true' && '--old=old-results.json' || '' }}
             --new=new-results.json
       - name: Upload scan evidence
         if: always()
