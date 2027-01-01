@@ -2,12 +2,6 @@ package com.qb20nh.cbbg.render.stbn;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.qb20nh.cbbg.Cbbg;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.NoSuchAlgorithmException;
-import java.util.*;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -16,31 +10,13 @@ public class STBNLoader {
 
   private STBNLoader() {}
 
-  private static final Path CACHE_DIR = STBNCache.CACHE_DIR;
-  private static final String IMAGE_BASE_FMT = STBNCache.IMAGE_BASE_FMT;
-
   public static NativeImage @Nullable [] loadOrGenerate(
       int width, int height, int frames, long seed, STBNGenerator.@Nullable STBNFields fields) {
-    // 1. Try Cache
-    if (fields == null) {
-      NativeImage[] cached = loadFromCache(width, height, frames, seed);
-      if (cached.length == frames) {
-        Cbbg.LOGGER.info("STBN Frames loaded from cache.");
-        return cached;
-      }
-    }
-
-    // 2. Generate from fields
-    if (fields != null) {
-      NativeImage[] generated = generateFramesFromFields(fields, width, height, frames);
-      Cbbg.LOGGER.info("STBN Images generated from math fields.");
-      saveToCache(generated, width, height, frames, seed);
-      return generated;
-    }
-
-    // A cache miss must request regeneration. An empty array would be uploaded as a texture.
-    // skipcq: JAVA-W1066
-    return null;
+    if (fields == null) return STBNCache.loadFromCache(width, height, frames, seed);
+    NativeImage[] generated = generateFramesFromFields(fields, width, height, frames);
+    Cbbg.LOGGER.info("STBN Images generated from math fields.");
+    STBNCache.saveToCache(generated, width, height, frames, seed);
+    return generated;
   }
 
   private static NativeImage[] generateFramesFromFields(
@@ -57,72 +33,6 @@ public class STBNLoader {
     return images;
   }
 
-  private static NativeImage[] loadFromCache(int w, int h, int d, long seed) {
-    try {
-      Map<String, String> hashes = NoiseCache.readHashes(CACHE_DIR, w, h, d, seed);
-      if (hashes.isEmpty()) return new NativeImage[0];
-
-      NativeImage[] images = new NativeImage[d];
-      for (int z = 0; z < d; z++) {
-        String baseName = String.format(IMAGE_BASE_FMT, w, h, d, z);
-        String expectedHash = hashes.get(baseName + ".png");
-
-        if (expectedHash == null) {
-          cleanupImages(images, z);
-          return new NativeImage[0];
-        }
-
-        NativeImage frame = loadCachedFrame(w, h, d, z, expectedHash);
-        if (frame == null) {
-          cleanupImages(images, z);
-          return new NativeImage[0];
-        }
-        images[z] = frame;
-      }
-      return images;
-    } catch (Exception e) {
-      Cbbg.LOGGER.warn("Failed to load STBN cache", e);
-      return new NativeImage[0];
-    }
-  }
-
-  private static @Nullable NativeImage loadCachedFrame(
-      int w, int h, int d, int z, String expectedHash)
-      throws IOException, NoSuchAlgorithmException {
-    String baseName = String.format(IMAGE_BASE_FMT, w, h, d, z);
-    Path imageFile = CACHE_DIR.resolve(baseName + ".png");
-
-    if (Files.isSymbolicLink(imageFile) || !Files.exists(imageFile)) {
-      return null;
-    }
-
-    byte[] imageBytes = Files.readAllBytes(imageFile);
-    String actualHash = STBNCache.calculateSHA256(imageBytes);
-
-    if (!actualHash.equalsIgnoreCase(expectedHash)) {
-      return null;
-    }
-
-    return NativeImage.read(new ByteArrayInputStream(imageBytes));
-  }
-
-  private static void saveToCache(NativeImage[] images, int w, int h, int d, long seed) {
-    try {
-      NoiseCache.saveFrames(
-          CACHE_DIR, w, h, d, seed, (frame, path) -> images[frame].writeToFile(path));
-    } catch (IOException | NoSuchAlgorithmException e) {
-      Cbbg.LOGGER.warn("Failed to save STBN cache", e);
-    }
-  }
-
-  private static void cleanupImages(NativeImage[] images, int count) {
-    for (int i = 0; i < count; i++) {
-      if (images[i] != null) {
-        images[i].close();
-      }
-    }
-  }
-
   public static boolean isCacheValid(int w, int h, int d) {
     return STBNCache.isCacheValid(w, h, d);
   }
@@ -132,10 +42,6 @@ public class STBNLoader {
   }
 
   public static void clearCacheExceptDefaults() {
-    try {
-      NoiseCache.clearExceptDefaults(CACHE_DIR);
-    } catch (IOException e) {
-      Cbbg.LOGGER.warn("Failed to clear STBN cache", e);
-    }
+    STBNCache.clearCacheExceptDefaults();
   }
 }
