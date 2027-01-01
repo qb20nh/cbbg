@@ -272,7 +272,7 @@ for loader-specific changes.
    GitHub immutable releases must be enabled.
 6. For CBBG releases only, manually dispatch
    [Publish to storefronts](.github/workflows/publish.yml) with the exact published tag and selected destinations. Start with `dry_run=true` to check
-   downloaded files, service labels and retry state. Disable it after approval
+   authentication, downloaded files, service labels and retry state. Disable it after approval
    to upload those files to Modrinth and/or CurseForge. Publication checks every
    artifact before uploads begin, then uploads each distinct artifact separately.
 
@@ -284,6 +284,30 @@ CurseForge uploads the mod, saves its ID, then uploads its sources and evidence
 as attachments. New uploads request manual release for each file. Check all
 three files in the CurseForge dashboard before releasing them. Standalone
 library and utilities files stay on GitHub.
+
+### Storefront credentials
+
+Configure the **build and publish** GitHub environment. Store tokens as secrets
+and their expiry dates as environment **variables**. Update both when rotating a token.
+
+| Secret | Required access | Expiry variable |
+| --- | --- | --- |
+| `MODRINTH_TOKEN` | Read your user profile (`USER_READ`) and create versions (`VERSION_CREATE`) for CBBG | `MODRINTH_TOKEN_EXPIRES_ON` |
+| `CF_API_TOKEN` | CurseForge Upload API token for the CBBG project | `CF_API_TOKEN_EXPIRES_ON` |
+
+Use the first day the credential should no longer be used in UTC (`YYYY-MM-DD`).
+[Check storefront credentials](.github/workflows/storefront-credentials.yml)
+runs every Monday and can be dispatched on main after rotation. GitHub Actions
+shows warnings within 30, 14 and 7 days of expiry. A missing date produces a
+warning and disables reminders for that token. Invalid or reached dates fail
+the check.
+
+Dry runs and live runs authenticate all selected services before uploads begin.
+Modrinth must return the signed-in user and CurseForge must return its game
+version catalog. If either check fails with both services selected, neither
+upload starts. Successful reads cannot confirm permission to publish to CBBG.
+
+### CurseForge retries
 
 The CurseForge dry run checks the JARs, evidence ZIP and any saved receipt
 against the upload plan. It reads the live version catalog without sending
