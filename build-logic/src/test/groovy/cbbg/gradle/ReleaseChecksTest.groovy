@@ -10,6 +10,29 @@ import static org.junit.jupiter.api.Assertions.*
 class ReleaseChecksTest {
     @TempDir File directory
 
+    @Test
+    void retriesOnlyTransientDownloadErrorsWithBoundedBackoff() {
+        ['HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 504', 'HTTP 401', 'HTTP 403', 'HTTP 404',
+         'HTTP 501', 'checksum mismatch', 'asset 500 missing'].each { reason ->
+            List delays = []
+            int calls = 0
+            Closure failDownload = { command, cwd ->
+                calls++
+                File output = new File(command[command.indexOf('--dir') + 1])
+                new File(output, 'partial').text = 'incomplete'
+                throw new GradleException('gh failed: ' + reason)
+            }
+            GradleException failure = assertThrows(GradleException) {
+                ReleaseChecks.downloadAssets(['gh', 'run', 'download', '42'], directory, directory,
+                        failDownload, { delays << it })
+            }
+            assertEquals('gh failed: ' + reason, failure.message)
+            assertEquals(reason in ['HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 504'] ? [1000L, 2000L] : [], delays)
+            assertEquals(delays.size() + 1, calls)
+            assertEquals(0, directory.list().length)
+        }
+    }
+
     private static List attestation(String hash) {
         [[verificationResult: [statement: [predicateType: 'https://slsa.dev/provenance/v1',
                 subject: [[digest: [sha256: hash]]]]]]]
@@ -120,9 +143,35 @@ class ReleaseChecksTest {
             throw new AssertionError('Unexpected command: ' + command)
         }
         CandidateManifest candidate = new CandidateManifest(fixture.file)
-        Map report = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root, run)
+        int attempts = 0
+        Map report = ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root) { command, cwd ->
+            if (command.take(3) == ['gh', 'release', 'download']) {
+                File output = new File(command[command.indexOf('--dir') + 1])
+                assertEquals(0, output.list().length)
+                if (++attempts == 1) {
+                    new File(output, names.first()).text = 'partial'
+                    throw new GradleException('gh failed: HTTP 500 (https://api.github.com/repos/owner/repo/releases/assets/42)')
+                }
+            }
+            run(command, cwd)
+        }
+        assertEquals(2, attempts)
         assertEquals(dependency.commit, report[fixture.target.id].source_commit)
         assertEquals(4, commands.count { it.take(3) == ['gh', 'attestation', 'verify'] })
+        int corruptDownloads = 0
+        GradleException mismatch = assertThrows(GradleException) {
+            ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root) { command, cwd ->
+                String result = run(command, cwd)
+                if (command.take(3) == ['gh', 'release', 'download']) {
+                    corruptDownloads++
+                    File output = new File(command[command.indexOf('--dir') + 1])
+                    new File(output, names.first()).text = 'corrupt'
+                }
+                result
+            }
+        }
+        assertTrue(mismatch.message.contains('Changed or invalid candidate file'))
+        assertEquals(1, corruptDownloads)
         int verifications = 0
         ReleaseChecks.verifyLibraryDependencies(candidate, 'owner/repo', fixture.root) { command, cwd ->
             if (command.take(3) != ['gh', 'attestation', 'verify']) {
