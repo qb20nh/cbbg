@@ -764,8 +764,14 @@ class PublicationTest {
                         { String url -> url.endsWith('/version/Version1') ? wrong : lookup(url) }, null, 'Version1')
             }
         }
+        String expected = remote.files[0].hashes.sha512
         remote.files[0].hashes.sha512 = '0' * 128
-        fails('file differs') {
+        fails("Modrinth ${value.release} file differs from candidate: ${remote.files[0].filename} " +
+                "(SHA-512 expected ${expected}, actual ${'0' * 128})") {
+            Publication.plan(fixture.file, publication, '26.3-fabric', fixture.root, lookup, null, 'Version1')
+        }
+        remote.files[0].hashes.clear()
+        fails("SHA-512 expected ${expected}, actual missing or invalid") {
             Publication.plan(fixture.file, publication, '26.3-fabric', fixture.root, lookup, null, 'Version1')
         }
         fails('Invalid Modrinth version ID') {
