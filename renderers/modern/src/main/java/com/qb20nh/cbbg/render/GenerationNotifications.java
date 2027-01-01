@@ -58,6 +58,11 @@ public final class GenerationNotifications {
     }
   }
 
+  public static int demoLabelY() {
+    var toast = NotificationPlatform.currentToast();
+    return toast == null ? 6 : toast.height() + 6;
+  }
+
   public static void close() {
     pending = null;
     clearGeneratingToast();
