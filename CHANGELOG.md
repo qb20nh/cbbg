@@ -4,6 +4,10 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ## [Unreleased]
 
+### Fixed
+
+- CBBG now corrects invalid noise settings without resetting your other preferences. For example, a noise size of 127 becomes 64.
+
 ## [1.5.1] - 2026-12-30 <!-- [1.5.1-mc1.7.10-legacy-fabric] [1.5.1-mc1.7.10-forge] [1.5.1-mc1.12.2-legacy-fabric] [1.5.1-mc1.12.2-forge] [1.5.1-mc1.20.1-fabric] [1.5.1-mc1.20.1-forge] [1.5.1-mc1.21.1-fabric] [1.5.1-mc1.21.11-fabric] [1.5.1-mc1.21.1-neoforge] [1.5.1-mc1.21.11-neoforge] [1.5.1-mc26.1-fabric] [1.5.1-mc26.1.1-fabric] [1.5.1-mc26.1.2-fabric] [1.5.1-mc26.1.2-neoforge] [1.5.1-mc26.2-fabric] [1.5.1-mc26.2-neoforge] [1.5.1-mc26.3-fabric] [1.5.1-mc26.3-forge] [1.5.1-mc26.4-forge] [1.5.1-mc26.4.1-forge] [1.5.1-mc1.20.1-quilt] [1.5.1-mc1.16.5-fabric] [1.5.1-mc1.16.5-forge] [1.5.1-mc1.16.5-quilt] [1.5.1-mc1.18.2-fabric] [1.5.1-mc1.18.2-forge] [1.5.1-mc1.18.2-quilt] [1.5.1-mc1.19.2-fabric] [1.5.1-mc1.19.2-forge] [1.5.1-mc1.19.2-quilt] [1.5.1-mc1.21.1-forge] [1.5.1-mc1.21.11-forge] [1.5.1-mc26.1.2-forge] [1.5.1-mc26.2-forge] [1.5.1-mc1.21.1-quilt] [1.5.1-mc1.21.11-quilt] [1.5.1-mc26.1.2-quilt] [1.5.1-mc26.2-quilt] [1.5.1-mc26.3-neoforge] [1.5.1-mc26.4-neoforge] [1.5.1-mc26.4.1-neoforge] [1.5.1-mc26.3-quilt] [1.5.1-mc26.4-fabric] [1.5.1-mc26.4.1-fabric] -->
 
 ### Added
