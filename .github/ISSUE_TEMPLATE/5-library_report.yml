@@ -1,0 +1,73 @@
+name: CBBG Lib Report
+description: Report an API, integration, or library issue as a developer.
+type: Bug
+labels: ["bug", "cbbg lib"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/qb20nh/cbbg/issues?q=is%3Aissue) before submitting.
+        See the [CBBG Lib documentation](https://github.com/qb20nh/cbbg/blob/main/libraries/README.md) for artifacts and usage.
+
+  - type: input
+    id: artifact
+    attributes:
+      label: Library artifact and version
+      description: Include the full JAR filename or dependency coordinates.
+    validations:
+      required: true
+
+  - type: input
+    id: java-version
+    attributes:
+      label: Java version
+      description: Which Java version runs the affected code?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Integration environment
+      options:
+        - Minecraft mod
+        - Standalone Java application
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: runtime
+    attributes:
+      label: Runtime details
+      description: For Minecraft, include the game version and loader. For GPU issues, include the graphics backend. Describe any other environment here.
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Reproduction steps or minimal code example
+      description: Include the API calls and inputs that trigger the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-outcome
+    attributes:
+      label: Expected behavior
+      description: What result did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual-outcome
+    attributes:
+      label: Actual behavior
+      description: What happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Stack traces, logs or dependencies
+      description: Attach, link or paste relevant details. Remove personal information and credentials before posting.

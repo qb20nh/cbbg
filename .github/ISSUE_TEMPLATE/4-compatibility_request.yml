@@ -1,28 +1,123 @@
 name: Compatibility Request
-description: Request compatibility with another mod
+description: Report a conflict with another mod or request support for it.
+type: Feature
 labels: ["enhancement", "compat req"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/qb20nh/cbbg/issues?q=is%3Aissue) before submitting.
+        If Minecraft crashes, choose Crash Report even if another mod is involved.
+
   - type: input
     id: target-mod
     attributes:
-      label: Target Mod
-      description: What is the name of the mod you want compatibility with? Please provide a link if possible.
+      label: Other mod
+      description: Name the mod and include a project link if available.
     validations:
       required: true
 
   - type: input
-    id: mod-version
+    id: target-version
     attributes:
-      label: Mod Version
-      description: Which version of this mod are you using?
-      placeholder: e.g., 1.0.0
+      label: Other mod version
+      description: For a proposed integration, write “Unknown” if you have no specific version in mind.
     validations:
       required: true
 
   - type: textarea
     id: incompatibility-details
     attributes:
-      label: Explanation of Incompatibility
-      description: Please describe the issue or what feature is missing when using these mods together. Include logs if relevant.
+      label: Conflict or requested integration
+      description: What happens or what support is missing? Include relevant settings, steps to reproduce and how often it happens.
     validations:
       required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: CBBG version or JAR filename
+      description: Copy the full CBBG filename from your mods folder if possible.
+    validations:
+      required: true
+
+  - type: input
+    id: minecraft-version
+    attributes:
+      label: Minecraft version
+      description: Enter the exact game version shown in your launcher.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Mod loader
+      description: Choose the loader you launched, even if the JAR names a different loader.
+      options:
+        - Fabric
+        - Legacy Fabric
+        - Quilt
+        - Forge
+        - NeoForge
+        - Other / Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: loader-version
+    attributes:
+      label: Loader version
+      description: Enter the version or write “Unknown”. If you chose Other, include the loader name.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Game logs
+      description: Attach, link or paste `logs/latest.log` from your game folder if relevant. Remove personal information and credentials before posting.
+      placeholder: |
+        Log file or link
+
+  - type: input
+    id: graphics
+    attributes:
+      label: System and graphics
+      description: Include your operating system, GPU and driver version if known.
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Graphics backend
+      options:
+        - OpenGL
+        - Vulkan
+        - Unknown
+
+  - type: textarea
+    id: rendering
+    attributes:
+      label: Rendering mods and shaders
+      description: List rendering mods and any active shader pack. CBBG turns off while an Iris shader pack is active.
+
+  - type: textarea
+    id: mod-list
+    attributes:
+      label: Other installed mods
+      description: Skip this if your logs already list your mods. You can attach a file.
+
+  - type: input
+    id: last-working
+    attributes:
+      label: Last working version
+      description: What changed since this last worked, if known?
+
+  - type: dropdown
+    id: minimal
+    attributes:
+      label: Does this happen with only CBBG and its required dependencies?
+      options:
+        - Still happens
+        - Stops happening
+        - Not tested
