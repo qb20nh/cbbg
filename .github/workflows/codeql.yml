@@ -26,11 +26,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: scope
+      - name: Detect issue form changes
+        id: forms
+        if: ${{ !startsWith(github.head_ref, 'automation/dependabot-major-batch/') }}
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ -n "$BASE_COMMIT" ]] && git diff --quiet --no-renames "$BASE_COMMIT" HEAD -- . \
+          # Only invoke the selector when everything outside the form YAML is unchanged.
+          if [[ -n "$BASE_COMMIT" ]] &&
+              git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- . \
+                ':(exclude,glob).github/ISSUE_TEMPLATE/*.yml' &&
+              python3 -I .github/scripts/issue_forms_only.py "$BASE_COMMIT"; then
+            echo 'only=true' >> "$GITHUB_OUTPUT"
+          fi
+      - id: scope
+        env:
+          FORMS_ONLY: ${{ steps.forms.outputs.only }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$FORMS_ONLY" == true ]]; then
+            echo 'java=false' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$BASE_COMMIT" ]] && git diff --quiet --no-renames "$BASE_COMMIT" HEAD -- . \
               ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)CONTRIBUTING.md' ':(exclude)SECURITY.md' \
               ':(exclude,glob)docs/**/*.md' ':(exclude,glob)docs/badges/*.svg' \
               ':(exclude).github/workflows/actions.lock' ':(exclude).github/workflows/verify-actions-lock.yml'; then
