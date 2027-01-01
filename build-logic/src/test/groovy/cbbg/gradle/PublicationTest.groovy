@@ -262,8 +262,7 @@ class PublicationTest {
     @Test
     void sharedArtifactRuntimeAliasesPublishOnceWithStandaloneVersionNotes() {
         fixture = CandidateFixture.create(new File(directory, 'shared-patch'), true, false,
-                '26.3', '>=26.3 <26.4')
-        fixture.target.compatibleMinecraft = ['26.3.1']
+                '26.3', '>=26.3 <26.4', 'fabric', ['26.3.1'])
         Map quilt = fixture.target + [id: '26.3-quilt', loader: 'quilt', artifactOf: fixture.target.id]
         quilt.remove('compatibleMinecraft')
         quilt.remove('minecraftDependency')
