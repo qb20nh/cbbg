@@ -10,6 +10,6 @@ public final class ForgeHudText {
   private ForgeHudText() {}
 
   public static void draw(GuiGraphics graphics, Font font, Component text, int x) {
-    graphics.drawString(font, text, x, 6, 0xFFFFFFFF, true);
+    graphics.drawString(font, text, x, GenerationNotifications.demoLabelY(), 0xFFFFFFFF, true);
   }
 }

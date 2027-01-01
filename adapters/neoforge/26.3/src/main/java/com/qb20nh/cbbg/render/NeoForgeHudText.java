@@ -10,6 +10,6 @@ public final class NeoForgeHudText {
   private NeoForgeHudText() {}
 
   public static void draw(GuiGraphicsExtractor graphics, Font font, Component text, int x) {
-    graphics.text(font, text, x, 6, 0xFFFFFFFF, true);
+    graphics.text(font, text, x, GenerationNotifications.demoLabelY(), 0xFFFFFFFF, true);
   }
 }
