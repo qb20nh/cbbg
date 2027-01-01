@@ -316,6 +316,10 @@ abstract class CodeqlScan extends DefaultTask {
         } else if (target.buildProfile == FORGE_MODERN) {
             // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
             run('prepare', build + ['--dry-run'])
+            if (cpu != null) {
+                build = gradleArgs + ['compileJava', '--no-build-cache', '--init-script',
+                        new File(root, 'gradle/codeql-trace.init.gradle').absolutePath]
+            }
         }
         run('init', [executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
              '--source-root=' + root.absolutePath])

@@ -238,6 +238,14 @@ elif args[1] == 'analyze':
             assertTrue(result.output.contains(prefix + ' tail-' + target.id))
             def steps = calls.findAll { new File(it[2]).name == target.id }
             assertEquals(['init', 'trace-command', 'finalize', 'analyze'], steps.collect { it[1] })
+            def trace = steps[1]
+            assertTrue(trace.contains('--no-build-cache'))
+            if (trace.any { it.endsWith('/build-config/forge-modern') }) {
+                assertTrue(trace.contains('--init-script'))
+                assertTrue(trace.last().endsWith('/gradle/codeql-trace.init.gradle'))
+            } else {
+                assertTrue(trace.contains('--rerun-tasks'))
+            }
             assertTrue(steps.takeRight(2).every { it.contains('--threads=1') })
         }
     }
