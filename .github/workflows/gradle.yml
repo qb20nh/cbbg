@@ -59,6 +59,9 @@ jobs:
         if: steps.forms.outputs.only != 'true'
         with:
           gradle-home-cache-strict-match: true
+      - name: Install issue form validator dependencies
+        if: steps.forms.outputs.only == 'true'
+        run: python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
       - name: Select catalog targets
         id: targets
         env:
@@ -66,7 +69,6 @@ jobs:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$FORMS_ONLY" == true ]]; then
-            python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
             (cd .github/tests && python3 -m unittest test_issue_forms.IssueFormValidationTest)
             printf '%s\n' 'matrix={"include":[]}' 'build=false' 'core=false' 'tooling=false' >> "$GITHUB_OUTPUT"
             exit 0
