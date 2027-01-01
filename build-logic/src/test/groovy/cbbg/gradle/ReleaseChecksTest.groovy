@@ -447,6 +447,11 @@ class ReleaseChecksTest {
                       contract_sha256: contractHash, runner_sha256: CandidateFiles.sha256(runner),
                       runs: [[backend: 'opengl', profile: 'none'], [backend: 'vulkan', profile: 'none']]]
         ReleaseChecks.verifyNeoForgeRuntime(report, record, root)
+        Map archived = report + [runner_sha256: 'e' * 64]
+        ReleaseChecks.verifyNeoForgeRuntime(archived, record, root, 'cbbg', 'e' * 64)
+        assertThrows(IllegalArgumentException) {
+            ReleaseChecks.verifyNeoForgeRuntime(archived, record, root, 'cbbg', 'f' * 64)
+        }
         List mutations = [[smokeComplete: false], [runs: report.runs.take(1)], [runs: [report.runs[0], report.runs[0]]],
                           [releaseAcceptance: true], [candidate_sha256: 'f' * 64], [runner_sha256: 'f' * 64]]
         mutations.each { mutation ->
