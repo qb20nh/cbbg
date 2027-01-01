@@ -33,8 +33,10 @@ final class ReleasePixels {
         demo,
         FabricLoader.getInstance().isModLoaded("sodium")
             ? Boolean.valueOf(
-                !Workarounds.isWorkaroundEnabled(
-                    Workarounds.Reference.INTEL_FRAMEBUFFER_BLIT_CRASH_WHEN_UNFOCUSED))
+                !FabricLoader.getInstance().isModLoaded("iris")
+                    && !FabricLoader.getInstance().isModLoaded("immediatelyfast")
+                    && !Workarounds.isWorkaroundEnabled(
+                        Workarounds.Reference.INTEL_FRAMEBUFFER_BLIT_CRASH_WHEN_UNFOCUSED))
             : "none".equals(System.getProperty("cbbg.test.compat", "none")) ? Boolean.TRUE : null);
   }
 
@@ -135,7 +137,7 @@ final class ReleasePixels {
                           * 4;
                   for (int channel = 0; channel < 3; channel++) {
                     int expected =
-                        DitherReference.channel(
+                        DitherReference.shaderChannel(
                             source.get(offset + channel),
                             Byte.toUnsignedInt(noiseBytes.get(tile + channel)),
                             strength,
