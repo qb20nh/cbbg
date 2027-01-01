@@ -40,7 +40,7 @@
   "cbbg.command.stbn.size.usage": "Utilisation : /cbbg stbn size <16 | 32 | 64 | 128 | 256>",
   "cbbg.command.stbn.usage.depth": " - /cbbg stbn depth <8 | 16 | 32 | 64 | 128>",
   "cbbg.command.stbn.usage.generate": " - /cbbg stbn generate",
-  "cbbg.command.stbn.usage.header": "STBN : taille=%1$s profondeur=%2$s graine=%3$s",
+  "cbbg.command.stbn.usage.header": "STBN : taille=%1$s prof.=%2$s graine=%3$s",
   "cbbg.command.stbn.usage.reset": " - /cbbg stbn reset",
   "cbbg.command.stbn.usage.seed": " - /cbbg stbn seed <entier>",
   "cbbg.command.stbn.usage.size": " - /cbbg stbn size <16 | 32 | 64 | 128 | 256>",

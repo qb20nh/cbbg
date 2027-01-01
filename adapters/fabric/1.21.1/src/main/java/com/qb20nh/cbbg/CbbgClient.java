@@ -45,10 +45,11 @@ public final class CbbgClient implements ClientModInitializer {
           }
           var font = Minecraft.getInstance().font;
           int centerX = graphics.guiWidth() / 2;
+          int y = GenerationNotifications.demoLabelY();
           Component left = Component.translatable("cbbg.hud.demo.left");
           Component right = Component.translatable("cbbg.hud.demo.right");
-          graphics.drawString(font, left, centerX - 6 - font.width(left), 6, 0xFFFFFFFF, true);
-          graphics.drawString(font, right, centerX + 6, 6, 0xFFFFFFFF, true);
+          graphics.drawString(font, left, centerX - 6 - font.width(left), y, 0xFFFFFFFF, true);
+          graphics.drawString(font, right, centerX + 6, y, 0xFFFFFFFF, true);
         });
   }
 }

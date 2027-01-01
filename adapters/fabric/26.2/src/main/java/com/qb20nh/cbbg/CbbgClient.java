@@ -3,6 +3,7 @@ package com.qb20nh.cbbg;
 import com.qb20nh.cbbg.compat.iris.IrisCompat;
 import com.qb20nh.cbbg.compat.sulkan.SulkanCompat;
 import com.qb20nh.cbbg.config.CbbgConfig;
+import com.qb20nh.cbbg.render.GenerationNotifications;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -41,7 +42,7 @@ public final class CbbgClient {
 
     int w = mc.getWindow().getGuiScaledWidth();
     int centerX = w / 2;
-    int y = 6;
+    int y = GenerationNotifications.demoLabelY();
     int pad = 6;
 
     Component left = Component.translatable("cbbg.hud.demo.left");

@@ -214,10 +214,11 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         validation, main, step = uploads
         self.assertIn("if: inputs.services != 'modrinth'", validation)
         self.assertIn("dry_run: 'true'", validation)
+        self.assertIn("manual_release: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.curseforge_main_plan.outputs.receipt == '' && 'auto' || steps.curseforge_main_plan.outputs.manual_release }}", validation)
         self.assertIn('minecraft_project_type: mod', validation)
         self.assertIn("project_checks: 'false'", validation)
         self.assertNotIn('curseforge_api_key:', workflow)
-        for field in ('file_path', 'additional_files', 'parent_file_id', 'receipt', 'manual_release', 'display_name'):
+        for field in ('file_path', 'additional_files', 'parent_file_id', 'receipt', 'display_name'):
             self.assertIn(field + ': ${{ steps.curseforge_main_plan.outputs.' + field + ' }}', validation)
         self.assertIn("game_versions: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.publication.outputs.cf_game_versions || '' }}", validation)
         self.assertLess(workflow.index('Require a successful CurseForge dry run'),
@@ -427,7 +428,9 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.env['RELEASE_MODE'] = 'false'
         result = self.run_step('Summarize CurseForge upload')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('automatic publication after approval', (self.root / 'summary').read_text())
+        summary = (self.root / 'summary').read_text()
+        self.assertIn('automatic publication after approval', summary)
+        self.assertNotIn('Resumed', summary)
         self.env['RELEASE_MODE'] = 'auto'
         result = self.run_step('Summarize CurseForge upload')
         self.assertEqual(result.returncode, 0, result.stderr)
