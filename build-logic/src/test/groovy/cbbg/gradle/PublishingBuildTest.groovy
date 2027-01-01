@@ -25,10 +25,10 @@ class PublishingBuildTest {
         boolean utilities = selection.endsWith('-utilities')
         String minecraft = selection.replace('-utilities', '')
         Map fixture = CandidateFixture.create(directory, true, true, minecraft,
-                minecraft == '26.1' ? '>=26.1 <26.2' : null)
+                minecraft == '26.1' ? '>=26.1 <26.2' : null, 'fabric',
+                minecraft == '26.1' ? ['26.1.1', '26.1.2'] : [])
         if (minecraft == '26.1') {
-            fixture.target.compatibleMinecraft = ['26.1.1', '26.1.2']
-            for (String patch : ['26.1.1', '26.1.2']) {
+            for (String patch : fixture.target.compatibleMinecraft) {
                 Map specification = fixture.target.findAll { key, value ->
                     !(key in ['compatibleMinecraft', 'minecraftDependency'])
                 }

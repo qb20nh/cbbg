@@ -45,6 +45,34 @@ cannot overwrite an earlier attempt. `--restart-phase control` creates a separat
 fresh disabled-effect control. These options require the dedicated restart driver.
 Graphics-context recording preserves shader state and startup preferences.
 
+## Quilt with Quilted Fabric API
+
+Keep the standard Quilt Loader and Fabric API acceptance runs. For a separate
+OpenGL world test, download the matching Quilted Fabric API (QFAPI) bundle,
+which also contains Quilt Standard Libraries (QSL). Use only one API bundle
+per launch. The test checks its SHA-256 and confirms that Quilt Loader, QFAPI
+and Quilt Base API appear in the loaded mod list.
+
+| Minecraft | QFAPI download | CBBG 1.5.1 with Quilt Loader 0.30.2 |
+| --- | --- | --- |
+| 1.18.2 | [1.0.0-beta.28](https://modrinth.com/mod/qsl/version/U0wSVcD2) | Startup fails because this bundle lacks `CoreShaderRegistrationCallback`. Use Fabric API 0.77.0. |
+| 1.19.2 | [4.0.0-beta.30](https://modrinth.com/mod/qsl/version/aaucrsnr) | World test passed |
+| 1.20.1 | [7.7.0](https://modrinth.com/mod/qsl/version/s8dfz9Xa) | World test passed |
+
+Use the installed Quilt runtime, packaged Fabric JAR, matching classic test
+driver and a private X display. Choose a new output directory for each run.
+
+```sh
+python scripts/quilt_api_smoke.py --target 1.20.1-quilt \
+  --runtime "$runtime" --java "$JAVA_HOME_17/bin/java" \
+  --candidate "$mod" --driver "$driver" --qfapi "$bundle" \
+  --xdg-runtime-dir "$XDG_RUNTIME_DIR" --x-display "$display" --output "$output"
+```
+
+The test writes a separate catalog and dependency lock alongside
+`game/probe.json` and `game/launch.log`. These results cover the ordinary
+world scenario without optional mods. They do not count toward release acceptance.
+
 ## Minecraft 1.20.1 Forge and early NeoForge
 
 Verify a dedicated Linux x86-64 installation with the same launcher-library

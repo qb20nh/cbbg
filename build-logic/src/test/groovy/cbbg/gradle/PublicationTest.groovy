@@ -262,8 +262,7 @@ class PublicationTest {
     @Test
     void sharedArtifactRuntimeAliasesPublishOnceWithStandaloneVersionNotes() {
         fixture = CandidateFixture.create(new File(directory, 'shared-patch'), true, false,
-                '26.3', '>=26.3 <26.4')
-        fixture.target.compatibleMinecraft = ['26.3.1']
+                '26.3', '>=26.3 <26.4', 'fabric', ['26.3.1'])
         Map quilt = fixture.target + [id: '26.3-quilt', loader: 'quilt', artifactOf: fixture.target.id]
         quilt.remove('compatibleMinecraft')
         quilt.remove('minecraftDependency')
@@ -764,8 +763,14 @@ class PublicationTest {
                         { String url -> url.endsWith('/version/Version1') ? wrong : lookup(url) }, null, 'Version1')
             }
         }
+        String expected = remote.files[0].hashes.sha512
         remote.files[0].hashes.sha512 = '0' * 128
-        fails('file differs') {
+        fails("Modrinth ${value.release} file differs from candidate: ${remote.files[0].filename} " +
+                "(SHA-512 expected ${expected}, actual ${'0' * 128})") {
+            Publication.plan(fixture.file, publication, '26.3-fabric', fixture.root, lookup, null, 'Version1')
+        }
+        remote.files[0].hashes.clear()
+        fails("SHA-512 expected ${expected}, actual missing or invalid") {
             Publication.plan(fixture.file, publication, '26.3-fabric', fixture.root, lookup, null, 'Version1')
         }
         fails('Invalid Modrinth version ID') {

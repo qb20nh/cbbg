@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test
 import static org.junit.jupiter.api.Assertions.*
 
 class FabricMetadataTest {
-    @Test void aliasesUseTheOwnersMinecraftRequirementWithOrWithoutAnExplicitRange() {
+    @Test void aliasesUseOnlyTheOwnersListedPatches() {
         File repository = new File(System.getProperty('cbbg.repository'))
         String script = new File(repository, 'build-config/fabric-modern/build.gradle').text
         int start = script.indexOf('def properties = [version: project.version')
@@ -16,6 +16,7 @@ class FabricMetadataTest {
         String code = properties + '\nproperties'
         assertEquals('26.1', shell.evaluate(code).minecraft_version)
         owner.minecraftDependency = '>=26.1 <26.2'
-        assertEquals('>=26.1 <26.2', shell.evaluate(code).minecraft_version)
+        owner.compatibleMinecraft = ['26.1.1', '26.1.2']
+        assertEquals(['26.1', '26.1.1', '26.1.2'], shell.evaluate(code).minecraft_version)
     }
 }

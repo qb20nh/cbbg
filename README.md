@@ -1,9 +1,9 @@
 # cbbg 🥬
 
-[![Fabric](docs/badges/fabric.svg)](#installation)
-[![Quilt](docs/badges/quilt.svg)](#installation)
-[![Forge](docs/badges/forge.svg)](#installation)
-[![NeoForge](docs/badges/neoforge.svg)](#installation)
+[![Fabric](https://raw.githubusercontent.com/qb20nh/cbbg/main/docs/badges/fabric.svg)](#installation)
+[![Quilt](https://raw.githubusercontent.com/qb20nh/cbbg/main/docs/badges/quilt.svg)](#installation)
+[![Forge](https://raw.githubusercontent.com/qb20nh/cbbg/main/docs/badges/forge.svg)](#installation)
+[![NeoForge](https://raw.githubusercontent.com/qb20nh/cbbg/main/docs/badges/neoforge.svg)](#installation)
 [![Modrinth downloads](https://img.shields.io/badge/dynamic/json?color=158000&label=&query=downloads&url=https://api.modrinth.com/v2/project/UBlXUQbC&logo=modrinth)](https://modrinth.com/mod/cbbg)
 [![CurseForge downloads](https://img.shields.io/curseforge/dt/1408371?logo=curseforge&logoColor=white&label=&color=F16436)](https://www.curseforge.com/minecraft/mc-mods/cbbg)<br>
 [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/qb20nh/cbbg/gradle.yml?logo=github)](https://github.com/qb20nh/cbbg/actions/workflows/gradle.yml)
@@ -28,10 +28,11 @@ Choose **one** CBBG JAR for your Minecraft version and loader. Put it in the cli
 | Legacy Fabric | 1.7.10, 1.12.2 | Legacy Fabric API and the Legacy Fabric JAR |
 | Fabric | 1.16.5, 1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | Fabric API and the Fabric JAR |
 | Quilt | 1.16.5, 1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3 | Fabric API and the Fabric JAR |
-| Forge | 1.7.10, 1.12.2, 1.16.5, 1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | The Forge JAR for your exact version |
-| NeoForge | 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | The NeoForge JAR for your exact version |
+| Forge | 1.7.10, 1.12.2, 1.16.5, 1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | The Forge JAR for your Minecraft version |
+| NeoForge | 1.21.1, 1.21.11, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 | The NeoForge JAR for your Minecraft version |
 
 - On Fabric and Quilt, the 26.1 JAR covers the listed 26.1.x versions. The 26.4 Fabric JAR also covers 26.4.1.
+- Starting with CBBG 1.5.2, Forge and NeoForge players on Minecraft 26.4.1 can use the 26.4 download for their loader. For CBBG 1.5.1, use the separate 26.4.1 download.
 - Forge 1.7.10 requires [UniMixins 0.3.0](https://modrinth.com/mod/unimixins/versions) or newer. Keep the original `+unimixins-all` filename so it loads before CBBG. Forge 1.12.2 requires [MixinBooter 11.17](https://www.curseforge.com/minecraft/mc-mods/mixin-booter/files/8800561) or newer.
 - Launchers that read Modrinth or CurseForge dependencies can install these mods automatically. If you download a JAR directly, install its required mods yourself.
 - For early NeoForge on Minecraft 1.20.1, use the Forge 1.20.1 JAR.

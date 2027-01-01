@@ -165,14 +165,22 @@ class TargetCatalog {
             }
             List versions = owner.compatibleMinecraft instanceof List ? owner.compatibleMinecraft : []
             List<String> base = owner.minecraft.tokenize('.')
-            String dependency = base.size() == 2 && base.every { it ==~ /[0-9]+/ } ?
+            String dependency = owner.loader == FABRIC && base.size() == 2 && base.every { it ==~ /[0-9]+/ } ?
                     ">=${owner.minecraft} <${base[0]}.${base[1].toInteger() + 1}" : null
-            if (owner.loader != FABRIC || owner.artifactOf != null || versions.isEmpty() ||
+            boolean forgeFamily = owner.loader in ['forge', 'neoforge'] &&
+                    owner.buildProfile == owner.loader + '-modern'
+            if ((!forgeFamily && owner.loader != FABRIC) || owner.artifactOf != null || versions.isEmpty() ||
                     owner.minecraftDependency != dependency ||
                     versions.size() != versions.toSet().size() ||
                     versions.any { !(it instanceof String) ||
                             !(it ==~ /${java.util.regex.Pattern.quote(owner.minecraft)}\.[0-9]+/) }) {
                 throw new IllegalArgumentException('Invalid compatible Minecraft versions: ' + owner.id)
+            }
+            if (forgeFamily && versions.any { version ->
+                Map runtime = byId[version + '-' + owner.loader]
+                runtime?.artifactOf != owner.id || (owner.implemented && !runtime.implemented)
+            }) {
+                throw new IllegalArgumentException('Missing shared patch runtime: ' + owner.id)
             }
         }
         for (Map target : data.targets) {
@@ -183,10 +191,11 @@ class TargetCatalog {
             boolean sameMinecraft = owner != null && owner.minecraft == target.minecraft
             boolean compatiblePatch = owner != null && owner.compatibleMinecraft instanceof List &&
                     owner.compatibleMinecraft.contains(target.minecraft) && owner.java == target.java
-            boolean quiltAlias = target.loader == 'quilt' && (sameMinecraft || compatiblePatch)
-            boolean fabricAlias = target.loader == FABRIC && compatiblePatch
+            boolean quiltAlias = owner?.loader == FABRIC && target.loader == 'quilt' && (sameMinecraft || compatiblePatch)
+            boolean patchAlias = compatiblePatch && target.loader == owner.loader &&
+                    target.buildProfile == owner.buildProfile
             if (owner == null || owner.is(target) || owner.artifactOf != null ||
-                    owner.loader != FABRIC || !(quiltAlias || fabricAlias) ||
+                    !(quiltAlias || patchAlias) ||
                     owner.java > target.java ||
                     owner.renderer != target.renderer || owner.projectionApi != target.projectionApi ||
                     owner.backends.toSet() != target.backends.toSet()) {

@@ -179,6 +179,12 @@ class PackageChecks {
         target.fabricApiId ?: (target.minecraft == '1.16.5' ? 'fabric' : 'fabric-api')
     }
 
+    static Object fabricModMinecraft(Map target) {
+        if (target.compatibleMinecraft) return [target.minecraft] + target.compatibleMinecraft
+        if (target.buildProfile == 'fabric-upstream') return target.minecraft
+        return target.minecraftDependency ?: target.minecraft
+    }
+
     static Map verifyFabricMetadata(File artifact, Map target, String version, String product = 'cbbg',
                                     String libraryDependency = null) {
         boolean legacy = target.loader == 'legacy-fabric' && product == 'cbbg'
@@ -200,7 +206,8 @@ class PackageChecks {
             }
             Map dependencies = [fabricloader: '>=' + (target.dependencies.minimumLoader ?: target.dependencies.loader) +
                     (target.dependencies.loaderUpperExclusive ? ' <' + target.dependencies.loaderUpperExclusive : ''),
-                    minecraft: target.minecraftDependency ?: target.minecraft, java: '>=' + target.java]
+                    minecraft: product == 'lib' ? (target.minecraftDependency ?: target.minecraft) : fabricModMinecraft(target),
+                    java: '>=' + target.java]
             if (legacy) {
                 dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
             } else if (product != 'lib') {
@@ -325,6 +332,11 @@ class PackageChecks {
         throw new GradleException('Missing legacy Forge Mixin provider for ' + target.minecraft)
     }
 
+    // Modern Forge and NeoForge templates supply the outer brackets of the Maven exact ranges.
+    static String forgeMinecraftVersions(Map target) {
+        ([target.minecraft] + (target.compatibleMinecraft ?: [])).join('],[')
+    }
+
     static Map forgeMetadataValues(Map target, String version) {
         if (target.buildProfile == 'forge-legacy') {
             Map provider = legacyForgeMixin(target)
@@ -334,7 +346,7 @@ class PackageChecks {
         String forge = target.dependencies.forge
         if (target.buildProfile == 'forge-modern') {
             return [version: version, loader_major: forge.tokenize('.').first(),
-                    forge_version: forge, minecraft_version: target.minecraft]
+                    forge_version: forge, minecraft_version: forgeMinecraftVersions(target)]
         }
         if (target.minecraft in ['1.16.5', '1.18.2', '1.19.2']) {
             return [version: version, loader_major: forge.tokenize('.').first(),
@@ -343,7 +355,7 @@ class PackageChecks {
         // Early NeoForge 1.20.1 also advertises the forge mod ID.
         [version: version, loader_major: forge.tokenize('.').first(),
          forge_range: "[${target.dependencies.earlyNeoForge}],[${forge},)".toString(),
-         minecraft_range: "[${target.minecraft},1.20.2)".toString()]
+         minecraft_range: '[' + target.minecraft + ']']
     }
 
     private static Map verifyForgeArchive(ZipFile zip, Set<String> present, int javaVersion,
@@ -512,7 +524,7 @@ class PackageChecks {
         new ZipFile(artifact).withCloseable { ZipFile zip ->
             Set<String> present = productionEntries(zip) as Set
             verifyMetadataTemplate(zip, new File(resources, entry), entry,
-                    [minecraft: target.minecraft, neoforge: target.dependencies.loader,
+                    [minecraft: forgeMinecraftVersions(target), neoforge: target.dependencies.loader,
                      libraryVersion: libraryVersion, modVersion: version])
             verifyNeoForgeSharedAssets(zip, sourceRoot)
             String transformer = 'META-INF/accesstransformer.cfg'

@@ -151,7 +151,7 @@ processResources {
 	}
 	exclude 'licenses/LICENSE_AsmFabricLoader.txt'
 	inputs.property "version", project.version
-	inputs.property "minecraft_version", project.minecraft_version
+	inputs.property "minecraft_version", artifactTarget.minecraft
 	def loaderRange = '>=' + (fabricBounds.minimumLoader ?: '0.19.3') +
 			(fabricBounds.loaderUpperExclusive ? ' <' + fabricBounds.loaderUpperExclusive : '')
 	def apiRange = fabricBounds.minimumFabricApi ? '>=' + fabricBounds.minimumFabricApi +

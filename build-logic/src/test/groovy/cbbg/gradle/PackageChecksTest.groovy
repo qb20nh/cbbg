@@ -358,7 +358,7 @@ class PackageChecksTest {
                 'version="${version}"\nloaderVersion="[${loader_major},)"\nforge="${forge_range}"\nminecraft="${minecraft_range}"\n')
         String version = '1.5.1+mc1.20.1-forge'
         byte[] processed = ('version="' + version + '"\nloaderVersion="[47,)"\n' +
-                'forge="[47.1.106],[47.4.23,)"\nminecraft="[1.20.1,1.20.2)"\n').getBytes('UTF-8')
+                'forge="[47.1.106],[47.4.23,)"\nminecraft="[1.20.1]"\n').getBytes('UTF-8')
         String nested = 'META-INF/jarjar/' + extras.name
         Map entries = s.binary.findAll { it.key != 'fabric.mod.json' } + [
                 (metadata): processed, 'example/Client.class': header(61),
@@ -655,17 +655,20 @@ class PackageChecksTest {
         fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
     }
 
-    @Test void sharedPatchArtifactRequiresItsDeclaredMinecraftRange() {
+    @Test void fabricModAcceptsOnlyCataloguedPatches() {
         Map s = specimen()
         s.target.minecraftDependency = '>=26.3 <26.4'
-        s.metadata.depends.minecraft = '>=26.3 <26.4'
+        s.target.compatibleMinecraft = ['26.3.1']
+        s.metadata.depends.minecraft = ['26.3', '26.3.1']
         s.binary['fabric.mod.json'] = json(s.metadata)
         archive(s.artifact, s.binary)
         PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0')
-        s.metadata.depends.minecraft = '26.3'
-        s.binary['fabric.mod.json'] = json(s.metadata)
-        archive(s.artifact, s.binary)
-        fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
+        for (def invalid : ['26.3', '>=26.3 <26.4', ['26.3', '26.3.1', '26.3.2']]) {
+            s.metadata.depends.minecraft = invalid
+            s.binary['fabric.mod.json'] = json(s.metadata)
+            archive(s.artifact, s.binary)
+            fails('Dependencies differ') { PackageChecks.verifyFabricMetadata(s.artifact, s.target, '1.4.0') }
+        }
     }
 
     @Test

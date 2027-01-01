@@ -23,8 +23,12 @@ final class NotificationPlatform {
     }
   }
 
+  static @Nullable GenerationToast currentToast() {
+    return current(Minecraft.getInstance().getToasts());
+  }
+
   static void hideToast() {
-    GenerationToast existing = current(Minecraft.getInstance().getToasts());
+    GenerationToast existing = currentToast();
     if (existing != null) existing.hidden = true;
   }
 

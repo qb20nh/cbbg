@@ -276,14 +276,38 @@ for loader-specific changes.
    to upload those files to Modrinth and/or CurseForge. Publication checks every
    artifact before uploads begin, then uploads each distinct artifact separately.
 
+Leave `targets` blank to publish the full release. To publish specific JARs,
+enter their target IDs separated by commas, for example `26.2-neoforge,26.3-forge`.
+For a shared JAR, use the target that builds it. Its other compatible versions
+stay listed on the same download. Use the same selection for the dry run and live run.
+
 CBBG Lib is released through GitHub; its tags cannot trigger Modrinth or
 CurseForge uploads. The publisher uses tools from its workflow revision and
 source from the release tag. It verifies an immutable release and uploads its existing JARs. Modrinth
 retries compare remote metadata and file hashes. For each Minecraft artifact,
 CurseForge uploads the mod, saves its ID, then uploads its sources and evidence
-as attachments. New uploads request manual release for each file. Check all
-three files in the CurseForge dashboard before releasing them. Standalone
+as attachments. CurseForge publishes each new file automatically after approval.
+Resuming an upload preserves its original release settings. Release any files
+marked Pending Release in the CurseForge dashboard. Standalone
 library and utilities files stay on GitHub.
+
+### Recheck public CurseForge files
+
+After upload, the publisher checks the public file sizes and ETags using HTTP
+`HEAD`. A match means the size and MD5-shaped ETag agree with the verified
+local file. This check cannot establish authenticity or replace SHA-256 verification.
+
+If moderation or CDN propagation delays availability, download the target’s
+`publication-*` workflow artifact. Run the following with the extracted receipt
+directory and the verified release files, including the evidence ZIP.
+
+```sh
+python3 .github/scripts/curseforge_etag.py path/to/receipts path/to/release-assets
+```
+
+Exit code 0 means all headers matched. Code 2 means at least one file could
+not be checked. Investigate any mismatch or invalid receipt before retrying.
+This command never uploads files.
 
 ### Storefront credentials
 
@@ -317,7 +341,11 @@ To resume, dispatch Publish with `curseforge_resume_run` set to the previous
 run ID. Saved receipts retain accepted file IDs and validate the submitted files
 and metadata. An uncertain response requires dashboard reconciliation before
 resuming; do not start a fresh upload of that family.
-Resume requires a usable receipt for every artifact owner. Missing records
+To retry only missing attachments, choose `curseforge`, enter the affected
+owner in `targets` and supply the run ID containing its receipt. The uploader
+reuses the accepted parent ID. Keep the original run ID for other targets.
+
+Resume requires a usable receipt for every selected artifact owner. Missing records
 require reconciliation. If a target never reached uploading, check the
 previous run and dashboard, then list its owner ID in
 `curseforge_unattempted_targets` (comma-separated). This confirmation permits

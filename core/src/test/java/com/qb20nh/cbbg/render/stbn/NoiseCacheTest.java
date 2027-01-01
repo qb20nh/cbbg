@@ -3,6 +3,7 @@ package com.qb20nh.cbbg.render.stbn;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.qb20nh.cbbg.api.NoiseVolume;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +17,69 @@ import org.junit.jupiter.api.io.TempDir;
 @NullMarked
 class NoiseCacheTest {
   @TempDir Path directory;
+
+  @Test
+  void cleanupOnlyRemovesGeneratedNonDefaultEntries() throws Exception {
+    createCache();
+    Path nested = Files.createDirectory(directory.resolve("other")).resolve("stbn_16x16x8_0.png");
+    Path note = directory.resolve("stbn_notes.png");
+    Path defaults = directory.resolve("stbn_128x128x64_1.png");
+    for (Path file : new Path[] {nested, note, defaults}) Files.write(file, new byte[] {7});
+    NoiseCache.clearExceptDefaults(directory);
+    assertFalse(Files.exists(directory.resolve("stbn_16x16x8_0.png")));
+    assertFalse(Files.exists(directory.resolve("stbn_16x16x8.sha256")));
+    for (Path file : new Path[] {nested, note, defaults})
+      assertArrayEquals(new byte[] {7}, Files.readAllBytes(file));
+  }
+
+  @Test
+  void sharedDirectoryAcceptsFramesButRejectsLinkedEntries() throws Exception {
+    Path shared = Files.createDirectory(directory.resolve("shared"));
+    Path link = Files.createSymbolicLink(directory.resolve("cache"), shared);
+    NoiseCache.saveFrames(
+        link, 16, 16, 8, 42L, (frame, file) -> Files.write(file, new byte[] {(byte) frame}));
+    assertTrue(
+        new NoiseCache(shared, (message, error) -> fail(message)).isCacheValid(16, 16, 8, 42L));
+    Path manifest = shared.resolve("stbn_16x16x8.sha256");
+    Path original = Files.move(manifest, directory.resolve("original"));
+    Files.createSymbolicLink(manifest, original);
+    assertTrue(NoiseCache.readHashes(link, 16, 16, 8, 42L).isEmpty());
+  }
+
+  @Test
+  void failedRegenerationPreservesPreviousEntry() throws Exception {
+    Path file = directory.resolve("stbn_16x16x8_0.png");
+    NoiseCache.writeEntry(file, path -> Files.write(path, new byte[] {1}));
+    assertThrows(
+        IOException.class,
+        () ->
+            NoiseCache.writeEntry(
+                file,
+                path -> {
+                  Files.write(path, new byte[] {2});
+                  throw new IOException("Interrupted write");
+                }));
+    assertArrayEquals(new byte[] {1}, Files.readAllBytes(file));
+    try (java.util.stream.Stream<Path> entries = Files.list(directory)) {
+      assertEquals(1, entries.count());
+    }
+  }
+
+  @Test
+  void linkedEntriesCannotSupplyCachedFrames() throws Exception {
+    createCache();
+    Path image = directory.resolve("stbn_16x16x8_0.png");
+    Path original = Files.move(image, directory.resolve("original.png"));
+    Files.createSymbolicLink(image, original);
+    assertFalse(cache().isCacheValid(16, 16, 8));
+    assertThrows(IOException.class, () -> NoiseCache.writeEntry(image, path -> fail()));
+    NoiseCache.clearExceptDefaults(directory);
+    assertTrue(Files.isSymbolicLink(image));
+    Files.delete(image);
+    createCache();
+    assertTrue(cache().isCacheValid(16, 16, 8));
+    assertArrayEquals(Files.readAllBytes(image), Files.readAllBytes(original));
+  }
 
   @Test
   void sha256MatchesKnownVector() throws Exception {

@@ -32,6 +32,10 @@ class CbbgConfigLifecycleTest {
     CbbgConfig.setPixelFormat(CbbgConfig.PixelFormat.RGBA32F);
     assertSame(before, CbbgConfig.get());
     assertFalse(java.nio.file.Files.exists(path));
+    CbbgConfig.setStbnSize(17);
+    CbbgConfig.setStbnDepth(63);
+    assertEquals(16, CbbgConfig.get().stbnSize());
+    assertEquals(32, CbbgConfig.get().stbnDepth());
     CbbgConfig.setStbnSize(64);
     CbbgConfig.setStbnDepth(32);
     CbbgConfig.setStbnSeed(12345);

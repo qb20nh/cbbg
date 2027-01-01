@@ -225,9 +225,9 @@ jobs:
     needs: [plan, tooling, owner]
     permissions:
       actions: read
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+    outputs:
+      inputs-id: ${{ steps.inputs.outputs.artifact-id }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -289,16 +289,93 @@ jobs:
             -Pcandidate=build/release-candidate/candidate.json \
             "-Prepo=${GH_REPO}" -Poutput=build/library-dependencies.json verifyLibraryDependencies
 
+      - name: Store unsigned release inputs
+        id: inputs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-release-inputs
+          path: |
+            build/release-candidate/
+            build/release-notes.md
+            build/release-identity.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  attest:
+    needs: candidate
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-latest
+    outputs:
+      bundle-id: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - &download-inputs
+        name: Download unsigned release inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.inputs-id || 'missing' }}
+          digest-mismatch: error
+          path: build
+
       - name: Attest candidate files
         id: provenance
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: build/release-candidate/*
 
+      - name: Stage attestation bundle
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp -- "$BUNDLE" provenance.jsonl
+
+      - name: Store attestation bundle
+        id: bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-attestation
+          path: provenance.jsonl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  verify:
+    needs: [candidate, attest]
+    permissions:
+      contents: read
+      attestations: read
+    runs-on: ubuntu-latest
+    outputs:
+      assets-id: ${{ steps.assets.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up build Java 25
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-home-cache-strict-match: true
+
+      - *download-inputs
+      - name: Download attestation bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.attest.outputs.bundle-id || 'missing' }}
+          digest-mismatch: error
+          path: build
+
       - name: Verify candidate provenance
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          PROVENANCE_BUNDLE: build/provenance.jsonl
           GH_REPO: ${{ github.repository }}
         run: |
           cp "${PROVENANCE_BUNDLE}" build/release-candidate/provenance.jsonl
@@ -318,6 +395,32 @@ jobs:
           ./gradlew --no-daemon \
             -Pcandidate=build/release-candidate/candidate.json \
             -Poutput=build/release-assets preparePublicReleaseAssets
+
+      - name: Store verified draft inputs
+        id: assets
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: verified-draft-inputs
+          path: |
+            build/release-assets/
+            build/release-notes.md
+            build/release-identity.json
+            targets.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  draft:
+    needs: [plan, verify]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified draft inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.assets-id || 'missing' }}
+          digest-mismatch: error
 
       - name: Create draft release
         env:
