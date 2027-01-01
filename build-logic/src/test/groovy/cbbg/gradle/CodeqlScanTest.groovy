@@ -139,12 +139,19 @@ if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args 
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
         cli.text = '''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys, time
 root = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 with (root / 'calls.jsonl').open('a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
 if args[1] == 'init':
+    if 'FAIL_FIRST':
+        try:
+            (root / 'first-init').touch(exist_ok=False)
+        except FileExistsError:
+            time.sleep(1)
+        else:
+            sys.exit(7)
     database = pathlib.Path(args[2])
     database.mkdir(parents=True)
 elif args[1] == 'trace-command':
@@ -162,7 +169,7 @@ elif args[1] == 'analyze':
         'results': [{'ruleId': 'java/example', 'message': {'text': 'fixture finding'},
                      'partialFingerprints': {'primaryLocationLineHash': 'fixture'}}]
     }]}))
-'''.replace('FAILURE', failure == 'command' ? '26.3-fabric' : '')
+'''.replace('FAIL_FIRST', failure == 'first' ? 'yes' : '').replace('FAILURE', failure == 'command' ? '26.3-fabric' : '')
                 .replace('WRONG_CATEGORY', failure == 'category' ? 'yes' : '')
         assertTrue(cli.setExecutable(true))
         root
@@ -180,6 +187,20 @@ elif args[1] == 'analyze':
         for (String line : ['Name: java', 'Cpus_allowed_list:', 'Cpus_allowed_list: 0-,1']) {
             assertThrows(GradleException) { CodeqlScan.allowedCpus([line]) }
         }
+    }
+
+    @Test
+    void failureStopsOtherWorkersFromTakingMoreTargets() {
+        assumeFalse(!new File('/proc/self/status').isFile() || Runtime.runtime.availableProcessors() < 2)
+        File root = fixture('first')
+        assertEquals(0, new ProcessBuilder('git', 'init', '-q').directory(root).start().waitFor())
+        assertEquals(0, new ProcessBuilder('git', 'add', '.').directory(root).start().waitFor())
+        def gradle = runner(root)
+        def result = gradle.withArguments(gradle.arguments + ['--max-workers=2', '-PcodeqlBatch=1', '-PcodeqlParallel=true']).buildAndFail()
+        def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
+        assertTrue(calls.count { it[1] == 'init' } in 1..2)
+        assertTrue(result.output.contains('CodeQL batch 1 stopped assigning targets after failure in '))
+        assertTrue(result.output.contains('exit value 7'))
     }
 
     @Test

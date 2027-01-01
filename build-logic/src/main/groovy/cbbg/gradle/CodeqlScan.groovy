@@ -23,6 +23,7 @@ import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
 import org.gradle.workers.WorkerExecutor
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
@@ -59,6 +60,7 @@ abstract class CodeqlScan extends DefaultTask {
 
     abstract static class Pending implements BuildService<BuildServiceParameters.None> {
         final Queue<Map> targets = new ConcurrentLinkedQueue<>()
+        final AtomicBoolean failed = new AtomicBoolean()
     }
 
     static interface ScanParameters extends WorkParameters {
@@ -72,9 +74,18 @@ abstract class CodeqlScan extends DefaultTask {
 
         @Override
         void execute() {
+            Pending pending = parameters.pending.get()
             Map job
-            while ((job = parameters.pending.get().targets.poll()) != null) {
-                CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files)
+            while ((job = pending.targets.poll()) != null && !pending.failed.get()) {
+                try {
+                    CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files)
+                } catch (Exception failure) {
+                    if (pending.failed.compareAndSet(false, true)) {
+                        Logging.getLogger(CodeqlScan).error(
+                                "CodeQL batch ${job.batch} stopped assigning targets after failure in ${job.target.id}", failure)
+                    }
+                    throw failure
+                }
             }
         }
     }
