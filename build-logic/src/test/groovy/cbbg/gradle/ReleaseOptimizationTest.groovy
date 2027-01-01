@@ -217,7 +217,10 @@ public class SampleMixin { public void shadow() {} }
 
         byte[] outputBytes = output.bytes
         byte[] mappingBytes = mapping.bytes
-        byte[] runtimeBytes = runtimeImage ? runtimeLibrary.bytes : null
+        def originalRuntime = new File(directory, 'original-runtime.jar').toPath()
+        if (runtimeImage) {
+            Files.copy(runtimeLibrary.toPath(), originalRuntime)
+        }
         def unchanged = runner('optimizeReleaseJar').build()
         assertEquals(TaskOutcome.UP_TO_DATE, unchanged.task(':minifyReleaseJar').outcome)
         if (runtimeImage) {
@@ -227,7 +230,7 @@ public class SampleMixin { public void shadow() {} }
         assertArrayEquals(outputBytes, output.bytes)
         assertArrayEquals(mappingBytes, mapping.bytes)
         if (runtimeImage) {
-            assertArrayEquals(runtimeBytes, runtimeLibrary.bytes)
+            assertEquals(-1L, Files.mismatch(originalRuntime, runtimeLibrary.toPath()))
         }
         write('release.pro', new File(directory, 'release.pro').text + '\n# changed input\n')
         assertEquals(TaskOutcome.SUCCESS,
