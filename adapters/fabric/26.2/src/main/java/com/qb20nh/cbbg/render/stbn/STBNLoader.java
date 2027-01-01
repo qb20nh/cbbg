@@ -125,7 +125,7 @@ public class STBNLoader {
 
   private static void saveToCache(NativeImage[] images, int w, int h, int d, long seed) {
     try {
-      Files.createDirectories(CACHE_DIR);
+      if (!Files.isDirectory(CACHE_DIR)) Files.createDirectories(CACHE_DIR);
       StringBuilder hashContent = new StringBuilder(NoiseCache.seedHeader(seed));
 
       for (int z = 0; z < d; z++) {

@@ -322,7 +322,8 @@ public final class CbbgConfig {
       if (Files.isSymbolicLink(path) && !Files.isRegularFile(path)) {
         throw new IOException("Configuration link does not resolve to a regular file");
       }
-      Files.createDirectories(Objects.requireNonNull(path.toAbsolutePath().getParent()));
+      Path directory = Objects.requireNonNull(path.toAbsolutePath().getParent());
+      if (!Files.isDirectory(directory)) Files.createDirectories(directory);
       try (BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
         JsonWriter json = new JsonWriter(writer);
         json.setIndent("  ");

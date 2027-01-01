@@ -83,7 +83,7 @@ public final class Gl2NoiseImages {
   private static void save(Path directory, BufferedImage[] images, int size, int depth, long seed)
       throws InterruptedException {
     try {
-      Files.createDirectories(directory);
+      if (!Files.isDirectory(directory)) Files.createDirectories(directory);
       StringBuilder manifest = new StringBuilder(NoiseCache.seedHeader(seed));
       for (int frame = 0; frame < depth; frame++) {
         interrupted();
