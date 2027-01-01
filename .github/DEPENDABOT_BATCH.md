@@ -35,16 +35,10 @@ and merged batches receive no automatic additions.
 Repository **Settings → Actions → General → Workflow permissions** must allow
 GitHub Actions to create pull requests. GitHub combines PR creation and review
 approval in one repository setting; this utility never submits approving reviews.
-Keep the default token permission at read; only the utility job requests Contents
-and Pull requests write access.
-
-`GITHUB_TOKEN` can assemble Gradle-only updates, but GitHub rejects branch merges
-that change `.github/workflows/` without `workflows` permission. The first
-[all-major live run](https://github.com/qb20nh/cbbg/actions/runs/36329554317)
-confirmed this restriction and removed its temporary branch without creating a PR.
-Configure the optional GitHub App below to include GitHub Actions updates.
-Without it, an all-major batch containing those updates fails explicitly. A
-Gradle-only diagnostic subset does not verify the full batch.
+Keep the default token read-only. The assembly job requests Pull requests write
+access to create and update the batch PR. It uses a separate GitHub App for
+branch changes, including Gradle-only batches. Configure the App before running
+the workflow. Without it, the workflow stops before changing any branches.
 
 ## Configure the branch GitHub App
 
@@ -65,9 +59,7 @@ request a token limited to this repository and those two permissions. The action
 revokes the token when the job finishes. Only branch mutations and server-side
 merges use it; PR reads, creation, and body updates still use `GITHUB_TOKEN`, so
 managed PRs keep the `github-actions[bot]` author. No source PR code runs in the
-job holding either token. If the Client ID is unset, Gradle-only operation falls
-back to `GITHUB_TOKEN`; a configured App with a missing key or installation fails
-rather than silently falling back.
+job holding either token.
 
 ## Approve and review PR checks
 

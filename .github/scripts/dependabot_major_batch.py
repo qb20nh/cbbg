@@ -30,14 +30,16 @@ class ApiError(BatchError):
 
 
 class GitHub:
-    def __init__(self, repo, token, branch_token=None):
+    def __init__(self, repo, token, branch_token):
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
             raise BatchError('Expected owner/repository')
         if not token:
             raise BatchError('GH_TOKEN is required')
+        if not branch_token:
+            raise BatchError('GH_BRANCH_TOKEN is required for branch changes')
         self.repo = repo
         self.token = token
-        self.branch_token = branch_token or token
+        self.branch_token = branch_token
 
     def request(self, method, path, data=None):
         branch_write = method in ('POST', 'PATCH', 'DELETE') and (
