@@ -179,6 +179,12 @@ class PackageChecks {
         target.fabricApiId ?: (target.minecraft == '1.16.5' ? 'fabric' : 'fabric-api')
     }
 
+    static Object fabricModMinecraft(Map target) {
+        if (target.compatibleMinecraft) return [target.minecraft] + target.compatibleMinecraft
+        if (target.buildProfile == 'fabric-upstream') return target.minecraft
+        return target.minecraftDependency ?: target.minecraft
+    }
+
     static Map verifyFabricMetadata(File artifact, Map target, String version, String product = 'cbbg',
                                     String libraryDependency = null) {
         boolean legacy = target.loader == 'legacy-fabric' && product == 'cbbg'
@@ -200,7 +206,8 @@ class PackageChecks {
             }
             Map dependencies = [fabricloader: '>=' + (target.dependencies.minimumLoader ?: target.dependencies.loader) +
                     (target.dependencies.loaderUpperExclusive ? ' <' + target.dependencies.loaderUpperExclusive : ''),
-                    minecraft: target.minecraftDependency ?: target.minecraft, java: '>=' + target.java]
+                    minecraft: product == 'lib' ? (target.minecraftDependency ?: target.minecraft) : fabricModMinecraft(target),
+                    java: '>=' + target.java]
             if (legacy) {
                 dependencies['legacy-fabric-resource-loader-v1'] = '>=2.3.2'
             } else if (product != 'lib') {

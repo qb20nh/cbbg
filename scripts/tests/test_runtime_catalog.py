@@ -16,7 +16,7 @@ class RuntimeCatalogTests(unittest.TestCase):
             with self.subTest(target=target['id']):
                 expanded = template['depends']['minecraft'].replace('${minecraft_version}',
                                                                    target['minecraft'])
-                self.assertEqual(target.get('minecraftDependency', target['minecraft']), expanded)
+                self.assertEqual(target['minecraft'], expanded)
 
     def test_exact_runtime_selection_keeps_shared_jar_loaders_separate(self):
         catalog = load_catalog()
