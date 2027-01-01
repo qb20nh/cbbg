@@ -49,6 +49,35 @@ Workers share a queue; cache-dependent cases wait for their verified inputs, and
 result indexes are written serially. Choose a worker count that fits available
 memory, disk and GPU capacity. The default is one worker.
 
+### Rechecking a rebuilt CBBG draft
+
+Compare the two signed candidate manifests before scheduling game launches.
+Use fresh results for changed mod JARs. For an unchanged JAR, first try normal
+acceptance reuse. If only the test tooling changed, a maintainer can review
+the original evidence and replay it with the current validators.
+
+For `verifyCandidate`, `checkRelease` and `publishRelease`, pass the original
+`-PpreviousCandidate=<candidate.json>`, a local `-PacceptanceReview=<file>` and
+its independently checked `-PacceptanceReviewSha256=<digest>`. Use the normal
+`-Presults.<target>` paths for both archived and fresh results. Keep both
+original provenance bundles. Use `-PsourceRoot` for the clean tagged checkout
+when running a newer verifier.
+
+The review is a trusted local decision. Never accept one from a downloaded
+results bundle. Its JSON records the two manifest digests as `previous` and
+`candidate`. Under `targets`, include only reviewed runtime IDs. Pin the
+original launcher SHA-256 as `runner` for Forge and NeoForge, or the result
+index SHA-256 as `index` for Fabric and Quilt. Review any changed launch code,
+environment overrides and test assertions against the original logs.
+If the archived test no longer proves the required behavior, rerun it.
+
+For Fabric test changes, `test_changes` binds `drivers` and `test_dependencies`
+to pairs of original and replacement manifest entries, in that order.
+For a separately tested driver, record its exact JAR digest as `driver` and
+clean commit as `source` in `supplemental_drivers` under the exact
+`suite/profile/backend` key. Check its contents against both builds before
+including it. The verifier retains the original execution identities.
+
 ## Targets and versions
 
 Minecraft versions and loaders share one branch. `targets.json` records their
@@ -221,7 +250,7 @@ for loader-specific changes.
 1. Finish the selected targets and update their version and changelog. Obtain
    approval before release preparation commits, pushes and tags.
 2. After approval, create and push the release tag. Manually dispatch
-   [Release](.github/workflows/release.yml) from that tag with one target ID or a
+   [Build GitHub release draft](.github/workflows/release.yml) from that tag with one target ID or a
    comma-separated target list. Every selected target must be implemented and
    have its required test contracts and dependency/runtime locks.
 3. For CBBG, first create the matching library release draft. The workflow
@@ -242,8 +271,8 @@ for loader-specific changes.
    explicit approval, run `publishRelease` with the final release notes.
    GitHub immutable releases must be enabled.
 6. For CBBG releases only, manually dispatch
-   [Publish](.github/workflows/publish.yml) with the exact published tag and selected destinations. Start with `dry_run=true` to check
-   downloaded files, service labels and retry state. Disable it after approval
+   [Publish to storefronts](.github/workflows/publish.yml) with the exact published tag and selected destinations. Start with `dry_run=true` to check
+   authentication, downloaded files, service labels and retry state. Disable it after approval
    to upload those files to Modrinth and/or CurseForge. Publication checks every
    artifact before uploads begin, then uploads each distinct artifact separately.
 
@@ -255,6 +284,30 @@ CurseForge uploads the mod, saves its ID, then uploads its sources and evidence
 as attachments. New uploads request manual release for each file. Check all
 three files in the CurseForge dashboard before releasing them. Standalone
 library and utilities files stay on GitHub.
+
+### Storefront credentials
+
+Configure the **build and publish** GitHub environment. Store tokens as secrets
+and their expiry dates as environment **variables**. Update both when rotating a token.
+
+| Secret | Required access | Expiry variable |
+| --- | --- | --- |
+| `MODRINTH_TOKEN` | Read your user profile (`USER_READ`) and create versions (`VERSION_CREATE`) for CBBG | `MODRINTH_TOKEN_EXPIRES_ON` |
+| `CF_API_TOKEN` | CurseForge Upload API token for the CBBG project | `CF_API_TOKEN_EXPIRES_ON` |
+
+Use the first day the credential should no longer be used in UTC (`YYYY-MM-DD`).
+[Check storefront credentials](.github/workflows/storefront-credentials.yml)
+runs every Monday and can be dispatched on main after rotation. GitHub Actions
+shows warnings within 30, 14 and 7 days of expiry. A missing date produces a
+warning and disables reminders for that token. Invalid or reached dates fail
+the check.
+
+Dry runs and live runs authenticate all selected services before uploads begin.
+Modrinth must return the signed-in user and CurseForge must return its game
+version catalog. If either check fails with both services selected, neither
+upload starts. Successful reads cannot confirm permission to publish to CBBG.
+
+### CurseForge retries
 
 The CurseForge dry run checks the JARs, evidence ZIP and any saved receipt
 against the upload plan. It reads the live version catalog without sending

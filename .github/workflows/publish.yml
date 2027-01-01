@@ -1,4 +1,4 @@
-name: Publish (GitHub Release)
+name: Publish to storefronts
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Validate release files and destination labels without uploading"
+        description: "Authenticate and validate release files and destination labels without uploading"
         required: true
         default: true
         type: boolean
@@ -110,6 +110,15 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+
+      - name: Authenticate storefronts
+        env:
+          SERVICES: ${{ inputs.services }}
+          MODRINTH_TOKEN: ${{ inputs.services != 'curseforge' && secrets.MODRINTH_TOKEN || '' }}
+          MODRINTH_TOKEN_EXPIRES_ON: ${{ vars.MODRINTH_TOKEN_EXPIRES_ON }}
+          CF_API_TOKEN: ${{ inputs.services != 'modrinth' && secrets.CF_API_TOKEN || '' }}
+          CF_API_TOKEN_EXPIRES_ON: ${{ vars.CF_API_TOKEN_EXPIRES_ON }}
+        run: python3 -I .github/scripts/storefront_credentials.py
 
       - name: Validate release tag
         env:
@@ -370,7 +379,7 @@ jobs:
         if: inputs.services != 'curseforge'
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_TOKEN: ${{ !inputs.dry_run && secrets.MODRINTH_TOKEN || '' }}
           TARGET_ID: ${{ steps.publication.outputs.target }}
         run: |
           args=(--no-daemon -p build-config/publishing

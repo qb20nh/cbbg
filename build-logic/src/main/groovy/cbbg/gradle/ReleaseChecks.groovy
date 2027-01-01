@@ -103,7 +103,7 @@ class ReleaseChecks {
          subjects: reports, releaseAcceptance: false]
     }
 
-    static Map verify(File manifest, Map results, File bundle, File sourceRoot, String repo, Closure run) {
+    static Map verify(File manifest, Map results, File bundle, File sourceRoot, String repo, Closure run, Map reuse = [:]) {
         CandidateManifest candidate = new CandidateManifest(manifest)
         List<String> selected = candidate.data.selected_targets as List<String>
         if (!(results instanceof Map) || results.keySet() != selected.toSet()) {
@@ -119,6 +119,18 @@ class ReleaseChecks {
         String hash = CandidateFiles.sha256(candidate.file)
         Map expected = [manifest_sha256: hash, source_commit: candidate.data.commit,
                         release: candidate.data.release]
+        Map review = [:]
+        Map prior = [:]
+        if (reuse) {
+            review = CandidateFiles.read(reuse.file) as Map
+            if (CandidateFiles.sha256(reuse.file) != reuse.sha256 || review.candidate != hash ||
+                    review.previous != CandidateFiles.sha256(reuse.previous) || !review.targets ||
+                    !selected.containsAll(review.targets.keySet())) {
+                throw new IllegalArgumentException('Acceptance review does not match the selected drafts')
+            }
+            prior = provenance(reuse.previous, new File(reuse.previous.parentFile, PROVENANCE_FILE), repo, run)
+            identity(prior, [release: expected.release, manifest_sha256: review.previous])
+        }
         Map packages = candidate.verifyPackages(sourceRoot)
         Map targets = [:]
         selected.each { id ->
@@ -128,21 +140,35 @@ class ReleaseChecks {
             Map specification = candidate.specifications[id]
             String loader = specification.loader
             List<String> command = runtimeCommand(specification, candidate.identity.product, candidate.file, id, resultsPath, sourceRoot)
+            boolean archived = review && review.targets.containsKey(id)
+            if (archived) {
+                command = ['python3', reuse.verifier.absolutePath, '--candidate', candidate.file.absolutePath,
+                           '--previous', reuse.previous.absolutePath, '--target', id, '--results', resultsPath.absolutePath,
+                           '--review', reuse.file.absolutePath]
+            }
             String result = run(command, sourceRoot) as String
             Object parsed = CandidateFiles.parse(new StringReader(result))
             if (!(parsed instanceof Map)) {
                 throw new IllegalArgumentException('Invalid runtime validation result')
             }
             Map runtime = (Map) parsed
-            identity(runtime, expected, id)
+            if (archived) {
+                identity(runtime, [manifest_sha256: prior.manifest_sha256, source_commit: prior.source_commit,
+                                   release: expected.release, candidate_sha256: candidate.records[id].artifact.sha256,
+                                   reviewed_inputs: review.targets[id]], id)
+            } else {
+                identity(runtime, expected, id)
+            }
             if (CandidateManifest.usesClassicForgeLocks(specification) && runtime.candidateMatrixComplete != true) {
                 throw new IllegalArgumentException('Forge candidate runtime matrix is incomplete')
             }
             if (usesModernForgeRunner(specification, candidate.identity.product)) {
                 verifyInstalledRuntime(runtime, candidate.records[id] as Map, sourceRoot, 'cbbg',
-                        'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge')
+                        'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge',
+                        archived ? review.targets[id].runner : null)
             } else if (loader == 'neoforge') {
-                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product,
+                        archived ? review.targets[id].runner : null)
             }
             targets[id] = [package: packageReport, runtime: runtime]
         }
@@ -153,6 +179,13 @@ class ReleaseChecks {
         }
         if (CandidateFiles.sha256(candidate.file) != hash) {
             throw new IllegalArgumentException('Candidate manifest changed during validation')
+        }
+        if (reuse) {
+            if (CandidateFiles.sha256(reuse.file) != reuse.sha256 || CandidateFiles.sha256(reuse.previous) != review.previous) {
+                throw new IllegalArgumentException('Acceptance review or prior manifest changed during verification')
+            }
+            expected.reused = [review_sha256: reuse.sha256, source_commit: prior.source_commit,
+                               manifest_sha256: prior.manifest_sha256, bundle_sha256: prior.bundle_sha256]
         }
         expected + [targets: targets, provenance: attestation, releaseAcceptance: false]
     }
@@ -186,12 +219,13 @@ class ReleaseChecks {
         }
     }
 
-    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg') {
-        verifyInstalledRuntime(runtime, record, root, product, neoForgeRunner(product), 'NeoForge')
+    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg',
+                                      String testedRunner = null) {
+        verifyInstalledRuntime(runtime, record, root, product, neoForgeRunner(product), 'NeoForge', testedRunner)
     }
 
     private static void verifyInstalledRuntime(Map runtime, Map record, File root, String product,
-                                               String runner, String loader) {
+                                               String runner, String loader, String testedRunner = null) {
         Map tests = record.client_tests as Map
         String contractRoot = product == 'lib' ? 'runtime-locks/lib' : 'runtime-locks'
         File contract = new File(root, "${contractRoot}/${record.id}-scenarios.json")
@@ -201,7 +235,7 @@ class ReleaseChecks {
         }
         identity(runtime, [candidate_sha256: record.artifact.sha256,
                            driver_sha256: tests.drivers.ordinary.sha256,
-                           runner_sha256: CandidateFiles.sha256(new File(root, runner)),
+                           runner_sha256: testedRunner ?: CandidateFiles.sha256(new File(root, runner)),
                            contract_sha256: contractHash,
                            runtime_lock_sha256: tests.runtime_lock.sha256,
                            dependency_lock_sha256: tests.dependency_lock.sha256])
@@ -229,7 +263,7 @@ class ReleaseChecks {
     }
 
     static Map finalizeCandidate(File manifest, Map results, File sourceRoot, String repo, String tag,
-                                  File notes, File output, boolean publish, Closure run) {
+                                  File notes, File output, boolean publish, Closure run, Map reuse = [:]) {
         repository(repo)
         if (manifest.name != CANDIDATE_FILE) {
             throw new IllegalArgumentException('Expected candidate.json')
@@ -247,7 +281,7 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Release notes are required')
         }
         Map validation = verify(candidate.file, results,
-                new File(candidate.file.parentFile, PROVENANCE_FILE), sourceRoot, repo, run)
+                new File(candidate.file.parentFile, PROVENANCE_FILE), sourceRoot, repo, run, reuse)
         String endpoint = REPOSITORIES_PATH + repo
         String tagEndpoint = endpoint + COMMITS_PATH + segment(TAG_REF_PREFIX + tag)
         String releaseEndpoint = endpoint + RELEASE_TAGS_PATH + segment(tag)
