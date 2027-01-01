@@ -142,6 +142,7 @@ public class SampleMixin { public void shadow() {} }
                     assertNotNull(zip.getEntry('java/sql/DriverManager.class'))
                     def names = zip.entries().toList().collect { it.name }
                     assertEquals(names.toSorted(), names)
+                    assertEquals(names.size(), names.toSet().size(), 'Duplicate runtime class entries')
                     assertFalse(names.any { it.endsWith('module-info.class') || it.startsWith('modules/') })
                     def targetClasses = Files.walk(image.getPath('/modules')).withCloseable { paths ->
                         paths.filter { Files.isRegularFile(it) && it.toString().endsWith('.class') &&
