@@ -243,6 +243,33 @@ class TargetCatalogTest {
     }
 
     @Test
+    void forgePatchPairsShareOnlyWithinEachLoader() {
+        TargetCatalog catalog = TargetCatalog.read(CATALOG)
+        for (String loader : ['forge', 'neoforge']) {
+            List<String> pair = ['26.4-' + loader, '26.4.1-' + loader]
+            List<Map> runtimes = catalog.select(pair.join(','))
+            Map owner = runtimes.first()
+            assertEquals([pair.first()], catalog.artifacts(pair.join(','))*.id)
+            assertEquals('[26.4],[26.4.1]', '[' + PackageChecks.forgeMinecraftVersions(owner) + ']')
+            Map install = Publication.installMetadata(runtimes, [:])
+            assertEquals([loader], install.loaders)
+            assertEquals([loader == 'forge' ? 'Forge' : 'NeoForge'], install.labels)
+            assertEquals(['26.4', '26.4.1'], CoincidentalCompatibility.versions(runtimes, [:], install.loaders, []))
+            assertEquals(pair, catalog.matrix(pair.join(',')).first().runtimeTargets)
+            assertEquals(pair as Set, catalog.releaseTargets(pair).keySet())
+            pair.each { omitted ->
+                assertThrows(IllegalArgumentException) { catalog.releaseTargets(pair - omitted) }
+            }
+        }
+        Map data = copyData()
+        target(data, '26.4.1-forge').artifactOf = '26.4-neoforge'
+        rejects(data, 'shared patch runtime')
+        data = copyData()
+        target(data, '26.4.1-neoforge').implemented = false
+        rejects(data, 'shared patch runtime')
+    }
+
+    @Test
     void forgePatchUsesTheExistingAdaptersButPinsItsOwnLoaderAndGame() {
         Map data = copyData()
         Map forge = target(data, '26.4.1-forge')
