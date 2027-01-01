@@ -15,7 +15,7 @@ public final class ReleaseObservations {
     output = target;
   }
 
-  static long presentations() {
+  public static long presentations() {
     return (Long)
         Objects.requireNonNull(
             ReleaseShutdownGameTest.field(

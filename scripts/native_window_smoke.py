@@ -28,16 +28,24 @@ CONFIG = {'mode': 'ENABLED', 'pixelFormat': 'RGBA16F', 'stbnSize': 16, 'stbnDept
           'stbnSeed': 0, 'strength': 2.0}
 
 
-def observe(log, backend):
+def _smoke_markers(log, sodium):
+    markers = re.findall(r'\bCBBG_SMOKE_([A-Z_]+)([^\r\n]*)', log)
+    if sodium:
+        if not markers or markers[0][0] != 'SODIUM_SETTINGS_OK' or markers[0][1].strip():
+            raise ValueError('Missing or invalid Sodium settings stage')
+        markers = markers[1:]
+    if tuple(name for name, _ in markers) != STAGES:
+        raise ValueError('Missing, repeated or out-of-order CBBG smoke stages')
+    return tuple(detail.strip() for _, detail in markers)
+
+
+def observe(log, backend, *, sodium=False):
     failure = re.search(r'Window\$WindowInitFailed: (GLFW error [^\r\n]+)', log)
     if failure:
         raise ValueError(f'Window initialization failed: {failure[1]}')
     if re.search(r"Couldn't load mod:cbbg(?:_smoke)? pack metadata:", log):
         raise ValueError('Invalid CBBG pack metadata')
-    markers = re.findall(r'\bCBBG_SMOKE_([A-Z_]+)([^\r\n]*)', log)
-    if tuple(name for name, _ in markers) != STAGES:
-        raise ValueError('Missing, repeated or out-of-order CBBG smoke stages')
-    settings, device, enabled, disabled, reenabled = (detail.strip() for _, detail in markers)
+    settings, device, enabled, disabled, reenabled = _smoke_markers(log, sodium)
     renderer = re.fullmatch(r'(OpenGL|Vulkan) \(([^\r\n]+)\)', device, re.IGNORECASE)
     if settings or renderer is None or renderer[1].lower() != backend:
         raise ValueError('Smoke driver recorded an unexpected graphics backend')

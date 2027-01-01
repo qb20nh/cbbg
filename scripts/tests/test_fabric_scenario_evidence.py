@@ -31,13 +31,14 @@ class StartupEvidenceTests(unittest.TestCase):
 
     def test_26_2_startup_requires_one_preparation_of_the_expected_kind(self):
         valid = 'Checking STBN cache (16x16x8)\nSTBN preparation complete in 2 ms (generated)\n'
-        self.log = valid
-        self.verify(target='26.2-fabric')
-        for log in ('', valid + valid, valid.replace('(generated)', '(cache)'),
-                    valid.replace('16x16x8', '32x32x8')):
-            with self.subTest(log=log), self.assertRaises(ValueError):
-                self.log = log
-                self.verify(target='26.2-fabric')
+        for target in ('26.2-fabric', '26.2-quilt'):
+            self.log = valid
+            self.verify(target=target)
+            for log in ('', valid + valid, valid.replace('(generated)', '(cache)'),
+                        valid.replace('16x16x8', '32x32x8')):
+                with self.subTest(log=log), self.assertRaises(ValueError):
+                    self.log = log
+                    self.verify(target=target)
 
     def test_26_2_warm_startup_requires_cache_reuse_without_rewrites(self):
         from fabric_scenario_evidence import STARTUP_CACHE_FILES
@@ -51,13 +52,16 @@ class StartupEvidenceTests(unittest.TestCase):
         prepare_startup_cache(self.game, self.evidence, 'warm', source)
         self.log = 'Checking STBN cache (16x16x8)\nSTBN preparation complete in 2 ms (cache)\n'
         self.verify('warm', '26.2-fabric')
+        self.verify('warm', '26.2-quilt')
         self.log = self.log.replace('(cache)', '(generated)')
-        with self.assertRaisesRegex(ValueError, 'generation count'):
-            self.verify('warm', '26.2-fabric')
+        for target in ('26.2-fabric', '26.2-quilt'):
+            with self.assertRaisesRegex(ValueError, 'generation count'):
+                self.verify('warm', target)
         self.log = self.log.replace('(generated)', '(cache)')
         (self.game / '.cbbg' / STARTUP_CACHE_FILES[-1]).touch()
-        with self.assertRaisesRegex(ValueError, 'rewrote cache'):
-            self.verify('warm', '26.2-fabric')
+        for target in ('26.2-fabric', '26.2-quilt'):
+            with self.assertRaisesRegex(ValueError, 'rewrote cache'):
+                self.verify('warm', target)
 
     def test_duplicate_or_missing_generation_rejected(self):
         for value in ('', self.log + self.log):

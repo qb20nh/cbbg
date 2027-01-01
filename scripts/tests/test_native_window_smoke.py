@@ -33,6 +33,16 @@ class NativeWindowSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'GLFW error 65540: Vulkan: .*GLFW_NO_API'):
             observe(failure, 'vulkan')
 
+    def test_sodium_requires_one_settings_check_before_the_standard_stages(self):
+        marker = 'CBBG_SMOKE_SODIUM_SETTINGS_OK'
+        valid = formatted([marker, *LOG])
+        self.assertEqual(observe(valid, 'opengl', sodium=True), observe(formatted(LOG), 'opengl'))
+        with self.assertRaises(ValueError):
+            observe(valid, 'opengl')
+        for lines in (LOG, [marker, marker, *LOG], [*LOG, marker], [marker + ' failed', *LOG]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                observe(formatted(lines), 'opengl', sodium=True)
+
     def test_accepts_complete_stages_with_backend_and_vendor(self):
         self.assertEqual(observe(formatted(LOG), 'opengl'), {
             'backend': 'opengl', 'vendor': 'Intel(R) Corporation',

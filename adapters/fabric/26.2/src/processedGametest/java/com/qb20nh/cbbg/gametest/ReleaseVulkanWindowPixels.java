@@ -28,6 +28,7 @@ public final class ReleaseVulkanWindowPixels {
   private static long draws;
 
   public static void recordDraw() {
+    ReleaseStartupObservations.draw();
     draws++;
   }
 

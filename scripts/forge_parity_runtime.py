@@ -242,10 +242,17 @@ def observe_gl2(game, log, *, settings=False):
 
 
 def verify_gl2_profile(log, profile):
-    if profile == 'embeddium' and '[Embeddium/]: Loaded configuration file for Embeddium:' not in log:
-        raise ValueError('Missing Forge GL2 Embeddium initialization')
+    if profile == 'embeddium':
+        message = 'Loaded configuration file for Embeddium:'
+        xml = (r'<log4j:Event logger="Embeddium"[^>]*>\s*'
+               r'<log4j:Message><!\[CDATA\[' + message)
+        if '[Embeddium/]: ' + message not in log and not re.search(xml, log):
+            raise ValueError('Missing Forge GL2 Embeddium initialization')
+    # Mojang's legacy logging configuration wraps stdout in one XML message per line.
+    log = re.sub(r'^ *<log4j:Message><!\[CDATA\[(.*)\]\]></log4j:Message>$', r'\1', log, flags=re.M)
     if profile == 'nothirium' and not re.search(r'CBBG_FORGE_PROFILE_PASS nothirium$', log, re.M):
         raise ValueError('Missing Nothirium and RenderLib initialization')
+    return log
 
 
 def verify_render_log(log, lifecycle, shader):
@@ -259,9 +266,7 @@ def observe(game, log, phase, profile, *, target_id=TARGET, lifecycle=False, pix
             allocation=False, notifications=False, measure_generation=False, channels='both',
             locales=False, commands=False, resource_lifetime=False, mesa_gl3=False):
     if target_id in GL2_TARGETS:
-        # Mojang's legacy logging configuration wraps stdout in one XML message per line.
-        log = re.sub(r'^ *<log4j:Message><!\[CDATA\[(.*)\]\]></log4j:Message>$', r'\1', log, flags=re.M)
-        verify_gl2_profile(log, profile)
+        log = verify_gl2_profile(log, profile)
         return observe_gl2(game, log, settings=target_id == GL2_TARGET)
     scenario = scenario_name(phase, lifecycle, pixels, shader, allocation, notifications,
                              locales=locales, commands=commands)
