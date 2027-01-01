@@ -158,7 +158,7 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertIn("bundleCandidate", script("Bundle candidate", release))
         self.assertIn("packageReleaseEvidence", script("Verify candidate provenance", release))
         workflow = yaml.safe_load(text)
-        steps = workflow["jobs"]["candidate"]["steps"]
+        steps = workflow["jobs"]["attest"]["steps"]
         attestation = next(step for step in steps if step.get("name") == "Attest candidate files")
         self.assertRegex(attestation["uses"], r"^actions/attest-build-provenance@\S+$")
         self.assertEqual(attestation["id"], "provenance")
@@ -169,18 +169,34 @@ class WorkflowRoutingTest(unittest.TestCase):
         self.assertEqual(jobs["owner"]["strategy"]["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
         for key in ("owner", "plan", "tooling"):
             self.assertNotIn("permissions", jobs[key])
-        for permission in ("contents", "id-token", "attestations"):
-            self.assertEqual(jobs["candidate"]["permissions"][permission], "write")
-        self.assertEqual(jobs["candidate"]["permissions"]["actions"], "read")
+        self.assertEqual(jobs["candidate"]["permissions"], {"actions": "read", "contents": "read"})
+        self.assertEqual(jobs["attest"]["permissions"], {"contents": "read", "id-token": "write",
+                                                         "attestations": "write"})
+        self.assertEqual(jobs["verify"]["permissions"], {"contents": "read", "attestations": "read"})
+        self.assertEqual(jobs["draft"]["permissions"], {"contents": "write"})
+        self.assertEqual(jobs["attest"]["needs"], "candidate")
+        self.assertEqual(jobs["verify"]["needs"], ["candidate", "attest"])
+        self.assertEqual(jobs["draft"]["needs"], ["plan", "verify"])
+        for job in ("attest", "draft"):
+            for step in jobs[job]["steps"]:
+                self.assertNotIn("checkout", step.get("uses", ""))
+                self.assertNotIn("gradle", step.get("uses", "") + step.get("run", ""))
+        for job in ("attest", "verify", "draft"):
+            downloads = [s["with"] for s in jobs[job]["steps"] if "download-artifact@" in s.get("uses", "")]
+            self.assertEqual(len(downloads), 2 if job == "verify" else 1)
+            for download in downloads:
+                self.assertIn("needs.", download["artifact-ids"])
+                self.assertIn("|| 'missing'", download["artifact-ids"])
+                self.assertEqual(download["digest-mismatch"], "error")
         build = next(step for step in jobs["owner"]["steps"] if step.get("name") == "Build candidate owner")
         self.assertEqual(build["env"]["ORG_GRADLE_PROJECT_stageCandidate"], "true")
         upload = next(step for step in jobs["owner"]["steps"] if "upload-artifact@" in step.get("uses", ""))
         self.assertEqual(upload["with"]["path"], "build/release-owner/")
         self.assertEqual(upload["with"]["if-no-files-found"], "error")
         self.assertTrue(upload["with"]["overwrite"])
-        verification = next(step for step in steps if step.get("name") == "Verify candidate provenance")
+        verification = next(step for step in jobs["verify"]["steps"] if step.get("name") == "Verify candidate provenance")
         self.assertEqual(verification["env"]["PROVENANCE_BUNDLE"],
-                         "${{ steps.provenance.outputs.bundle-path }}")
+                         "build/provenance.jsonl")
         self.assertIn("gh release create", script("Create draft release", release))
         self.assertIn("--draft", script("Create draft release", release))
 

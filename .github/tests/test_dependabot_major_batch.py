@@ -175,14 +175,14 @@ class MetadataTest(unittest.TestCase):
                     request = urlopen.call_args.args[0]
                     self.assertEqual(request.get_header('Authorization'), 'Bearer ' + token)
 
-    def test_no_app_token_preserves_github_token_fallback(self):
+    def test_branch_token_is_required(self):
         for token in (None, ''):
             with self.subTest(token=token):
-                api = batch.GitHub(REPO, 'pr-token', token)
-                self.assertEqual(api.branch_token, 'pr-token')
+                with self.assertRaisesRegex(batch.BatchError, 'GH_BRANCH_TOKEN'):
+                    batch.GitHub(REPO, 'pr-token', token)
 
     def test_api_paginates_prs_and_commits(self):
-        api = batch.GitHub(REPO, 'test-token')
+        api = batch.GitHub(REPO, 'test-token', 'branch-token')
         for path in ['pulls?state=open&base=main', 'pulls/1/commits']:
             with self.subTest(path=path), patch.object(api, 'request', side_effect=[
                     (200, list(range(100))), (200, [100])]) as request:
@@ -464,12 +464,12 @@ class BatchTest(unittest.TestCase):
 
 
 class BatchWorkflowTest(unittest.TestCase):
-    def test_app_token_is_optional_and_scoped_to_branch_permissions_in_this_repo(self):
+    def test_app_token_is_required_and_scoped_to_branch_permissions_in_this_repo(self):
         workflow = yaml.load((ROOT / '.github/workflows/dependabot-major-batch.yml').read_text(),
                              Loader=yaml.BaseLoader)
         job = workflow['jobs']['assemble']
         token = next(s for s in job['steps'] if s.get('id') == 'branch-token')
-        self.assertEqual(token['if'], "env.BATCH_APP_CLIENT_ID != ''")
+        self.assertNotIn('if', token)
         self.assertEqual(job['env']['BATCH_APP_CLIENT_ID'], '${{ vars.DEPENDABOT_BATCH_APP_CLIENT_ID }}')
         inputs = token['with']
         self.assertEqual(inputs['owner'], '${{ github.repository_owner }}')
@@ -505,7 +505,7 @@ class BatchWorkflowTest(unittest.TestCase):
         self.assertIn("github.event.workflow_run.conclusion == 'success'", job['if'])
         self.assertIn('github.event.workflow_run.head_repository.full_name == github.repository', job['if'])
         self.assertIn("github.event.workflow_run.path == '.github/workflows/dependabot-major-batch-signal.yml'", job['if'])
-        self.assertEqual(job['permissions'], {'contents': 'write', 'pull-requests': 'write'})
+        self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'write'})
         self.assertEqual(job['steps'][0]['with'],
                          {'ref': '${{ github.workflow_sha }}', 'persist-credentials': 'false'})
         commands = '\n'.join(s.get('run', '') for s in job['steps'])
