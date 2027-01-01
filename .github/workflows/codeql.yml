@@ -40,7 +40,7 @@ jobs:
               git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- "$selector" &&
               route=$(git show "$BASE_COMMIT:$selector" | python3 -I - "$BASE_COMMIT"); then
             case "$route" in
-              forms|metadata) echo "lightweight=true"; echo "kind=$route" ;;
+              forms|metadata|tooling) echo "lightweight=true"; echo "kind=$route" ;;
               java-exempt) echo "kind=$route" ;;
             esac >> "$GITHUB_OUTPUT"
           fi
@@ -49,6 +49,8 @@ jobs:
           KIND: ${{ steps.metadata.outputs.kind }}
         run: |
           case "$KIND" in
+            tooling)
+              if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then echo 'java=false'; else echo 'java=true'; fi ;;
             forms|metadata|java-exempt) echo 'java=false' ;;
             *) echo 'java=true' ;;
           esac >> "$GITHUB_OUTPUT"

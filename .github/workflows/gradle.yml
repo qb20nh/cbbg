@@ -47,7 +47,7 @@ jobs:
               git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- "$selector" &&
               route=$(git show "$BASE_COMMIT:$selector" | python3 -I - "$BASE_COMMIT"); then
             case "$route" in
-              forms|metadata) echo "lightweight=true"; echo "kind=$route" ;;
+              forms|metadata|tooling) echo "lightweight=true"; echo "kind=$route" ;;
               java-exempt) echo "kind=$route" ;;
             esac >> "$GITHUB_OUTPUT"
           fi
@@ -73,12 +73,20 @@ jobs:
           KIND: ${{ steps.metadata.outputs.kind }}
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          if [[ "$KIND" == tooling ]]; then
+            printf '%s\n' 'matrix={"include":[]}' 'build=false' 'core=false' 'tooling=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$KIND" == forms || "$KIND" == metadata ]]; then
             if [[ "$KIND" == forms ]]; then
               (cd .github/tests && python3 -m unittest test_issue_forms.IssueFormValidationTest)
             fi
             printf '%s\n' 'matrix={"include":[]}' 'build=false' 'core=false' 'tooling=false' >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # An unavailable comparison base must select the full initial-push plan.
+          if [[ ! "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$BASE_COMMIT" HEAD; then
+            BASE_COMMIT=0000000000000000000000000000000000000000
           fi
           mkdir -p build
           ./gradlew --no-daemon "-Pbase=$BASE_COMMIT" \
