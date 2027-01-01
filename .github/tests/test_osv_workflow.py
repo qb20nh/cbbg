@@ -408,6 +408,11 @@ esac
         worker = yaml.safe_load(WORKFLOW.read_text())["jobs"]["osv-scan"]
         self.assertEqual(worker["env"]["COMPARE"], "${{ inputs.role == 'report' && (" + compare + ") }}")
         steps = {s.get("name"): s for s in worker["steps"]}
+        first = worker["steps"].index(steps["Set up dependency resolution JDKs"])
+        last = worker["steps"].index(steps["Resolve Gradle dependencies"])
+        self.assertLess(first, last)
+        for step in worker["steps"][first:last + 1]:
+            self.assertTrue(step["if"].startswith("env.COMPARE != 'true'"), step)
         self.assertEqual(worker["env"]["REVISION"],
                          "${{ inputs.role == 'baseline' && (github.event.pull_request.base.sha || "
                          "github.event.merge_group.base_sha) || github.sha }}")
