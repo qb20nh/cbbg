@@ -49,6 +49,35 @@ Workers share a queue; cache-dependent cases wait for their verified inputs, and
 result indexes are written serially. Choose a worker count that fits available
 memory, disk and GPU capacity. The default is one worker.
 
+### Rechecking a rebuilt CBBG draft
+
+Compare the two signed candidate manifests before scheduling game launches.
+Use fresh results for changed mod JARs. For an unchanged JAR, first try normal
+acceptance reuse. If only the test tooling changed, a maintainer can review
+the original evidence and replay it with the current validators.
+
+For `verifyCandidate`, `checkRelease` and `publishRelease`, pass the original
+`-PpreviousCandidate=<candidate.json>`, a local `-PacceptanceReview=<file>` and
+its independently checked `-PacceptanceReviewSha256=<digest>`. Use the normal
+`-Presults.<target>` paths for both archived and fresh results. Keep both
+original provenance bundles. Use `-PsourceRoot` for the clean tagged checkout
+when running a newer verifier.
+
+The review is a trusted local decision. Never accept one from a downloaded
+results bundle. Its JSON records the two manifest digests as `previous` and
+`candidate`. Under `targets`, include only reviewed runtime IDs. Pin the
+original launcher SHA-256 as `runner` for Forge and NeoForge, or the result
+index SHA-256 as `index` for Fabric and Quilt. Review any changed launch code,
+environment overrides and test assertions against the original logs.
+If the archived test no longer proves the required behavior, rerun it.
+
+For Fabric test changes, `test_changes` binds `drivers` and `test_dependencies`
+to pairs of original and replacement manifest entries, in that order.
+For a separately tested driver, record its exact JAR digest as `driver` and
+clean commit as `source` in `supplemental_drivers` under the exact
+`suite/profile/backend` key. Check its contents against both builds before
+including it. The verifier retains the original execution identities.
+
 ## Targets and versions
 
 Minecraft versions and loaders share one branch. `targets.json` records their

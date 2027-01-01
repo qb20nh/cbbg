@@ -155,7 +155,7 @@ def _verify_required_configuration(result, cell, requirement):
 
 
 def verify_results(index_path, target, contract_path, driver_hashes, *, metadata_path=None,
-                   driver_paths=None, test_dependencies=None, acceptance_inputs=None, **inputs):
+                   driver_paths=None, test_dependencies=None, acceptance_inputs=None, reviewed_drivers=None, **inputs):
     index_path = Path(index_path)
     required = required_runs(target, read_json(contract_path), metadata_path=metadata_path)
     def key(run):
@@ -179,6 +179,12 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
         verifier = verify_restart if requirement['restart'] else verify_run
         extra = _control_receipt_argument(index_path.parent, row, requirement['restart'], paths)
         run_inputs = dict(inputs, driver_sha256=driver_hashes[cell[0]])
+        if reviewed_drivers is not None:
+            if 'reuse' in row:
+                raise EvidenceError('Cannot chain prior receipt reuse')
+            tested = reviewed_drivers.get('/'.join(cell))
+            if tested:
+                run_inputs.update(driver_sha256=tested['driver'], source_commit=tested['source'])
         if 'reuse' in row:
             if driver_paths is None or test_dependencies is None or acceptance_inputs is None:
                 raise EvidenceError('Cached results require current test dependencies and execution inputs')
@@ -196,7 +202,7 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
             'index_sha256': digest(index_path), 'runs': results, 'releaseAcceptance': False}
 
 
-def verify_candidate_results(manifest_path, target_id, index_path):
+def verify_candidate_results(manifest_path, target_id, index_path, *, reviewed_drivers=None):
     manifest_path = Path(manifest_path)
     manifest, target, specification = client_candidate(manifest_path, target_id)
     base = manifest_path.parent
@@ -208,7 +214,7 @@ def verify_candidate_results(manifest_path, target_id, index_path):
     dependencies = read_json(checked_file(base, tests['test_dependencies'])) if 'test_dependencies' in tests else None
     result = verify_results(index_path, specification, files['contract'],
                             {suite: reference['sha256'] for suite, reference in tests['drivers'].items()},
-                            metadata_path=files['ordinary_metadata'],
+                            metadata_path=files['ordinary_metadata'], reviewed_drivers=reviewed_drivers,
                             driver_paths={suite: checked_file(base, reference) for suite, reference in tests['drivers'].items()},
                             test_dependencies=dependencies,
                             acceptance_inputs=Path(index_path).parent.parent / 'inputs.json', source_commit=manifest['commit'],

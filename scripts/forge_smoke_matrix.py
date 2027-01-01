@@ -129,7 +129,7 @@ def audit(args):
             'releaseAcceptance': False}
 
 
-def verify_candidate_matrix(manifest_path, bundle, target_id=launcher.TARGET):
+def verify_candidate_matrix(manifest_path, bundle, target_id=launcher.TARGET, *, tested_runner=None):
     manifest_path = Path(manifest_path)
     manifest_hash = digest(manifest_path)
     manifest, record, specification = client_candidate(manifest_path, target_id)
@@ -150,7 +150,7 @@ def verify_candidate_matrix(manifest_path, bundle, target_id=launcher.TARGET):
         candidate_sha256=record['artifact']['sha256'], driver_sha256=tests['drivers']['ordinary']['sha256'],
         catalog=checked_file(base, tests['catalog']), contract_path=checked_file(base, tests['contract']),
         runtime_locks={loader: checked_file(base, reference) for loader, reference in tests['runtime_locks'].items()},
-        runner_sha256=digest(launcher.__file__),
+        runner_sha256=tested_runner or digest(launcher.__file__),
     ))
     if digest(manifest_path) != manifest_hash:
         raise ValueError('Candidate manifest changed during Forge runtime validation')

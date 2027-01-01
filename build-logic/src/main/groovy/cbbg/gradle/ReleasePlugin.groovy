@@ -197,6 +197,13 @@ class ReleasePlugin implements Plugin<Project> {
                 project.logger.lifecycle('Candidate acceptance indexes: {}/<target>/results.json', output)
             }
         }
+        def acceptanceReview = {
+            if (!project.hasProperty('acceptanceReview')) {
+                return [:]
+            }
+            [file: input('acceptanceReview'), sha256: required('acceptanceReviewSha256'),
+             previous: input('previousCandidate'), verifier: project.file('scripts/publication_reuse.py')]
+        }
         task('verifyCandidate', 'Check packaged candidate and complete local runtime results.') {
             local()
             File output = input(OUTPUT_PROPERTY)
@@ -204,14 +211,14 @@ class ReleasePlugin implements Plugin<Project> {
                 throw new GradleException("Validation output already exists: ${output}. Choose a new -Poutput=<file> for this verification.")
             }
             CandidateFiles.writeNew(output, ReleaseChecks.verify(input(CANDIDATE_PROPERTY), results(), input('bundle'),
-                    source(), required('repo'), run))
+                    source(), required('repo'), run, acceptanceReview()))
         }
         ['checkRelease', 'publishRelease'].each { name ->
             task(name, name == 'checkRelease' ? 'Check a GitHub draft against local acceptance results.' :
                     'Publish a verified GitHub draft after explicit approval.') {
                 local()
                 ReleaseChecks.finalizeCandidate(input(CANDIDATE_PROPERTY), results(), source(), required('repo'),
-                        required(RELEASE), input('notes'), input(OUTPUT_PROPERTY), name == 'publishRelease', run)
+                        required(RELEASE), input('notes'), input(OUTPUT_PROPERTY), name == 'publishRelease', run, acceptanceReview())
             }
         }
         task('preparePublication', 'Check immutable release files and prepare service metadata.') {
