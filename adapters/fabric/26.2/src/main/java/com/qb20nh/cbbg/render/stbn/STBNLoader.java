@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -18,7 +17,6 @@ public class STBNLoader {
   private STBNLoader() {}
 
   private static final Path CACHE_DIR = STBNCache.CACHE_DIR;
-  private static final String HASH_FILE_FMT = STBNCache.HASH_FILE_FMT;
   private static final String IMAGE_BASE_FMT = STBNCache.IMAGE_BASE_FMT;
 
   public static NativeImage @Nullable [] loadOrGenerate(
@@ -40,6 +38,7 @@ public class STBNLoader {
       return generated;
     }
 
+    // A cache miss must request regeneration. An empty array would be uploaded as a texture.
     // skipcq: JAVA-W1066
     return null;
   }
@@ -60,24 +59,8 @@ public class STBNLoader {
 
   private static NativeImage[] loadFromCache(int w, int h, int d, long seed) {
     try {
-      if (!Files.exists(CACHE_DIR)) {
-        return new NativeImage[0];
-      }
-
-      Path hashFile = CACHE_DIR.resolve(String.format(HASH_FILE_FMT, w, h, d));
-      if (Files.isSymbolicLink(hashFile) || !Files.exists(hashFile)) {
-        return new NativeImage[0];
-      }
-
-      Map<String, String> hashes = new HashMap<>();
-      List<String> lines = Files.readAllLines(hashFile);
-      if (!NoiseCache.matchesSeed(lines, seed)) return new NativeImage[0];
-      for (String line : lines) {
-        String[] parts = line.trim().split("\\s+", 0);
-        if (parts.length >= 2) {
-          hashes.put(parts[1], parts[0]);
-        }
-      }
+      Map<String, String> hashes = NoiseCache.readHashes(CACHE_DIR, w, h, d, seed);
+      if (hashes.isEmpty()) return new NativeImage[0];
 
       NativeImage[] images = new NativeImage[d];
       for (int z = 0; z < d; z++) {
@@ -125,30 +108,8 @@ public class STBNLoader {
 
   private static void saveToCache(NativeImage[] images, int w, int h, int d, long seed) {
     try {
-      if (!Files.isDirectory(CACHE_DIR)) Files.createDirectories(CACHE_DIR);
-      StringBuilder hashContent = new StringBuilder(NoiseCache.seedHeader(seed));
-
-      for (int z = 0; z < d; z++) {
-        if (images[z] != null) {
-          String baseName = String.format(IMAGE_BASE_FMT, w, h, d, z);
-          String fileName = baseName + ".png";
-          @NonNull Path imageFile = Objects.requireNonNull(CACHE_DIR.resolve(fileName));
-
-          NoiseCache.writeEntry(imageFile, images[z]::writeToFile);
-
-          // Compute hash
-          byte[] imageBytes = Files.readAllBytes(imageFile);
-          String hash = STBNCache.calculateSHA256(imageBytes);
-
-          // Append to hash manifest format: hash filename
-          hashContent.append(hash).append("  ").append(fileName).append(System.lineSeparator());
-        }
-      }
-
-      @NonNull Path hashFile =
-          Objects.requireNonNull(CACHE_DIR.resolve(String.format(HASH_FILE_FMT, w, h, d)));
-      NoiseCache.writeEntry(hashFile, path -> Files.writeString(path, hashContent.toString()));
-
+      NoiseCache.saveFrames(
+          CACHE_DIR, w, h, d, seed, (frame, path) -> images[frame].writeToFile(path));
     } catch (IOException | NoSuchAlgorithmException e) {
       Cbbg.LOGGER.warn("Failed to save STBN cache", e);
     }

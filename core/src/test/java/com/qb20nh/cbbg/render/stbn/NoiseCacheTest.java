@@ -33,6 +33,20 @@ class NoiseCacheTest {
   }
 
   @Test
+  void sharedDirectoryAcceptsFramesButRejectsLinkedEntries() throws Exception {
+    Path shared = Files.createDirectory(directory.resolve("shared"));
+    Path link = Files.createSymbolicLink(directory.resolve("cache"), shared);
+    NoiseCache.saveFrames(
+        link, 16, 16, 8, 42L, (frame, file) -> Files.write(file, new byte[] {(byte) frame}));
+    assertTrue(
+        new NoiseCache(shared, (message, error) -> fail(message)).isCacheValid(16, 16, 8, 42L));
+    Path manifest = shared.resolve("stbn_16x16x8.sha256");
+    Path original = Files.move(manifest, directory.resolve("original"));
+    Files.createSymbolicLink(manifest, original);
+    assertTrue(NoiseCache.readHashes(link, 16, 16, 8, 42L).isEmpty());
+  }
+
+  @Test
   void failedRegenerationPreservesPreviousEntry() throws Exception {
     Path file = directory.resolve("stbn_16x16x8_0.png");
     NoiseCache.writeEntry(file, path -> Files.write(path, new byte[] {1}));
