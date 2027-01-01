@@ -167,7 +167,8 @@ class ReleaseChecks {
                         'scripts/forge_modern_smoke.py', loader == 'forge' ? 'Forge' : 'NeoForge',
                         archived ? review.targets[id].runner : null)
             } else if (loader == 'neoforge') {
-                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product)
+                verifyNeoForgeRuntime(runtime, candidate.records[id] as Map, sourceRoot, candidate.identity.product,
+                        archived ? review.targets[id].runner : null)
             }
             targets[id] = [package: packageReport, runtime: runtime]
         }
@@ -218,8 +219,9 @@ class ReleaseChecks {
         }
     }
 
-    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg') {
-        verifyInstalledRuntime(runtime, record, root, product, neoForgeRunner(product), 'NeoForge')
+    static void verifyNeoForgeRuntime(Map runtime, Map record, File root, String product = 'cbbg',
+                                      String testedRunner = null) {
+        verifyInstalledRuntime(runtime, record, root, product, neoForgeRunner(product), 'NeoForge', testedRunner)
     }
 
     private static void verifyInstalledRuntime(Map runtime, Map record, File root, String product,
