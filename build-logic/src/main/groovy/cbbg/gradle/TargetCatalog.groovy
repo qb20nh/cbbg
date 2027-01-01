@@ -167,7 +167,15 @@ class TargetCatalog {
             List<String> base = owner.minecraft.tokenize('.')
             String dependency = base.size() == 2 && base.every { it ==~ /[0-9]+/ } ?
                     ">=${owner.minecraft} <${base[0]}.${base[1].toInteger() + 1}" : null
-            if (owner.loader != FABRIC || owner.artifactOf != null || versions.isEmpty() ||
+            boolean forgeFamily = owner.loader in ['forge', 'neoforge'] &&
+                    owner.buildProfile == owner.loader + '-modern'
+            if (forgeFamily) {
+                dependency = null
+                if (versions.any { !(it instanceof String) || byId[it + '-' + owner.loader]?.artifactOf != owner.id }) {
+                    throw new IllegalArgumentException('Missing shared patch runtime: ' + owner.id)
+                }
+            }
+            if ((!forgeFamily && owner.loader != FABRIC) || owner.artifactOf != null || versions.isEmpty() ||
                     owner.minecraftDependency != dependency ||
                     versions.size() != versions.toSet().size() ||
                     versions.any { !(it instanceof String) ||
@@ -183,10 +191,11 @@ class TargetCatalog {
             boolean sameMinecraft = owner != null && owner.minecraft == target.minecraft
             boolean compatiblePatch = owner != null && owner.compatibleMinecraft instanceof List &&
                     owner.compatibleMinecraft.contains(target.minecraft) && owner.java == target.java
-            boolean quiltAlias = target.loader == 'quilt' && (sameMinecraft || compatiblePatch)
-            boolean fabricAlias = target.loader == FABRIC && compatiblePatch
+            boolean quiltAlias = owner?.loader == FABRIC && target.loader == 'quilt' && (sameMinecraft || compatiblePatch)
+            boolean patchAlias = compatiblePatch && target.loader == owner.loader &&
+                    target.buildProfile == owner.buildProfile
             if (owner == null || owner.is(target) || owner.artifactOf != null ||
-                    owner.loader != FABRIC || !(quiltAlias || fabricAlias) ||
+                    !(quiltAlias || patchAlias) ||
                     owner.java > target.java ||
                     owner.renderer != target.renderer || owner.projectionApi != target.projectionApi ||
                     owner.backends.toSet() != target.backends.toSet()) {
