@@ -286,8 +286,9 @@ CurseForge uploads. The publisher uses tools from its workflow revision and
 source from the release tag. It verifies an immutable release and uploads its existing JARs. Modrinth
 retries compare remote metadata and file hashes. For each Minecraft artifact,
 CurseForge uploads the mod, saves its ID, then uploads its sources and evidence
-as attachments. New uploads request manual release for each file. Check all
-three files in the CurseForge dashboard before releasing them. Standalone
+as attachments. CurseForge publishes each new file automatically after approval.
+Resuming an upload preserves its original release settings. Release any files
+marked Pending Release in the CurseForge dashboard. Standalone
 library and utilities files stay on GitHub.
 
 ### Storefront credentials
