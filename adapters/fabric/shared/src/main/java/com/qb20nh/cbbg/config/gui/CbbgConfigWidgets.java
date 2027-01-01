@@ -193,9 +193,9 @@ final class CbbgConfigWidgets {
     y += 24;
 
     // 5. Seed Input
-    seedEdit =
-        new EditBox(
-            this.font, cx - 100 + 40, y, 160, 20, Text.translatable("cbbg.config.seed.label"));
+    Component seedLabel = Text.translatable("cbbg.config.seed.label");
+    int seedOffset = Math.max(40, font.width(seedLabel.copy().append(":")) + 4);
+    seedEdit = new EditBox(font, cx - 100 + seedOffset, y, 200 - seedOffset, 20, seedLabel);
     seedEdit.setValue(Objects.requireNonNull(Long.toString(CbbgConfig.get().stbnSeed())));
     WidgetPlatform.tooltip(seedEdit, TOOLTIP_STBN_SEED);
     this.add(seedEdit);

@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 @NullMarked
 final class NotificationPlatform {
@@ -18,6 +19,10 @@ final class NotificationPlatform {
 
   static void toast(Component title, Component message) {
     SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), toastId, title, message);
+  }
+
+  static @Nullable SystemToast currentToast() {
+    return Minecraft.getInstance().gui.toastManager().getToast(SystemToast.class, toastId);
   }
 
   static void hideToast() {

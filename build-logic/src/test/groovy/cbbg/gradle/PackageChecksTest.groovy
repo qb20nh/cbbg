@@ -358,7 +358,7 @@ class PackageChecksTest {
                 'version="${version}"\nloaderVersion="[${loader_major},)"\nforge="${forge_range}"\nminecraft="${minecraft_range}"\n')
         String version = '1.5.1+mc1.20.1-forge'
         byte[] processed = ('version="' + version + '"\nloaderVersion="[47,)"\n' +
-                'forge="[47.1.106],[47.4.23,)"\nminecraft="[1.20.1,1.20.2)"\n').getBytes('UTF-8')
+                'forge="[47.1.106],[47.4.23,)"\nminecraft="[1.20.1]"\n').getBytes('UTF-8')
         String nested = 'META-INF/jarjar/' + extras.name
         Map entries = s.binary.findAll { it.key != 'fabric.mod.json' } + [
                 (metadata): processed, 'example/Client.class': header(61),
