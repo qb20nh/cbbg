@@ -7,7 +7,7 @@ import java.util.zip.ZipOutputStream
 /** Small synthetic archives for packaging and release-tool tests. */
 class CandidateFixture {
     static Map create(File directory, boolean implemented = true, boolean withSbom = false,
-                      String minecraft = '26.3', String minecraftDependency = null, String loader = 'fabric') {
+                      String minecraft = '26.3', String minecraftDependency = null, String loader = 'fabric', List patches = []) {
         File root = new File(directory, 'source')
         File bundle = new File(directory, 'candidate')
         root.mkdirs()
@@ -27,6 +27,7 @@ class CandidateFixture {
         if (minecraftDependency != null) {
             target.minecraftDependency = minecraftDependency
         }
+        if (patches) target.compatibleMinecraft = patches
         Map catalog = [schema: 1, ciTargets: [target.id], targets: [target],
                        projects: [modrinth: 'UBlXUQbC', curseforge: '1408371']]
         new File(root, 'gradle.properties').text = 'mod_version=1.4.0\narchives_base_name=cbbg\nmodrinth_project_id=UBlXUQbC\ncurseforge_project_id=1408371\n'
@@ -45,7 +46,7 @@ class CandidateFixture {
         }
         def metadata = [schemaVersion: 1, id: 'cbbg', version: version, environment: 'client',
                         entrypoints: [(legacy ? 'preLaunch' : 'client'): ['example.Client']], mixins: ['cbbg.mixins.json'],
-                        depends: [fabricloader: '>=' + target.dependencies.loader, minecraft: minecraftDependency ?: minecraft,
+                        depends: [fabricloader: '>=' + target.dependencies.loader, minecraft: patches ? [minecraft] + patches : (minecraftDependency ?: minecraft),
                                   java: '>=' + target.java]]
         metadata.depends.putAll(legacy ? ['legacy-fabric-resource-loader-v1': '>=2.3.2'] : ['fabric-api': '*'])
         def mixins = [required: true, 'package': 'example', compatibilityLevel: 'JAVA_' + target.java, client: ['Mixin']]
