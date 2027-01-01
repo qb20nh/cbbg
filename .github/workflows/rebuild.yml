@@ -1,0 +1,39 @@
+name: Rebuild candidate JARs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [26.3-fabric, 26.3-neoforge, 1.12.2-forge]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            8.0.512+9
+            25
+      - name: Rebuild from clean checkouts with independent Gradle homes
+        env:
+          TARGET: ${{ matrix.target }}
+        run: python3 scripts/rebuild_jars.py "$TARGET" "$RUNNER_TEMP/rebuilt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: rebuilt-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/rebuilt/*.jar
+            ${{ runner.temp }}/rebuilt/rebuild.json
+          if-no-files-found: error
+          retention-days: 14
