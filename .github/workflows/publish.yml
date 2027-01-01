@@ -380,7 +380,8 @@ jobs:
           additional_files: ${{ steps.curseforge_main_plan.outputs.additional_files }}
           parent_file_id: ${{ steps.curseforge_main_plan.outputs.parent_file_id }}
           receipt: ${{ steps.curseforge_main_plan.outputs.receipt }}
-          manual_release: ${{ steps.curseforge_main_plan.outputs.manual_release }}
+          # Only the dry run combines a new main file and attachments. The action rejects false for that shape.
+          manual_release: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.curseforge_main_plan.outputs.receipt == '' && 'auto' || steps.curseforge_main_plan.outputs.manual_release }}
           game_versions: ${{ steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.publication.outputs.cf_game_versions || '' }}
           release_type: ${{ steps.publication.outputs.cf_release_type }}
           display_name: ${{ steps.curseforge_main_plan.outputs.display_name }}
@@ -509,7 +510,7 @@ jobs:
           if [[ "$RELEASE_MODE" == 'true' ]]; then
             echo "CurseForge accepted files with manual release requested. Check the mod and its attachments in the dashboard before releasing them." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$RELEASE_MODE" == 'false' ]]; then
-            echo "Resumed a previous upload configured for automatic publication after approval." >> "$GITHUB_STEP_SUMMARY"
+            echo "CurseForge accepted files for automatic publication after approval." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Resumed the previous upload with its original release settings. Previously held files still need dashboard release." >> "$GITHUB_STEP_SUMMARY"
           fi

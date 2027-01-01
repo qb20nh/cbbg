@@ -126,7 +126,7 @@ class CurseForgeUploads {
          display_name: parent ? new File(files.first()).name : record.curseforge.display_name,
          receipt: receipt]
         // A receipt binds the original upload policy. An unattempted plan does not.
-        result.manual_release = receipt ? (previousPlan.manual_release ?: 'auto') : 'true'
+        result.manual_release = receipt ? (previousPlan.manual_release ?: 'auto') : 'false'
         if (confirmedUnattempted) {
             result.confirmed_unattempted = true
         }
