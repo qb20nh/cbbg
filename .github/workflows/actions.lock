@@ -43,6 +43,10 @@ workflows:
         - 'actions/upload-artifact@v7'
         - 'gradle/actions@v6.5.0'
         - 'qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d'
+    '.github/workflows/rebuild.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+        - 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880'
+        - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@v4'
         - 'actions/checkout@v7'
@@ -98,6 +102,11 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
+    'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880':
+        ref: 'v6.3.0'
+        commit: 'sha1-d1374f8ac74474200d16ef8ecee22c7ae7a51880'
+        owner_id: 44036562
+        repo_id: 196057608
     'actions/setup-java@v6.3.0':
         ref: 'v6.3.0'
         commit: 'sha1-d1374f8ac74474200d16ef8ecee22c7ae7a51880'
