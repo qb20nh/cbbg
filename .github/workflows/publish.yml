@@ -529,6 +529,18 @@ jobs:
             build/publishing/**/modrinth-plan.json
             build/publishing/**/modrinth-result.json
 
+      - name: Check public CurseForge file headers
+        if: ${{ !inputs.dry_run && inputs.services != 'modrinth' }}
+        run: |
+          status=0
+          python3 .github/scripts/curseforge_etag.py build release-assets || status=$?
+          if [[ "$status" == 2 ]]; then
+            echo "::warning::Some public headers are unavailable or inconclusive. Recheck the saved receipts after moderation without uploading again."
+          elif [[ "$status" != 0 ]]; then
+            echo "::error::CurseForge verification failed. Inspect the saved receipts before taking any upload action."
+            exit 1
+          fi
+
   confirm-draft:
     needs: [draft, publish]
     if: ${{ inputs.dry_run && github.ref == 'refs/heads/main' && needs.draft.outputs.snapshot != '' }}

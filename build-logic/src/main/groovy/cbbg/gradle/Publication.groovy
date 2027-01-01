@@ -395,10 +395,16 @@ class Publication {
                 else if (kind == EVIDENCE && uploadedVersionId == null) {
                     fileTypes = [null, 'signature']
                 }
-                if (item.hashes?.sha512 != sha512 || item.primary != (kind == ARTIFACT) ||
-                        !fileTypes.contains(item.file_type)) {
-                    throw new GradleException('Existing Modrinth file differs from candidate: ' + kind)
+                String label = "Modrinth ${expected.release}"
+                if (item.hashes?.sha512 != sha512) {
+                    String remoteHash = item.hashes?.sha512 ==~ /[0-9a-fA-F]{128}/ ? item.hashes.sha512 : 'missing or invalid'
+                    throw new GradleException("${label} file differs from candidate: ${file.name} " +
+                            "(SHA-512 expected ${sha512}, actual ${remoteHash})")
                 }
+                if (item.primary != (kind == ARTIFACT) || !fileTypes.contains(item.file_type)) {
+                    throw new GradleException("${label} file differs from candidate: ${file.name} (primary flag or file type)")
+                }
+                Logging.getLogger(Publication).lifecycle('{} {} SHA-512 matched: {}', label, file.name, sha512)
             }
             if (!(existing.id instanceof String) || !(existing.id ==~ /[A-Za-z0-9]+/)) {
                 throw new GradleException('Invalid Modrinth version ID')
