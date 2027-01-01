@@ -1,0 +1,120 @@
+name: CodeQL evaluator benchmark
+
+on:
+  push:
+    branches: [bench/codeql-evaluator-249]
+
+concurrency: codeql-evaluator-249
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  java-batches:
+    name: Benchmark Java batch ${{ matrix.batch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        batch: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up build toolchains
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          # The newer 8u514 download failed checksum verification.
+          java-version: |
+            8.0.512+9
+            17
+            21
+            25
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+      - name: Configure Maven Central mirror
+        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-home-cache-strict-match: true
+          cache-read-only: true
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/forge_gradle
+            caches/minecraftforge/forgegradle/mavenizer/caches
+            caches/neoformruntime
+      - name: Identify Forge preparations in this batch
+        id: forge
+        env:
+          BATCH: ${{ matrix.batch }}
+        run: |
+          ./gradlew --no-daemon planCodeql -PcodeqlLegacyTarget=26.2-fabric -Poutput=build/codeql-plan.json
+          targets=$(jq -er --argjson n "$BATCH" 'select(length == 4 and (add | unique | length) == 30) | .[$n-1] | join(",")' build/codeql-plan.json)
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/forge_cache.py keys "$targets" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/gradle_modules.py key java "$targets" >> "$GITHUB_OUTPUT"
+      - name: Restore immutable Gradle modules
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.java }}
+          path: ~/.cache/cbbg-modules
+      - name: Verify Gradle modules before use
+        id: import_modules
+        if: steps.modules.outputs.cache-hit == 'true'
+        env:
+          MODULE_KEY: ${{ steps.forge.outputs.java }}
+        run: python3 .github/scripts/gradle_modules.py restore java >> "$GITHUB_OUTPUT"
+      - name: Restore Forge preparation one
+        id: forge_one
+        if: steps.forge.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+      - name: Restore Forge preparation two
+        id: forge_two
+        if: steps.forge.outputs.key2 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.forge.outputs.key2 }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key2 }}
+      - name: Import verified Forge preparations
+        env:
+          FIRST: ${{ steps.forge_one.outputs.cache-hit == 'true' && steps.forge.outputs.key || '' }}
+          SECOND: ${{ steps.forge_two.outputs.cache-hit == 'true' && steps.forge.outputs.key2 || '' }}
+        run: python3 .github/scripts/forge_cache.py restore "$FIRST" "$SECOND"
+      - name: Install CodeQL CLI
+        id: codeql
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEQL_BUNDLE_VERSION: 2.27.1
+          CODEQL_BUNDLE_SHA256: 7b6bde03f722503199b3f937548caa48c09f252323d96bfbc2acce974bf8b6db
+        run: |
+          bundle="codeql-bundle-java-linux64.tar.zst"
+          install_dir="$RUNNER_TEMP/cbbg-codeql"
+          mkdir -p "$install_dir"
+          gh release download "codeql-bundle-v$CODEQL_BUNDLE_VERSION" \
+            --repo github/codeql-action --pattern "$bundle" --dir "$install_dir"
+          printf '%s  %s\n' "$CODEQL_BUNDLE_SHA256" "$install_dir/$bundle" | sha256sum --check
+          tar --zstd -xf "$install_dir/$bundle" -C "$install_dir"
+          rm "$install_dir/$bundle"
+          "$install_dir/codeql/codeql" version
+          printf 'codeql-path=%s\n' "$install_dir/codeql/codeql" >> "$GITHUB_OUTPUT"
+      - name: Compare Java scan times and verify matching coverage
+        env:
+          CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
+          BATCH: ${{ matrix.batch }}
+          TARGETS: ${{ steps.forge.outputs.targets }}
+        run: |
+          lscpu --extended=CPU,CORE,SOCKET,ONLINE
+          free -m
+          df -h .
+          python3 .github/scripts/codeql_benchmark.py
