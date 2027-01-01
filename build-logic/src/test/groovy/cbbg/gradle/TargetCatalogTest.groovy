@@ -264,6 +264,9 @@ class TargetCatalogTest {
         Map data = copyData()
         target(data, '26.4.1-forge').artifactOf = '26.4-neoforge'
         rejects(data, 'shared patch runtime')
+        data = copyData()
+        target(data, '26.4.1-neoforge').implemented = false
+        rejects(data, 'shared patch runtime')
     }
 
     @Test

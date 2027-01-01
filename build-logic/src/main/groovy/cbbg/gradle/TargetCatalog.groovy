@@ -165,22 +165,22 @@ class TargetCatalog {
             }
             List versions = owner.compatibleMinecraft instanceof List ? owner.compatibleMinecraft : []
             List<String> base = owner.minecraft.tokenize('.')
-            String dependency = base.size() == 2 && base.every { it ==~ /[0-9]+/ } ?
+            String dependency = owner.loader == FABRIC && base.size() == 2 && base.every { it ==~ /[0-9]+/ } ?
                     ">=${owner.minecraft} <${base[0]}.${base[1].toInteger() + 1}" : null
             boolean forgeFamily = owner.loader in ['forge', 'neoforge'] &&
                     owner.buildProfile == owner.loader + '-modern'
-            if (forgeFamily) {
-                dependency = null
-                if (versions.any { !(it instanceof String) || byId[it + '-' + owner.loader]?.artifactOf != owner.id }) {
-                    throw new IllegalArgumentException('Missing shared patch runtime: ' + owner.id)
-                }
-            }
             if ((!forgeFamily && owner.loader != FABRIC) || owner.artifactOf != null || versions.isEmpty() ||
                     owner.minecraftDependency != dependency ||
                     versions.size() != versions.toSet().size() ||
                     versions.any { !(it instanceof String) ||
                             !(it ==~ /${java.util.regex.Pattern.quote(owner.minecraft)}\.[0-9]+/) }) {
                 throw new IllegalArgumentException('Invalid compatible Minecraft versions: ' + owner.id)
+            }
+            if (forgeFamily && versions.any { version ->
+                Map runtime = byId[version + '-' + owner.loader]
+                runtime?.artifactOf != owner.id || (owner.implemented && !runtime.implemented)
+            }) {
+                throw new IllegalArgumentException('Missing shared patch runtime: ' + owner.id)
             }
         }
         for (Map target : data.targets) {
