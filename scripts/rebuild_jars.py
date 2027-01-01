@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -58,11 +59,13 @@ def rebuild(target, commit, destination, product, project, task, jdks):
         gradle.mkdir(parents=True)
         env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ') if key in os.environ}
         env.update(HOME=str(home), GRADLE_USER_HOME=str(gradle), JAVA_HOME=str(jdks['25']),
-                   JAVA_TOOL_OPTIONS='-Duser.home=' + str(home))
-        # The root task starts a second Gradle process for the selected loader.
-        env['ORG_GRADLE_PROJECT_org.gradle.java.installations.auto-detect'] = 'false'
-        env['ORG_GRADLE_PROJECT_org.gradle.java.installations.auto-download'] = 'false'
-        env['ORG_GRADLE_PROJECT_org.gradle.java.installations.fromEnv'] = 'JAVA_HOME_8_X64,JAVA_HOME_25_X64'
+                   JAVA_TOOL_OPTIONS=shlex.quote('-Duser.home=' + str(home)))
+        # Shells can drop environment names containing dots before Gradle starts.
+        (gradle / 'gradle.properties').write_text(
+            'org.gradle.java.installations.auto-detect=false\n'
+            'org.gradle.java.installations.auto-download=false\n'
+            'org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_25_X64\n'
+        )
         for version, path in jdks.items():
             env['JAVA_HOME_' + version + '_X64'] = str(path)
         args = ['./gradlew', '--no-daemon', '--no-build-cache', '--max-workers=1',

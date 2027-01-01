@@ -17,8 +17,9 @@ python3 scripts/rebuild_jars.py "$target" "build/local-$target" \
   --reference "build/rebuilt-$target/rebuild.json"
 ```
 
-Each build starts in a fresh checkout and empty home with the build cache
-disabled. The script uses the committed Gradle wrappers, dependency locks and
+Each build starts in a fresh checkout with the build cache disabled. The new
+Gradle home contains only toolchain settings that select the two supplied JDKs
+and disable automatic JDK discovery and downloads. The script uses the committed Gradle wrappers, dependency locks and
 version properties. The report records the revision, commands, JDK versions
 and SHA-256 of each final binary. Modern targets rebuild the standalone library
 separately and check the exact bytes embedded in the mod. No signatures or

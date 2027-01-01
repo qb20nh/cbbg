@@ -50,10 +50,18 @@ class RebuildTests(unittest.TestCase):
         subprocess.run([git_executable(), 'init', '-q'], cwd=repo, check=True)
         wrapper = repo / 'gradlew'
         wrapper.write_text(f"""#!/usr/bin/env python3
-import hashlib, json, os, subprocess, sys
+import hashlib, json, os, shlex, subprocess, sys
 from pathlib import Path
 assert '--no-build-cache' in sys.argv
-assert not list(Path(os.environ['GRADLE_USER_HOME']).iterdir())
+assert shlex.split(os.environ['JAVA_TOOL_OPTIONS']) == ['-Duser.home=' + str(Path.home())]
+gradle = Path(os.environ['GRADLE_USER_HOME'])
+assert list(gradle.iterdir()) == [gradle / 'gradle.properties']
+assert (gradle / 'gradle.properties').read_text().splitlines() == [
+    'org.gradle.java.installations.auto-detect=false',
+    'org.gradle.java.installations.auto-download=false',
+    'org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_25_X64',
+]
+assert all(Path(os.environ[name]).is_dir() for name in ('JAVA_HOME_8_X64', 'JAVA_HOME_25_X64'))
 assert not Path('build').exists()
 assert not Path('untracked').exists()
 assert not (Path.home() / '.m2').exists()
@@ -73,8 +81,10 @@ data = dict(product='cbbg', target='1.12.2-forge', source_dirty=False,
                         'commit', '--no-gpg-sign', '-qm', 'fixture'], cwd=repo, check=True)
         commit = subprocess.check_output([git_executable(), 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
         (repo / 'untracked').touch()
+        output = self.root / 'rebuild output'
+        output.mkdir()
         with patch('rebuild_jars.ROOT', repo):
             for _ in range(2):
-                path, _args = rebuild('1.12.2-forge', commit, self.root, 'cbbg', '.',
+                path, _args = rebuild('1.12.2-forge', commit, output, 'cbbg', '.',
                                       'candidateBuildOutputs', {'8': self.root, '25': self.root})
                 self.assertEqual(b'test', path.read_bytes())
