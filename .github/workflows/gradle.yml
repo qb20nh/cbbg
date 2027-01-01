@@ -33,43 +33,50 @@ jobs:
           621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar
           55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c  build-config/forge-classic/gradle/wrapper/gradle-wrapper.jar
           EOF
-      - name: Detect issue form changes
-        id: forms
+      - name: Detect lightweight metadata changes
+        id: metadata
         if: ${{ !startsWith(github.head_ref, 'automation/dependabot-major-batch/') }}
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
         run: |
-          # Only invoke the selector when everything outside the form YAML is unchanged.
-          if [[ -n "$BASE_COMMIT" ]] &&
-              git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- . \
-                ':(exclude,glob).github/ISSUE_TEMPLATE/*.yml' &&
-              python3 -I .github/scripts/issue_forms_only.py "$BASE_COMMIT"; then
-            echo 'only=true' >> "$GITHUB_OUTPUT"
+          # Never run a selector supplied or modified by the proposed changes.
+          selector=.github/scripts/ci_metadata.py
+          if [[ "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] &&
+              git merge-base --is-ancestor "$BASE_COMMIT" HEAD &&
+              git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- "$selector" &&
+              route=$(git show "$BASE_COMMIT:$selector" | python3 -I - "$BASE_COMMIT"); then
+            case "$route" in
+              forms|metadata) echo "lightweight=true"; echo "kind=$route" ;;
+              java-exempt) echo "kind=$route" ;;
+            esac >> "$GITHUB_OUTPUT"
           fi
       - name: Set up build Java 25
-        if: steps.forms.outputs.only != 'true'
+        if: steps.metadata.outputs.lightweight != 'true'
         uses: actions/setup-java@v6.3.0
         with:
           java-version: '25'
           distribution: temurin
       - name: Configure Maven Central mirror
-        if: steps.forms.outputs.only != 'true'
+        if: steps.metadata.outputs.lightweight != 'true'
         run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
       - uses: gradle/actions/setup-gradle@v6.5.0
-        if: steps.forms.outputs.only != 'true'
+        if: steps.metadata.outputs.lightweight != 'true'
         with:
           gradle-home-cache-strict-match: true
       - name: Install issue form validator dependencies
-        if: steps.forms.outputs.only == 'true'
+        if: steps.metadata.outputs.kind == 'forms'
         run: python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
       - name: Select catalog targets
         id: targets
         env:
-          FORMS_ONLY: ${{ steps.forms.outputs.only }}
+          KIND: ${{ steps.metadata.outputs.kind }}
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ "$FORMS_ONLY" == true ]]; then
-            (cd .github/tests && python3 -m unittest test_issue_forms.IssueFormValidationTest)
+          if [[ "$KIND" == forms || "$KIND" == metadata ]]; then
+            if [[ "$KIND" == forms ]]; then
+              (cd .github/tests && python3 -m unittest test_issue_forms.IssueFormValidationTest)
+            fi
             printf '%s\n' 'matrix={"include":[]}' 'build=false' 'core=false' 'tooling=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -107,7 +114,7 @@ jobs:
           ' <<< "$MATRIX")
           printf 'matrix=%s\nparallelism=%s\n' "$matrix" "$PARALLELISM" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
-        if: steps.forms.outputs.only != 'true'
+        if: steps.metadata.outputs.lightweight != 'true'
         with:
           name: change-impact
           path: build/change-impact.json

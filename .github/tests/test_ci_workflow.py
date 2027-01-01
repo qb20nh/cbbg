@@ -40,40 +40,14 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(triggers["push"]["paths-ignore"], [
             ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml",
         ])
-        command = next(step["run"] for step in jobs["changes"]["steps"] if step.get("id") == "scope")
-        with tempfile.TemporaryDirectory() as directory:
-            def commit(path):
-                file = Path(directory, path)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text("test")
-                subprocess.run(["git", "add", "."], cwd=directory, check=True)
-                subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
-                                "commit", "--no-gpg-sign", "-qm", "test"], cwd=directory, check=True)
-
-            subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
-            commit("src/Original.java")
-            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
-            output = Path(directory, ".git/output")
-
-            def scope(before):
-                output.write_text("")
-                subprocess.run(["bash", "-ec", command], cwd=directory, check=True,
-                               env=dict(os.environ, BASE_COMMIT=before, GITHUB_OUTPUT=str(output)))
-                return output.read_text().strip()
-
-            for path in ["README.md", "docs/badges/forge.svg", "docs/guide/setup.md",
-                         "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
-                         ".github/workflows/actions.lock", ".github/workflows/verify-actions-lock.yml"]:
-                commit(path)
-                self.assertEqual(scope(base), "java=false", path)
-            self.assertEqual(scope(""), "java=true")  # Scheduled scan
-            Path(directory, "src/Original.java").rename(Path(directory, "docs/moved.md"))
-            commit("docs/moved.md")
-            self.assertEqual(scope(base), "java=true")
-            commit("src/Original.java")
-            self.assertEqual(scope(base), "java=false")
-            commit("docs/Example.java")
-            self.assertEqual(scope(base), "java=true")
+        scope = next(step for step in jobs["changes"]["steps"] if step.get("id") == "scope")
+        for kind in ("forms", "metadata", "java-exempt", "", "unexpected"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory, "outputs")
+                subprocess.run(["bash", "-ec", scope["run"]], check=True,
+                               env=dict(os.environ, KIND=kind, GITHUB_OUTPUT=str(output)))
+                expected = "java=true" if kind in ("", "unexpected") else "java=false"
+                self.assertEqual(output.read_text().strip(), expected)
 
     def test_plan_writes_impact_report_and_github_outputs(self):
         command = script("Select catalog targets", WORKFLOW)
