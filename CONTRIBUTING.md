@@ -290,6 +290,24 @@ as attachments. New uploads request manual release for each file. Check all
 three files in the CurseForge dashboard before releasing them. Standalone
 library and utilities files stay on GitHub.
 
+### Recheck public CurseForge files
+
+After upload, the publisher checks the public file sizes and ETags using HTTP
+`HEAD`. A match means the size and MD5-shaped ETag agree with the verified
+local file. This check cannot establish authenticity or replace SHA-256 verification.
+
+If moderation or CDN propagation delays availability, download the target’s
+`publication-*` workflow artifact. Run the following with the extracted receipt
+directory and the verified release files, including the evidence ZIP.
+
+```sh
+python3 .github/scripts/curseforge_etag.py path/to/receipts path/to/release-assets
+```
+
+Exit code 0 means all headers matched. Code 2 means at least one file could
+not be checked. Investigate any mismatch or invalid receipt before retrying.
+This command never uploads files.
+
 ### Storefront credentials
 
 Configure the **build and publish** GitHub environment. Store tokens as secrets
