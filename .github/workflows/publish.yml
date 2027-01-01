@@ -21,6 +21,11 @@ on:
           - both
           - modrinth
           - curseforge
+      targets:
+        description: "Comma-separated JAR owner IDs, e.g. 26.2-neoforge. Leave blank for all."
+        required: false
+        default: ""
+        type: string
       curseforge_resume_run:
         description: "Previous Publish run containing CurseForge receipts; required when resuming accepted files"
         required: false
@@ -96,7 +101,7 @@ jobs:
     environment: "build and publish"
     outputs:
       snapshot: ${{ needs.draft.outputs.snapshot }}
-      matrix: ${{ steps.publication.outputs.matrix }}
+      matrix: ${{ steps.selection.outputs.matrix }}
       digest: ${{ steps.publication.outputs.digest }}
     steps:
       - name: Require a new dispatch for CurseForge retries
@@ -207,6 +212,25 @@ jobs:
             -Poutput=build/publication.json "-PgithubOutput=$GITHUB_OUTPUT" \
             "-Pservices=$SERVICES" "-PdryRun=$DRY_RUN" preparePublication
 
+      - name: Select publication targets
+        id: selection
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          jq -e --arg requested "$TARGETS" '
+            [.records[].targets[0]] as $owners |
+            if $requested == "" then .
+            else
+              ($requested | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $ids |
+              if ($ids - $owners | length) > 0 or ($ids | unique | length) != ($ids | length)
+              then error("Expected unique JAR owner IDs from: " + ($owners | join(", ")))
+              else .records |= map(select(.targets[0] as $owner | $ids | index($owner) != null))
+              end
+            end | select(.records | length > 0)
+          ' build/publication.json > build/selected-owners.json
+          matrix=$(jq -c '{target: [.records[].targets[0]]}' build/selected-owners.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
       - name: Restore CurseForge upload receipts
         if: inputs.services != 'modrinth'
         env:
@@ -234,7 +258,7 @@ jobs:
           RESUME_RUN: ${{ inputs.curseforge_resume_run }}
           UNATTEMPTED_TARGETS: ${{ inputs.curseforge_unattempted_targets }}
         run: |
-          ./gradlew --no-daemon -PpublicationMetadata=build/publication.json \
+          ./gradlew --no-daemon -PpublicationMetadata=build/selected-owners.json \
             -PcurseforgeReceipts=build/curseforge-receipts -Passets=release-assets \
             -PcurseforgeResumeJobs=build/curseforge-resume-jobs.json \
             "-PcurseforgeResumeRun=$RESUME_RUN" "-PcurseforgeUnattemptedTargets=$UNATTEMPTED_TARGETS" \
@@ -253,7 +277,7 @@ jobs:
     environment: "build and publish"
     strategy:
       fail-fast: false
-      max-parallel: 16
+      max-parallel: ${{ inputs.dry_run && 4 || 1 }}
       matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
     steps:
       - name: Require a new dispatch for CurseForge retries
@@ -343,7 +367,7 @@ jobs:
       - name: Validate CurseForge files without uploading
         if: inputs.services != 'modrinth'
         id: curseforge_validation
-        uses: qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97
+        uses: qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d # v4.2.1
         with:
           dry_run: 'true'
           minecraft_project_type: mod
@@ -404,7 +428,7 @@ jobs:
       - name: Upload main file to CurseForge
         if: ${{ !inputs.dry_run && inputs.services != 'modrinth' && steps.curseforge_main_plan.outputs.parent_file_id == '' && steps.curseforge_main_plan.outputs.receipt == '' }}
         id: curseforge_main_upload
-        uses: qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97
+        uses: qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d # v4.2.1
         with:
           dry_run: ${{ inputs.dry_run }}
           token: ${{ secrets.CF_API_TOKEN }}
@@ -453,7 +477,7 @@ jobs:
       - name: Upload to CurseForge
         if: ${{ !inputs.dry_run && inputs.services != 'modrinth' }}
         id: curseforge_upload
-        uses: qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97
+        uses: qb20nh/curseforge-upload@9033131d9a278bcd4bea8297e971231626e6248d # v4.2.1
         with:
           dry_run: ${{ inputs.dry_run }}
           token: ${{ secrets.CF_API_TOKEN }}
