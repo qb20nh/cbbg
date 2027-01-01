@@ -9,7 +9,7 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 - On Minecraft 26.4 and 26.4.1, choose the 26.4 download for your loader. Forge and NeoForge each have one file that works on both versions.
 
 ### Fixed
-
+- Clearing CBBG’s noise cache now leaves unrelated files and symbolic links alone.
 - Minecraft 1.18.2 now starts with Quilt Loader and Quilted Fabric API. If you already use standalone Fabric API, you can keep it.
 - CBBG now corrects invalid noise settings without resetting your other preferences. For example, a noise size of 127 becomes 64.
 - Corrected translations in the settings screen and command help. `/cbbg stbn` now lists the allowed sizes and depths and explains that the seed must be an integer.

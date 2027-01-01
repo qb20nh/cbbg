@@ -105,6 +105,15 @@ class FabricSourcesTest {
         }
     }
 
+    @Test void selectsOneSharedNoiseCacheForEveryModernAdapter() {
+        TargetCatalog catalog = TargetCatalog.read(new File('../targets.json'))
+        String cache = 'adapters/fabric/shared/src/main/java/com/qb20nh/cbbg/render/stbn/STBNCache.java'
+        catalog.artifacts().findAll { it.buildProfile in ['fabric-modern', 'fabric-upstream'] }.each { target ->
+            Map layout = FabricSources.layout(target, target)
+            assertEquals(1, layout.main.java.count { FabricSources.contains(it, cache) }, target.id)
+        }
+    }
+
     @Test void selectsTheSharedOrdinaryFixturesForGl3() {
         Map target = [id: '1.21.1-fabric', minecraft: '1.21.1', renderer: 'gl3',
                       buildProfile: 'fabric-modern', java: 21,
