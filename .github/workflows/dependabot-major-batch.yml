@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
     env:
       BATCH_APP_CLIENT_ID: ${{ vars.DEPENDABOT_BATCH_APP_CLIENT_ID }}
@@ -46,7 +46,6 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
       - name: Create repository-scoped branch token
         id: branch-token
-        if: env.BATCH_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ env.BATCH_APP_CLIENT_ID }}
