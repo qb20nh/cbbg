@@ -19,287 +19,48 @@ permissions:
   contents: read
 
 jobs:
-  osv-scan:
-    runs-on: ubuntu-latest
+  resolve-current:
+    if: &comparison github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    uses: ./.github/workflows/osv-worker.yml
+    with:
+      role: current
+
+  resolve-baseline:
+    if: *comparison
+    uses: ./.github/workflows/osv-worker.yml
+    with:
+      role: baseline
+
+  report:
+    needs: [resolve-current, resolve-baseline]
+    if: always() && !cancelled()
     permissions:
+      actions: read
       contents: read
       security-events: write
+    uses: ./.github/workflows/osv-worker.yml
+    with:
+      role: report
+      current: ${{ needs.resolve-current.outputs.artifact }}
+      baseline: ${{ needs.resolve-baseline.outputs.artifact }}
+      current-attempt: ${{ needs.resolve-current.outputs.attempt }}
+      baseline-attempt: ${{ needs.resolve-baseline.outputs.attempt }}
+
+  # Preserve the exact required status even if a called workflow fails or skips.
+  osv-scan:
+    needs: [resolve-current, resolve-baseline, report]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: Checkout proposed code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: current
-          persist-credentials: false
-      - name: Checkout comparison base
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          path: baseline
-          persist-credentials: false
-      - name: Set up dependency resolution JDKs
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: |
-            17
-            21
-            25
-          distribution: temurin
-      - name: Configure Maven Central mirror
-        run: install -Dm644 current/gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
-      - uses: gradle/actions/setup-gradle@v6.5.0
-        with:
-          gradle-home-cache-strict-match: true
-          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
-          # Keep Gradle's dependency deduplication, without packing loader data once per commit.
-          gradle-home-cache-excludes: |
-            caches/fabric-loom
-            caches/forge_gradle
-            caches/minecraftforge/forgegradle/mavenizer/caches
-            caches/neoformruntime
-      - name: Fingerprint loader inputs
-        id: loader_inputs
-        shell: bash
-        run: |
-          cd current
-          {
-            jq -c '.ciTargets as $ids | [.targets[] | select(.id as $id | $ids | index($id)) | select(.buildProfile != "forge-modern") |
-              [.id, .minecraft, .buildProfile, .java, .buildJava, .dependencies.loader, .dependencies.forge]] | sort' targets.json
-            cat gradle/wrapper/gradle-wrapper.properties build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties
-            sed -n '/^loom_version=/p; /^upstreamTarget=/p' gradle.properties build-config/fabric-upstream/gradle.properties
-            sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,neoforge-modern}/build.gradle
-          } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
-      - name: Restore loader data
-        id: loaders
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: osv-loaders-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
-          path: &loader_paths ~/.cache/cbbg-osv
-      - name: Separate shared loader JARs before running Gradle
-        if: steps.loaders.outputs.cache-hit == 'true'
-        run: python3 current/.github/scripts/osv_cache.py restore
-      - name: Reuse an exact pre-migration loader archive on a miss
-        id: legacy_loaders
-        if: steps.loaders.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: osv-loaders-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
-          path: |
-            ~/.gradle/caches/fabric-loom
-            ~/.gradle/caches/forge_gradle
-            ~/.gradle/caches/neoformruntime
-      - name: Identify matching Forge preparation
-        id: forge
-        run: |
-          current=$(cd current && python3 .github/scripts/forge_cache.py keys)
-          if [[ -d baseline ]]; then
-            base=$(cd baseline && python3 ../current/.github/scripts/forge_cache.py keys)
-            # A shared Gradle home must never seed a different comparison build.
-            [[ "$current" == "$base" ]] || exit 0
-          fi
-          echo "$current" >> "$GITHUB_OUTPUT"
-      - name: Restore Forge preparation one
-        id: forge_one
-        if: steps.forge.outputs.key != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.forge.outputs.key }}
-          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
-      - name: Import verified Forge preparation
-        if: steps.forge_one.outputs.cache-hit == 'true'
-        working-directory: current
+      - name: Require successful resolution and reporting
         env:
-          KEY: ${{ steps.forge.outputs.key }}
-        run: python3 .github/scripts/forge_cache.py restore "$KEY"
-      - name: Resolve Gradle dependencies
-        id: dependencies
-        shell: bash
+          CURRENT: ${{ needs.resolve-current.result }}
+          BASELINE: ${{ needs.resolve-baseline.result }}
+          REPORT: ${{ needs.report.result }}
+          COMPARE: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         run: |
-          set -euo pipefail
-          error() {
-            local message="${1//%/%25}"
-            message="${message//$'\r'/%0D}"
-            message="${message//$'\n'/%0A}"
-            printf '::error::%s\n' "$message"
-          }
-          init="$GITHUB_WORKSPACE/current/gradle/dependency-sbom.init.gradle"
-          resolve_group() {
-            local checkout="$2" output="$GITHUB_WORKSPACE/.osv/$1" targets="$3"
-            local upstream='' properties build target profile
-            local -a args
-            for build in "${@:4}"; do
-              if [[ -f "$checkout/$build/settings.gradle" ]]; then
-                local label="${build//\//-}"
-                [[ "$build" != . ]] || label=root
-                echo "Resolving $1/$label"
-                args=()
-                properties="$checkout/$build/gradle.properties"
-                if [[ "$build" == build-config/fabric-upstream && -f "$properties" ]]; then
-                  upstream=$(sed -n 's/^upstreamTarget=//p' "$properties")
-                  if [[ -n "$upstream" ]]; then
-                    [[ "$upstream" =~ ^[a-zA-Z0-9._-]+$ ]] || { error "Invalid upstream target in $properties"; exit 1; }
-                    args+=("-Ptarget=$upstream")
-                  fi
-                fi
-                if ! "$checkout/gradlew" -p "$checkout/$build" "${args[@]}" --init-script "$init" \
-                  cyclonedxBom "-PsecuritySbom=$output/$label.cdx.json" --daemon --max-workers=1 || [[ ! -s "$output/$label.cdx.json" ]]; then
-                  error "Could not generate $output/$label.cdx.json for $checkout/$build. See the Gradle failure above; OSV needs resolved dependencies before scanning."
-                  exit 1
-                fi
-              fi
-            done
-            if [[ -s "$targets" ]]; then
-              while IFS=$'\t' read -r target profile; do
-                local directory="$checkout/build-config/$profile" wrapper="$checkout/gradlew" java_home="$JAVA_HOME" daemon=--daemon
-                if [[ -f "$directory/gradlew" ]]; then wrapper="$directory/gradlew"; daemon=--no-daemon; fi
-                if [[ "$profile" == 'forge-classic' ]]; then java_home="$JAVA_HOME_21_X64"; fi
-                # Same checkout, profile, wrapper, JDK, target and task. Keep both scanner input names.
-                if [[ "$profile" == fabric-upstream && "$target" == "$upstream" && "$wrapper" == "$checkout/gradlew" ]]; then
-                  cp "$output/build-config-fabric-upstream.cdx.json" "$output/$target.cdx.json"
-                  continue
-                fi
-                echo "Resolving $1/$target ($profile)"
-                if ! JAVA_HOME="$java_home" PATH="$java_home/bin:$PATH" "$wrapper" -p "$directory" "-Ptarget=$target" \
-                  --init-script "$init" cyclonedxBom "-PsecuritySbom=$output/$target.cdx.json" "$daemon" --max-workers=1 || [[ ! -s "$output/$target.cdx.json" ]]; then
-                  error "Could not generate $output/$target.cdx.json for target $target (profile $profile). See the Gradle failure above; OSV needs resolved dependencies before scanning."
-                  exit 1
-                fi
-              done < "$targets"
-            fi
-          }
-          generate() {
-            local checkout="$GITHUB_WORKSPACE/$1" output="$GITHUB_WORKSPACE/.osv/$1"
-            local work target profile group pid failed=0
-            local -a pids=()
-            work=$(mktemp -d "$RUNNER_TEMP/osv-$1.XXXXXX")
-            mkdir -p "$output"
-            if [[ -f "$checkout/targets.json" ]]; then
-              if ! jq -er '
-                select(.ciTargets | type == "array" and length > 0 and length == (unique | length)) |
-                .ciTargets[] as $id | [.targets[] | select(.id == $id)] |
-                if length != 1 then error("Expected exactly one build for " + $id) else . end |
-                .[0] | [.id, .buildProfile] | @tsv
-              ' "$checkout/targets.json" > "$work/targets.tsv"; then
-                error "Could not select OSV targets from $checkout/targets.json. Check that ciTargets selects catalog entries with buildProfile values."
-                exit 1
-              fi
-              while IFS=$'\t' read -r target profile; do
-                if [[ ! "$target" =~ ^[a-zA-Z0-9._-]+$ || ! "$profile" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-                  error "Invalid OSV target '$target' or build profile '$profile' in $checkout/targets.json. Use target IDs containing letters, digits, dots, underscores or hyphens; build profiles allow letters, digits, underscores or hyphens."
-                  exit 1
-                fi
-                case "$profile" in
-                  fabric-upstream) group=tools ;;
-                  forge-*) group=forge ;;
-                  *) group=other ;;
-                esac
-                printf '%s\t%s\n' "$target" "$profile" >> "$work/$group.tsv"
-              done < "$work/targets.tsv"
-            fi
-            # Isolate project outputs and locks while sharing the Gradle dependency cache.
-            for group in forge other; do
-              [[ -s "$work/$group.tsv" ]] || continue
-              mkdir "$work/$group"
-              cp -a "$checkout" "$work/$group/"
-              resolve_group "$1" "$work/$group/$1" "$work/$group.tsv" &
-              pids+=("$!")
-            done
-            resolve_group "$1" "$checkout" "$work/tools.tsv" . core build-logic build-config/publishing build-config/fabric-upstream &
-            pids+=("$!")
-            for pid in "${pids[@]}"; do
-              wait "$pid" || failed=1
-            done
-            if (( failed )); then exit 1; fi
-            local sboms=("$output"/*.cdx.json)
-            if ! jq -e --slurp 'all(.[]; .bomFormat == "CycloneDX") and
-              ([.[] | .components[]? | select((.purl // "") | startswith("pkg:maven/"))] | length > 0)' \
-              "${sboms[@]}"; then
-              error "Dependency reports in $output must be valid CycloneDX JSON with at least one Maven component across the reports. Check the cyclonedxBom output above and the osv-dependencies artifact."
-              exit 1
-            fi
-            {
-              echo "$1-args<<SBOM_ARGS"
-              for sbom in "${sboms[@]}"; do echo "--sbom=${sbom#"$GITHUB_WORKSPACE/"}"; done
-              echo SBOM_ARGS
-            } >> "$GITHUB_OUTPUT"
-          }
-          generate current
-          if [[ -d baseline ]]; then
-            # Keep the comparison on a fresh JVM, with the same dependency caches.
-            "$GITHUB_WORKSPACE/current/gradlew" --stop
-            generate baseline
-          fi
-      - name: Scan base dependencies
-        if: steps.dependencies.outputs.baseline-args != ''
-        continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
-        with:
-          scan-args: |-
-            --format=json
-            --output=old-results.json
-            ${{ steps.dependencies.outputs.baseline-args }}
-      - name: Scan proposed dependencies
-        continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
-        with:
-          scan-args: |-
-            --format=json
-            --output=new-results.json
-            ${{ steps.dependencies.outputs.current-args }}
-      - name: Require completed scans
-        shell: bash
-        env:
-          COMPARE: ${{ steps.dependencies.outputs.baseline-args != '' }}
-        run: |
-          set -euo pipefail
-          if ! jq -e '.results | type == "array"' new-results.json; then
-            echo "::error::new-results.json is missing, invalid JSON, or has no results array. Inspect Scan proposed dependencies and the osv-dependencies artifact; scan results are required even when no vulnerabilities are found."
-            exit 1
-          fi
+          [[ "$REPORT" == success ]]
           if [[ "$COMPARE" == true ]]; then
-            if ! jq -e '.results | type == "array"' old-results.json; then
-              echo "::error::old-results.json is missing, invalid JSON, or has no results array. Inspect Scan base dependencies and the osv-dependencies artifact; PR comparisons require both scans."
-              exit 1
-            fi
+            [[ "$CURRENT" == success && "$BASELINE" == success ]]
           fi
-      - name: Report vulnerabilities
-        uses: google/osv-scanner-action/osv-reporter-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
-        with:
-          scan-args: |-
-            --output-files=sarif:results.sarif
-            --output-files=gh-annotations:#stderr
-            --fail-on-vuln=true
-            ${{ steps.dependencies.outputs.baseline-args != '' && '--old=old-results.json' || '' }}
-            --new=new-results.json
-      - name: Upload scan evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: osv-dependencies
-          path: |
-            .osv/**/*.cdx.json
-            old-results.json
-            new-results.json
-            results.sarif
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload to code scanning
-        if: always() && hashFiles('results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: results.sarif
-      - name: Stop Gradle and stage a compact loader snapshot
-        id: stop_loaders
-        if: >-
-          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          steps.loaders.outputs.cache-hit != 'true' && steps.loaders.outputs.cache-primary-key != ''
-        run: |
-          current/gradlew --stop
-          python3 current/.github/scripts/osv_cache.py stage
-      - name: Save loader data
-        if: steps.stop_loaders.outcome == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.loaders.outputs.cache-primary-key }}
-          path: *loader_paths
