@@ -9,6 +9,7 @@ class ChangelogNotes {
     private static final String SPONSORS = '### Sponsors'
     private static final String QUILT = 'quilt'
     private static final String FABRIC = 'fabric'
+    private static final String NEOFORGE = 'neoforge'
 
     static String select(File changelog, String version, Map target) {
         select(changelog, version, [target])
@@ -153,7 +154,8 @@ class ChangelogNotes {
 
     private static boolean applies(Map scope, Map target) {
         (!scope.minecraft || scope.minecraft.contains(target.minecraft)) &&
-                (!scope.loader || scope.loader == target.loader)
+                (!scope.loader || scope.loader == target.loader ||
+                        (scope.loader == NEOFORGE && target.dependencies?.earlyNeoForge))
     }
 
     private static boolean hasContent(List<String> lines, List<Integer> levels, int start, int end) {
@@ -162,7 +164,7 @@ class ChangelogNotes {
 
     private static Map scope(String title) {
         Map loaders = [(FABRIC): FABRIC, (QUILT): QUILT, 'forge': 'forge',
-                       'neoforge': 'neoforge', 'legacy fabric': 'legacy-fabric']
+                       (NEOFORGE): NEOFORGE, 'legacy fabric': 'legacy-fabric']
         def version = title =~ /(?i)^Minecraft ([0-9][0-9A-Za-z._-]*(?:,\s*[0-9][0-9A-Za-z._-]*)*)(?:\s+[—–-]\s+(.+))?$/
         if (version.matches()) {
             String label = version[0][2]

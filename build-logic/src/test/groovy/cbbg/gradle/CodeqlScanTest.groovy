@@ -70,7 +70,10 @@ class CodeqlScanTest {
         def catalog = new TargetCatalog(data)
         List<List<String>> batches = CodeqlScan.batches(CodeqlScan.targets(catalog, '26.2-fabric'))
         assertEquals(expectedOwners(data).keySet().sort(), batches.flatten().sort())
-        assertTrue(batches.size() <= 6)
+        assertEquals(4, batches.size())
+        Map byId = catalog.select().collectEntries { [(it.id): it] }
+        def weights = batches.collect { batch -> batch.sum { CodeqlScan.cost(byId[it]) } }
+        assertTrue(weights.max() - weights.min() <= 3, weights.toString())
         List<Map> rows = CodeqlScan.targets(catalog, '26.2-fabric')
         List<List<String>> stacked = CodeqlScan.batches(rows, 2)
         assertEquals(2, stacked.size())
@@ -78,6 +81,8 @@ class CodeqlScanTest {
         assertThrows(GradleException) { CodeqlScan.batches(rows, 0) }
         assertThrows(GradleException) { CodeqlScan.batches(rows, 7) }
         assertTrue(batches*.size().max() - batches*.size().min() <= 1)
+        assertTrue(batches.every { batch -> batch.count { byId[it].buildProfile == 'forge-legacy' } <= 1 })
+        assertTrue(batches.every { batch -> batch.count { byId[it].buildProfile == 'forge-classic' } == 1 })
         def forgeCounts = batches.collect { batch ->
             catalog.select(batch.join(',')).count { it.buildProfile == 'forge-modern' }
         }
@@ -106,13 +111,30 @@ class CodeqlScanTest {
         }
         File wrapper = new File(root, 'gradlew')
         wrapper.text = '''#!/usr/bin/env python3
-import json, os, sys
+import json, os, pathlib, sys, time
 args = sys.argv[1:]
+if 'PARALLEL' and 'compileJava' in args and '--dry-run' not in args:
+    assert '-XX:TieredStopAtLevel=1' in os.environ['JAVA_TOOL_OPTIONS'].split()
+    cpus = os.sched_getaffinity(0)
+    assert len(cpus) == 1 and '--max-workers=1' in args
+    root = pathlib.Path.cwd()
+    shared = pathlib.Path(os.environ['SCAN_TEST'])
+    print('partial-', end='', flush=True)
+    (shared / ('started-' + root.name)).write_text(str(next(iter(cpus))))
+    for _ in range(200):
+        if len(list(shared.glob('started-*'))) >= 4:
+            break
+        time.sleep(0.05)
+    else:
+        sys.exit('Four independent builds did not overlap')
+    print(root.name)
+    print('tail-' + root.name, end='', file=sys.stderr)
+    (root / 'exclusive-output').touch(exist_ok=False)
 with open('gradle.jsonl', 'a') as log:
     log.write(json.dumps({'args': args, 'java': os.environ.get('JAVA_HOME')}) + '\\n')
 if ('--dry-run' in args and 'FAIL_PREPARE') or (':compilePatchedMcJava' in args and 'FAIL_SDK'):
     sys.exit(9)
-'''.replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
+'''.replace('PARALLEL', failure == 'parallel' ? 'yes' : '').replace('FAIL_PREPARE', failure == 'prepare' ? 'yes' : '')
                 .replace('FAIL_SDK', failure == 'sdk' ? 'yes' : '')
         assertTrue(wrapper.setExecutable(true))
         File cli = new File(root, 'fake-codeql')
@@ -126,7 +148,7 @@ if args[1] == 'init':
     database = pathlib.Path(args[2])
     database.mkdir(parents=True)
 elif args[1] == 'trace-command':
-    subprocess.run(args[4:], cwd=root, check=True)
+    subprocess.run(args[4:], check=True)
 elif args[1] == 'analyze':
     if pathlib.Path(args[2]).name == 'FAILURE':
         sys.exit(7)
@@ -150,6 +172,38 @@ elif args[1] == 'analyze':
         GradleRunner.create().withProjectDir(root).withPluginClasspath().withArguments(
                 'codeqlScan', '-PcodeqlExecutable=' + new File(root, 'fake-codeql').absolutePath,
                 '-PcodeqlLegacyTarget=26.2-fabric', '--offline', '--stacktrace')
+    }
+
+    @Test
+    void validatesLinuxAffinityBeforeSchedulingWorkers() {
+        assertEquals([1, 3, 4, 5, 9], CodeqlScan.allowedCpus(['Name: java', 'Cpus_allowed_list: 1,3-5,9']))
+        for (String line : ['Name: java', 'Cpus_allowed_list:', 'Cpus_allowed_list: 0-,1']) {
+            assertThrows(GradleException) { CodeqlScan.allowedCpus([line]) }
+        }
+    }
+
+    @Test
+    void runsFourIndependentBuildsOnDistinctCpus() {
+        File root = fixture('parallel')
+        assumeFalse(!new File('/proc/self/status').isFile() || Runtime.runtime.availableProcessors() < 4)
+        assertEquals(0, new ProcessBuilder('git', 'init', '-q').directory(root).start().waitFor())
+        assertEquals(0, new ProcessBuilder('git', 'add', '.').directory(root).start().waitFor())
+        def gradle = runner(root).withEnvironment(System.getenv() + [SCAN_TEST: root.absolutePath])
+        def result = gradle.withArguments(gradle.arguments + ['--max-workers=4', '-PcodeqlBatch=1', '-PcodeqlParallel=true']).build()
+        def markers = root.listFiles().findAll { it.name.startsWith('started-') }
+        assertEquals(4, markers*.text.toSet().size())
+        def calls = new File(root, 'calls.jsonl').readLines().collect { new JsonSlurper().parseText(it).args }
+        def plan = new JsonSlurper().parse(new File(root, '.gradle/codeql-results/plan.json'))
+        assertEquals(plan*.id.toSet(), markers.collect { it.name.substring(8) }.toSet())
+        plan.each { target ->
+            String cpu = new File(root, 'started-' + target.id).text
+            String prefix = "[B1 CPU${cpu} ${target.id} trace]"
+            assertTrue(result.output.contains(prefix + ' partial-' + target.id))
+            assertTrue(result.output.contains(prefix + ' tail-' + target.id))
+            def steps = calls.findAll { new File(it[2]).name == target.id }
+            assertEquals(['init', 'trace-command', 'finalize', 'analyze'], steps.collect { it[1] })
+            assertTrue(steps.takeRight(2).every { it.contains('--threads=1') })
+        }
     }
 
     @Test
