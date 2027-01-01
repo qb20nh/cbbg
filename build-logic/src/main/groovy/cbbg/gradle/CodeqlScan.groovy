@@ -62,27 +62,40 @@ abstract class CodeqlScan extends DefaultTask {
 
     static class BatchQueue {
         final List<Map> targets = []
+        private final Object lock = new Object()
         private boolean failed
         private boolean preparingForge
 
         // Separate checkouts still share Mavenizer's launcher manifest and Maven downloads.
-        synchronized Map poll() {
-            if (failed) return null
-            int index = targets.findIndexOf { !preparingForge || it.target.buildProfile != FORGE_MODERN }
-            if (index < 0) return null
-            Map job = targets.remove(index)
-            if (job.target.buildProfile == FORGE_MODERN) preparingForge = true
-            return job
+        Map poll() {
+            synchronized (lock) {
+                if (failed) {
+                    return null
+                }
+                int index = targets.findIndexOf { !preparingForge || it.target.buildProfile != FORGE_MODERN }
+                if (index < 0) {
+                    return null
+                }
+                Map job = targets.remove(index)
+                if (job.target.buildProfile == FORGE_MODERN) {
+                    preparingForge = true
+                }
+                return job
+            }
         }
 
-        synchronized void forgeTraced() {
-            preparingForge = false
+        void forgeTraced() {
+            synchronized (lock) {
+                preparingForge = false
+            }
         }
 
-        synchronized boolean stop() {
-            if (failed) return false
-            failed = true
-            return true
+        boolean stop() {
+            synchronized (lock) {
+                boolean firstFailure = !failed
+                failed = true
+                return firstFailure
+            }
         }
     }
 
@@ -325,7 +338,9 @@ abstract class CodeqlScan extends DefaultTask {
              '--source-root=' + root.absolutePath])
         log.lifecycle('[{} trace] started', label)
         run('trace', [executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
-        if (target.buildProfile == FORGE_MODERN) pending?.forgeTraced()
+        if (target.buildProfile == FORGE_MODERN) {
+            pending?.forgeTraced()
+        }
         log.lifecycle('[{} trace] finished', label)
         run('finalize', [executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
         run('analyze', [executable, DATABASE, 'analyze', database.absolutePath,
