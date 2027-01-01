@@ -276,6 +276,11 @@ for loader-specific changes.
    to upload those files to Modrinth and/or CurseForge. Publication checks every
    artifact before uploads begin, then uploads each distinct artifact separately.
 
+Leave `targets` blank to publish the full release. To publish specific JARs,
+enter their target IDs separated by commas, for example `26.2-neoforge,26.3-forge`.
+For a shared JAR, use the target that builds it. Its other compatible versions
+stay listed on the same download. Use the same selection for the dry run and live run.
+
 CBBG Lib is released through GitHub; its tags cannot trigger Modrinth or
 CurseForge uploads. The publisher uses tools from its workflow revision and
 source from the release tag. It verifies an immutable release and uploads its existing JARs. Modrinth
@@ -317,7 +322,11 @@ To resume, dispatch Publish with `curseforge_resume_run` set to the previous
 run ID. Saved receipts retain accepted file IDs and validate the submitted files
 and metadata. An uncertain response requires dashboard reconciliation before
 resuming; do not start a fresh upload of that family.
-Resume requires a usable receipt for every artifact owner. Missing records
+To retry only missing attachments, choose `curseforge`, enter the affected
+owner in `targets` and supply the run ID containing its receipt. The uploader
+reuses the accepted parent ID. Keep the original run ID for other targets.
+
+Resume requires a usable receipt for every selected artifact owner. Missing records
 require reconciliation. If a target never reached uploading, check the
 previous run and dashboard, then list its owner ID in
 `curseforge_unattempted_targets` (comma-separated). This confirmation permits
