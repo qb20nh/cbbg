@@ -154,6 +154,17 @@ def _verify_required_configuration(result, cell, requirement):
         raise EvidenceError('Separate library installation differs from the required configuration')
 
 
+def _reviewed_inputs(row, cell, reviewed_drivers):
+    if reviewed_drivers is None:
+        return {}
+    if 'reuse' in row:
+        raise EvidenceError('Cannot chain prior receipt reuse')
+    tested = reviewed_drivers.get('/'.join(cell))
+    if not tested:
+        return {}
+    return dict(driver_sha256=tested['driver'], source_commit=tested['source'])
+
+
 def verify_results(index_path, target, contract_path, driver_hashes, *, metadata_path=None,
                    driver_paths=None, test_dependencies=None, acceptance_inputs=None, reviewed_drivers=None, **inputs):
     index_path = Path(index_path)
@@ -179,12 +190,7 @@ def verify_results(index_path, target, contract_path, driver_hashes, *, metadata
         verifier = verify_restart if requirement['restart'] else verify_run
         extra = _control_receipt_argument(index_path.parent, row, requirement['restart'], paths)
         run_inputs = dict(inputs, driver_sha256=driver_hashes[cell[0]])
-        if reviewed_drivers is not None:
-            if 'reuse' in row:
-                raise EvidenceError('Cannot chain prior receipt reuse')
-            tested = reviewed_drivers.get('/'.join(cell))
-            if tested:
-                run_inputs.update(driver_sha256=tested['driver'], source_commit=tested['source'])
+        run_inputs.update(_reviewed_inputs(row, cell, reviewed_drivers))
         if 'reuse' in row:
             if driver_paths is None or test_dependencies is None or acceptance_inputs is None:
                 raise EvidenceError('Cached results require current test dependencies and execution inputs')
