@@ -221,7 +221,7 @@ for loader-specific changes.
 1. Finish the selected targets and update their version and changelog. Obtain
    approval before release preparation commits, pushes and tags.
 2. After approval, create and push the release tag. Manually dispatch
-   [Release](.github/workflows/release.yml) from that tag with one target ID or a
+   [Build GitHub release draft](.github/workflows/release.yml) from that tag with one target ID or a
    comma-separated target list. Every selected target must be implemented and
    have its required test contracts and dependency/runtime locks.
 3. For CBBG, first create the matching library release draft. The workflow
@@ -242,7 +242,7 @@ for loader-specific changes.
    explicit approval, run `publishRelease` with the final release notes.
    GitHub immutable releases must be enabled.
 6. For CBBG releases only, manually dispatch
-   [Publish](.github/workflows/publish.yml) with the exact published tag and selected destinations. Start with `dry_run=true` to check
+   [Publish to storefronts](.github/workflows/publish.yml) with the exact published tag and selected destinations. Start with `dry_run=true` to check
    authentication, downloaded files, service labels and retry state. Disable it after approval
    to upload those files to Modrinth and/or CurseForge. Publication checks every
    artifact before uploads begin, then uploads each distinct artifact separately.
