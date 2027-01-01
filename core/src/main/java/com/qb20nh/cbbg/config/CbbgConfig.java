@@ -282,8 +282,8 @@ public final class CbbgConfig {
     // Keep the constructor signature for integrations and normalize legacy saved formats.
     if (pixelFormat == PixelFormat.RGBA32F) logDeprecatedFormat();
     this.pixelFormat = PixelFormat.RGBA16F;
-    this.stbnSize = Math.max(16, Math.min(stbnSize, 256));
-    this.stbnDepth = Math.max(8, Math.min(stbnDepth, 128));
+    this.stbnSize = Integer.highestOneBit(Math.max(16, Math.min(stbnSize, 256)));
+    this.stbnDepth = Integer.highestOneBit(Math.max(8, Math.min(stbnDepth, 128)));
     this.stbnSeed = stbnSeed;
     this.strength = clampStrength(strength);
     this.toggles = toggles;

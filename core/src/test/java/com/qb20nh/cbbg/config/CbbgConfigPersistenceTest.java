@@ -37,6 +37,31 @@ class CbbgConfigPersistenceTest {
   }
 
   @Test
+  void invalidNoiseDimensionsRoundDownWithoutResettingOtherSettings() throws Exception {
+    Path path = directory.resolve("cbbg.json");
+    String json = "{\"mode\":\"DEMO\",\"stbnSize\":127,\"stbnDepth\":9,\"stbnSeed\":42}";
+    Files.write(path, json.getBytes(StandardCharsets.UTF_8));
+    CbbgConfig loaded = CbbgConfig.load(path, (message, error) -> fail(message));
+    assertEquals(64, loaded.stbnSize());
+    assertEquals(8, loaded.stbnDepth());
+    assertEquals(42L, loaded.stbnSeed());
+    assertEquals(CbbgConfig.Mode.DEMO, loaded.mode());
+    CbbgConfig.save(path, loaded, (message, error) -> fail(message));
+    assertEquals(loaded, CbbgConfig.load(path, (message, error) -> fail(message)));
+  }
+
+  @Test
+  void supportedNoiseDimensionsRemainUnchanged() {
+    for (int size = 16; size <= 256; size *= 2) {
+      for (int depth = 8; depth <= 128; depth *= 2) {
+        CbbgConfig config = new CbbgConfig(null, null, size, depth, 0L, 1.0f, true, true);
+        assertEquals(size, config.stbnSize());
+        assertEquals(depth, config.stbnDepth());
+      }
+    }
+  }
+
+  @Test
   void missingFileWritesDefaultsAtInjectedPath() throws Exception {
     Path path = directory.resolve("config/cbbg.json");
     List<String> warnings = new ArrayList<>();
