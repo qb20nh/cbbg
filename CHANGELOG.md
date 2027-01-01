@@ -4,6 +4,10 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ## [Unreleased]
 
+### Changed
+
+- On Minecraft 26.4 and 26.4.1, choose the 26.4 download for your loader. Forge and NeoForge each have one file that works on both versions.
+
 ### Fixed
 
 - Minecraft 1.18.2 now starts with Quilt Loader and Quilted Fabric API. If you already use standalone Fabric API, you can keep it.

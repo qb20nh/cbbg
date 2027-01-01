@@ -161,7 +161,7 @@ tasks.register('parityDriverJar', Jar) {
     from(sourceSets.packagedSmoke.output)
 }
 
-def metadata = [minecraft: target.minecraft, neoforge: target.dependencies.loader,
+def metadata = [minecraft: cbbg.gradle.PackageChecks.forgeMinecraftVersions(target), neoforge: target.dependencies.loader,
                 libraryVersion: libraryModVersion, modVersion: project.version]
 tasks.named('processResources') {
     inputs.properties(metadata)
