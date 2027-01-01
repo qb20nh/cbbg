@@ -86,6 +86,7 @@ jobs:
       matrix:
         batch: ${{ fromJSON(needs.changes.outputs.batches).*.batch }}
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     permissions:
       packages: read
       contents: read

@@ -62,6 +62,18 @@ class ForgeCacheTest(unittest.TestCase):
         self.assertEqual(self.keys(), {"key": first})
         self.assertEqual(self.keys("1.20.1-forge,26.2-fabric"), {})
 
+    def test_only_compatible_patches_are_ignored_in_the_owner_fingerprint(self):
+        path = self.repo / "targets.json"
+        catalog = json.loads(path.read_text())
+        owner = next(t for t in catalog["targets"] if t["id"] == "26.4-forge")
+        original = self.keys(owner["id"])["key"]
+        del owner["compatibleMinecraft"]
+        path.write_text(json.dumps(catalog))
+        self.assertEqual(original, self.keys(owner["id"])["key"])
+        owner["dependencies"]["mixinExtras"] = "different"
+        path.write_text(json.dumps(catalog))
+        self.assertNotEqual(original, self.keys(owner["id"])["key"])
+
     def test_inputs_are_scoped_to_the_matching_loader_and_transformer(self):
         def pair():
             return self.keys("26.3-forge,26.4-forge")

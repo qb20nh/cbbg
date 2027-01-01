@@ -37,7 +37,9 @@ def cache_key(target):
     adapter = "26.4" if target["renderer"] == "renderpearl" and mc.startswith("26.4.") else mc
     tools = sorted(tool_pins(mc))
     # Mavenizer hashes the absolute library paths into the decompile stage.
-    inputs = [target, tools, os.environ["RUNNER_OS"], os.environ["RUNNER_ARCH"], str(GRADLE)]
+    # The supported patch list affects mods.toml, not the Forge preparation.
+    preparation = {k: v for k, v in target.items() if k != "compatibleMinecraft"}
+    inputs = [preparation, tools, os.environ["RUNNER_OS"], os.environ["RUNNER_ARCH"], str(GRADLE)]
     jdk = Path(os.environ["JAVA_HOME"])
     toolchain = Path(os.environ.get(f"JAVA_HOME_{target['java']}_{os.environ['RUNNER_ARCH']}", jdk))
     for path in (PROFILE / "build.gradle", PROFILE / "settings.gradle",

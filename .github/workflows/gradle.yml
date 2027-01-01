@@ -16,6 +16,7 @@ permissions:
 jobs:
   selection:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.schedule.outputs.matrix }}
       parallelism: ${{ steps.schedule.outputs.parallelism }}
@@ -130,6 +131,7 @@ jobs:
     needs: selection
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Verify selection
         env:
@@ -192,6 +194,7 @@ jobs:
     needs: selection
     if: needs.selection.outputs.core == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       max-parallel: ${{ github.event.pull_request.stack.size > 3 && github.event.pull_request.base.ref != 'main' && 1 || 4 }}
@@ -262,6 +265,7 @@ jobs:
     needs: selection
     if: needs.selection.outputs.build == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.selection.outputs.parallelism) }}
