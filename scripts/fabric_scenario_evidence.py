@@ -32,7 +32,8 @@ def validate_startup(expected, mode, evidence, cache, log, backend, target='26.3
     if (any(type(value) is not int or value <= 0 for value in times)
             or times[0] > times[1] or times[0] > times[2] or times[2] > times[3]):
         raise ValueError('Missing or inconsistent startup timing')
-    if target == '26.2-fabric':
+    uses_preparation_log = target in ('26.2-fabric', '26.2-quilt')
+    if uses_preparation_log:
         prepared = re.findall(r'STBN preparation complete in \d+ ms \((cache|generated)\)', log)
         if (log.count('Checking STBN cache (16x16x8)') != 1
                 or prepared != ['cache' if mode == 'warm' else 'generated']):
@@ -46,7 +47,7 @@ def validate_startup(expected, mode, evidence, cache, log, backend, target='26.3
     if not isinstance(files, dict) or set(files) != (set() if mode == 'cold' else set(STARTUP_CACHE_FILES)):
         raise ValueError('Startup cache input inventory differs')
     if mode == 'warm':
-        if target != '26.2-fabric' and 'Valid STBN cache found for 16x16x8' not in log:
+        if not uses_preparation_log and 'Valid STBN cache found for 16x16x8' not in log:
             raise ValueError('Missing startup cache reuse')
         for name, previous in files.items():
             path = cache / name
