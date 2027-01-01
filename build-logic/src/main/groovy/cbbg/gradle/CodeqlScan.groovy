@@ -22,8 +22,6 @@ import org.gradle.process.ExecOperations
 import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
 import org.gradle.workers.WorkerExecutor
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
@@ -59,8 +57,33 @@ abstract class CodeqlScan extends DefaultTask {
     }
 
     abstract static class Pending implements BuildService<BuildServiceParameters.None> {
-        final Queue<Map> targets = new ConcurrentLinkedQueue<>()
-        final AtomicBoolean failed = new AtomicBoolean()
+        final BatchQueue batch = new BatchQueue()
+    }
+
+    static class BatchQueue {
+        final List<Map> targets = []
+        private boolean failed
+        private boolean preparingForge
+
+        // Separate checkouts still share Mavenizer's launcher manifest and Maven downloads.
+        synchronized Map poll() {
+            if (failed) return null
+            int index = targets.findIndexOf { !preparingForge || it.target.buildProfile != FORGE_MODERN }
+            if (index < 0) return null
+            Map job = targets.remove(index)
+            if (job.target.buildProfile == FORGE_MODERN) preparingForge = true
+            return job
+        }
+
+        synchronized void forgeTraced() {
+            preparingForge = false
+        }
+
+        synchronized boolean stop() {
+            if (failed) return false
+            failed = true
+            return true
+        }
     }
 
     static interface ScanParameters extends WorkParameters {
@@ -74,13 +97,13 @@ abstract class CodeqlScan extends DefaultTask {
 
         @Override
         void execute() {
-            Pending pending = parameters.pending.get()
+            BatchQueue pending = parameters.pending.get().batch
             Map job
-            while ((job = pending.targets.poll()) != null && !pending.failed.get()) {
+            while ((job = pending.poll()) != null) {
                 try {
-                    CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files)
+                    CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files, pending)
                 } catch (Exception failure) {
-                    if (pending.failed.compareAndSet(false, true)) {
+                    if (pending.stop()) {
                         Logging.getLogger(CodeqlScan).error(
                                 "CodeQL batch ${job.batch} stopped assigning targets after failure in ${job.target.id}", failure)
                     }
@@ -204,7 +227,7 @@ abstract class CodeqlScan extends DefaultTask {
             Map job = [root: source, output: output, executable: executable, target: target,
                        javaHome: javaHome, offline: offline, windows: windows, batch: number]
             if (parallel) {
-                pending.get().targets.add(job)
+                pending.get().batch.targets.add(job)
             } else {
                 scanTarget(job, null, execOperations, files)
             }
@@ -220,7 +243,7 @@ abstract class CodeqlScan extends DefaultTask {
                 }
             }
             queue.await()
-            if (!pending.get().targets.isEmpty()) {
+            if (!pending.get().batch.targets.isEmpty()) {
                 throw new GradleException('Unprocessed CodeQL targets')
             }
         }
@@ -244,7 +267,8 @@ abstract class CodeqlScan extends DefaultTask {
         }
     }
 
-    static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files) {
+    static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files,
+                           BatchQueue pending = null) {
         File root = job.root
         File output = job.output
         File reports = new File(output, 'sarif')
@@ -297,6 +321,7 @@ abstract class CodeqlScan extends DefaultTask {
              '--source-root=' + root.absolutePath])
         log.lifecycle('[{} trace] started', label)
         run('trace', [executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+        if (target.buildProfile == FORGE_MODERN) pending?.forgeTraced()
         log.lifecycle('[{} trace] finished', label)
         run('finalize', [executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
         run('analyze', [executable, DATABASE, 'analyze', database.absolutePath,

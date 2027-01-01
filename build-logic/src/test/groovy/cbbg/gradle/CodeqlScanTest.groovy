@@ -190,6 +190,21 @@ elif args[1] == 'analyze':
     }
 
     @Test
+    void onlyMavenizerBuildsWaitForThePreviousForgeTrace() {
+        def queue = new CodeqlScan.BatchQueue()
+        def first = [target: [id: '26.2-forge', buildProfile: 'forge-modern']]
+        def second = [target: [id: '26.3-forge', buildProfile: 'forge-modern']]
+        def independent = [target: [id: '26.2-fabric', buildProfile: 'fabric-upstream']]
+        queue.targets.addAll([first, second, independent])
+        assertSame(first, queue.poll())
+        assertSame(independent, queue.poll())
+        assertNull(queue.poll())
+        queue.forgeTraced()
+        assertSame(second, queue.poll())
+        assertTrue(queue.targets.empty)
+    }
+
+    @Test
     void failureStopsOtherWorkersFromTakingMoreTargets() {
         assumeFalse(!new File('/proc/self/status').isFile() || Runtime.runtime.availableProcessors() < 2)
         File root = fixture('first')
