@@ -1,5 +1,6 @@
 """Exercise dependency inventory and scan-result gates without network access."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,13 +8,15 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import warnings
+import zipfile
 
 import yaml
 
 from workflow_support import ROOT, script
 
 
-WORKFLOW = ROOT / ".github/workflows/osv-scanner.yml"
+WORKFLOW = ROOT / ".github/workflows/osv-worker.yml"
 
 
 class OsvWorkflowTest(unittest.TestCase):
@@ -36,21 +39,23 @@ class OsvWorkflowTest(unittest.TestCase):
         self.assertEqual(restore["with"]["key"], "osv-loaders-v3" + suffix)
         legacy = next(s for s in steps if s.get("id") == "legacy_loaders")
         self.assertEqual(legacy["uses"], restore["uses"])
-        self.assertEqual(legacy["if"], "steps.loaders.outputs.cache-hit != 'true'")
+        self.assertEqual(legacy["if"], "env.COMPARE != 'true' && steps.loaders.outputs.cache-hit != 'true'")
         self.assertEqual(legacy["with"]["key"], "osv-loaders-v2" + suffix)
         self.assertNotIn("restore-keys", legacy["with"])
         self.assertEqual(legacy["with"]["path"].splitlines(), ["~/.gradle/" + p for p in loaders if "mavenizer" not in p])
         split = next(s for s in steps if s.get("run") == "python3 current/.github/scripts/osv_cache.py restore")
-        self.assertEqual(split["if"], "steps.loaders.outputs.cache-hit == 'true'")
+        self.assertEqual(split["if"], "env.COMPARE != 'true' && steps.loaders.outputs.cache-hit == 'true'")
         self.assertEqual(save["with"]["key"], "${{ steps.loaders.outputs.cache-primary-key }}")
-        resolve = next(s for s in steps if s.get("id") == "dependencies")
+        resolve = next(s for s in steps if s.get("name") == "Resolve Gradle dependencies")
         stop = next(s for s in steps if s.get("id") == "stop_loaders")
         self.assertLess(steps.index(setup), steps.index(restore))
         self.assertLess(steps.index(restore), steps.index(split))
         self.assertLess(steps.index(split), steps.index(resolve))
         self.assertLess(steps.index(restore), steps.index(legacy))
         self.assertLess(steps.index(legacy), steps.index(resolve))
-        self.assertNotIn("if", resolve)
+        self.assertEqual(resolve["if"], "env.COMPARE != 'true'")
+        report = next(s for s in steps if s.get("name") == "Report vulnerabilities")
+        self.assertLess(steps.index(report), steps.index(stop))
         self.assertEqual(steps[-2:], [stop, save])
         self.assertEqual(stop["run"].splitlines(), ["current/gradlew --stop",
                                                     "python3 current/.github/scripts/osv_cache.py stage"])
@@ -134,7 +139,7 @@ class OsvWorkflowTest(unittest.TestCase):
         results = {name: {"results": []} for name in ("new-results.json", "old-results.json")}
         self.assertEqual(0, self.run_gate(results, compare=True).returncode)
 
-    def generate(self, bom, compare=False, fail_build=False, build_profile='fabric-modern',
+    def generate(self, bom, fail_build=False, build_profile='fabric-modern',
                  upstream=None, extra_target=None, parallel=False, worker_failure=""):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -197,11 +202,6 @@ class OsvWorkflowTest(unittest.TestCase):
             wrapper.chmod(0o755)
             if classic:
                 shutil.copy2(wrapper, profile / "gradlew")
-            if compare:
-                baseline = root / "baseline"
-                baseline.mkdir()
-                (baseline / "settings.gradle").touch()
-                shutil.copy2(wrapper, baseline / "gradlew")
             output = root / "outputs"
             result = subprocess.run(
                 ["bash", "-c", script("Resolve Gradle dependencies", WORKFLOW)],
@@ -215,7 +215,9 @@ class OsvWorkflowTest(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            return result, output.read_text() if output.exists() else ""
+            if result.returncode:
+                return result, ""
+            return result, self.collect(root)
 
     def test_concurrent_resolutions_have_isolated_projects_and_all_scanner_inputs(self):
         bom = {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}]}
@@ -298,7 +300,7 @@ class OsvWorkflowTest(unittest.TestCase):
                                    ("26.2-fabric", ["-Ptarget=26.2-fabric", "-Ptarget=26.3-fabric"]),
                                    (None, ["default", "-Ptarget=26.3-fabric"])):
             with self.subTest(upstream=upstream):
-                result, output = self.generate(bom, compare=True, build_profile="fabric-upstream", upstream=upstream)
+                result, output = self.generate(bom, build_profile="fabric-upstream", upstream=upstream)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([line.split()[1] for line in result.stdout.splitlines()
                                   if line.startswith("upstream ")], expected)
@@ -315,17 +317,121 @@ class OsvWorkflowTest(unittest.TestCase):
         self.assertIn("--sbom=.osv/current/1.20.1-forge.cdx.json", output)
         self.assertNotIn("stop current", result.stdout)
 
-    def test_base_without_target_catalog_gets_its_own_inventory(self):
-        result, output = self.generate({
-            "bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/library@1.0"}],
-        }, compare=True)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("--sbom=.osv/baseline/root.cdx.json", output)
-        self.assertIn("baseline-args<<SBOM_ARGS", output)
-        self.assertEqual(
-            ["resolve current"] * 3 + ["stop current", "resolve baseline"],
-            [line for line in result.stdout.splitlines() if line.startswith(("resolve ", "stop "))],
-        )
+    def collect(self, root, compare=False, invalid="", metadata=None):
+        gh = root / "gh"
+        gh.write_text("""#!/bin/bash
+case ${2##*/} in
+    zip) cat "${2%/zip}.zip" ;;
+    *) cat "$2.json" ;;
+esac
+""")
+        gh.chmod(0o755)
+        api = root / "repos/example/repo/actions/artifacts"
+        api.mkdir(parents=True)
+        for index, side in enumerate(["current", "baseline"] if compare else ["current"], 1):
+            archive = api / f"{index}.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                for path in (root / ".osv" / side).glob("*.cdx.json"):
+                    z.write(path, path.name)
+                if invalid and side == "current":
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", UserWarning)
+                        z.writestr(invalid, "{}")
+            meta = {"name": f"osv-{side}-1", "workflow_run": {"id": 42},
+                    "digest": "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest(),
+                    "size_in_bytes": archive.stat().st_size}
+            if metadata:
+                meta.update(metadata)
+            (api / f"{index}.json").write_text(json.dumps(meta))
+        if compare:
+            shutil.rmtree(root / ".osv")
+        output = root / "outputs"
+        subprocess.run(["bash", "-ec", script("Collect fresh inventories", WORKFLOW)], cwd=root,
+                       env={**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                            "RUNNER_TEMP": str(root), "GITHUB_REPOSITORY": "example/repo",
+                            "CURRENT_ATTEMPT": "1", "BASELINE_ATTEMPT": "1",
+                            "CURRENT": "1", "BASELINE": "2", "GITHUB_RUN_ID": "42",
+                            "COMPARE": str(compare).lower(), "GITHUB_OUTPUT": str(output)},
+                       capture_output=True, text=True, check=True)
+        return output.read_text()
+
+    def test_inventory_handoff_requires_exact_files_and_provenance(self):
+        for bad in ({"invalid": "../extra"}, {"invalid": "root.cdx.json"},
+                    {"metadata": {"digest": "wrong"}}, {"metadata": {"workflow_run": {"id": 41}}},
+                    {"metadata": {"name": "osv-baseline-1"}}, {"metadata": {"name": "osv-current-2"}},
+                    {"missing": True}, {"symlink": True}, {"changed": True}, {}):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for side in ("current", "baseline"):
+                    (root / side).mkdir()
+                    (root / side / "settings.gradle").touch()
+                    (root / side / "gradle").mkdir()
+                    (root / side / "gradle/ci-maven.init.gradle").touch()
+                    (root / side / "gradle/dependency-sbom.init.gradle").write_text(
+                        side if "changed" in bad else "same")
+                    folder = root / ".osv" / side
+                    folder.mkdir(parents=True)
+                    if not (side == "baseline" and "missing" in bad):
+                        (folder / "root.cdx.json").write_text(json.dumps({
+                            "bomFormat": "CycloneDX", "components": [{"purl": "pkg:maven/example/lib@1"}]}))
+                if "symlink" in bad:
+                    (root / "current/targets.json").symlink_to("../absent")
+                if bad and "changed" not in bad:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.collect(root, True, bad.get("invalid"), bad.get("metadata"))
+                else:
+                    output = self.collect(root, True)
+                    self.assertEqual("same-policy=true" in output, "changed" not in bad)
+                    for side in ("current", "baseline"):
+                        self.assertIn(f"{side}-args<<SBOM_ARGS\n--sbom=.osv/{side}/root.cdx.json\nSBOM_ARGS", output)
+
+    def test_comparison_requires_successful_independent_resolvers(self):
+        caller = WORKFLOW.with_name("osv-scanner.yml")
+        workflow = yaml.safe_load(caller.read_text())
+        jobs = workflow["jobs"]
+        gate = jobs["osv-scan"]
+        compare = "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(gate["needs"], ["resolve-current", "resolve-baseline", "report"])
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["steps"][0]["env"]["COMPARE"], "${{ " + compare + " }}")
+        self.assertEqual(jobs["report"]["needs"], ["resolve-current", "resolve-baseline"])
+        self.assertEqual(jobs["report"]["permissions"]["security-events"], "write")
+        for role in ("current", "baseline", "report"):
+            job = jobs["report" if role == "report" else "resolve-" + role]
+            self.assertEqual(job["uses"], "./.github/workflows/osv-worker.yml")
+            self.assertEqual(job["with"]["role"], role)
+            if role != "report":
+                self.assertEqual(job["if"], compare)
+                self.assertNotIn("needs", job)
+                self.assertNotIn("permissions", job)
+        worker = yaml.safe_load(WORKFLOW.read_text())["jobs"]["osv-scan"]
+        self.assertEqual(worker["env"]["COMPARE"], "${{ inputs.role == 'report' && (" + compare + ") }}")
+        steps = {s.get("name"): s for s in worker["steps"]}
+        first = worker["steps"].index(steps["Set up dependency resolution JDKs"])
+        last = worker["steps"].index(steps["Resolve Gradle dependencies"])
+        self.assertLess(first, last)
+        for step in worker["steps"][first:last + 1]:
+            self.assertTrue(step["if"].startswith("env.COMPARE != 'true'"), step)
+        self.assertEqual(worker["env"]["REVISION"],
+                         "${{ inputs.role == 'baseline' && (github.event.pull_request.base.sha || "
+                         "github.event.merge_group.base_sha) || github.sha }}")
+        self.assertEqual(steps["Checkout inventory source"]["with"]["ref"], "${{ env.REVISION }}")
+        self.assertEqual(steps["Checkout comparison base"]["with"]["ref"],
+                         "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")
+        self.assertEqual(steps["Scan base dependencies"]["if"], "inputs.role == 'report' && env.COMPARE == 'true'")
+        self.assertIn("steps.dependencies.outputs.same-policy == 'true' && '--old=old-results.json'",
+                      steps["Report vulnerabilities"]["with"]["scan-args"])
+        for current, baseline, report, required, ok in (
+                ("success", "success", "success", True, True), ("success", "skipped", "success", True, False),
+                ("success", "failure", "success", True, False), ("failure", "success", "success", True, False),
+                ("success", "success", "cancelled", True, False), ("cancelled", "success", "success", True, False),
+                ("success", "success", "skipped", True, False), ("skipped", "skipped", "success", False, True),
+                ("skipped", "skipped", "failure", False, False)):
+            result = subprocess.run(["bash", "-ec", script("Require successful resolution and reporting", caller)],
+                                    env={"CURRENT": current, "BASELINE": baseline, "REPORT": report,
+                                         "COMPARE": str(required).lower()})
+            self.assertEqual(result.returncode == 0, ok)
 
 
 if __name__ == "__main__":

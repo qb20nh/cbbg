@@ -156,7 +156,7 @@ class CiWorkflowTest(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
 
     def test_gradle_caches_do_not_fall_back_to_unrelated_jobs(self):
-        for name in ("gradle", "dev", "codeql", "osv-scanner", "publish", "release"):
+        for name in ("gradle", "dev", "codeql", "osv-worker", "publish", "release"):
             jobs = yaml.safe_load(WORKFLOW.with_name(name + ".yml").read_text())["jobs"]
             for job, spec in jobs.items():
                 for step in spec["steps"]:
@@ -164,14 +164,14 @@ class CiWorkflowTest(unittest.TestCase):
                         self.assertTrue(step.get("with", {}).get("gradle-home-cache-strict-match"), (name, job))
 
     def test_ci_installs_mirror_before_gradle(self):
-        for name in ("gradle", "osv-scanner", "codeql"):
+        for name in ("gradle", "osv-worker", "codeql"):
             jobs = yaml.safe_load(WORKFLOW.with_name(name + ".yml").read_text())["jobs"]
             for job in jobs.values():
                 steps = job["steps"]
                 for i, step in enumerate(steps):
                     if (step.get("uses", "").startswith("gradle/actions/") and
                             step.get("with", {}).get("dependency-graph") != "download-and-submit"):
-                        prefix = "current/" if name == "osv-scanner" else ""
+                        prefix = "current/" if name == "osv-worker" else ""
                         self.assertIn("install -Dm644 " + prefix + "gradle/ci-maven.init.gradle",
                                       "\n".join(item.get("run", "") for item in steps[:i]))
 
