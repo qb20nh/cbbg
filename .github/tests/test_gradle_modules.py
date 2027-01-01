@@ -416,7 +416,7 @@ class GradleModuleWorkflowTest(unittest.TestCase):
                                                  "path": restore["with"]["path"]})
 
     def test_scheduled_scanners_consume_without_repacking_dependencies(self):
-        for name, job in (("osv-scanner", "resolve-current"), ("codeql", "java-batches")):
+        for name, job in (("osv-worker", "osv-scan"), ("codeql", "java-batches")):
             steps = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())["jobs"][job]["steps"]
             setup = next(s for s in steps if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
             self.assertEqual(setup["with"]["cache-read-only"],

@@ -124,7 +124,7 @@ class ForgeCacheTest(unittest.TestCase):
 
         def selection():
             output.write_text("")
-            command = script("Identify matching Forge preparation", ROOT / ".github/workflows/osv-scanner.yml")
+            command = script("Identify matching Forge preparation", ROOT / ".github/workflows/osv-worker.yml")
             subprocess.run(["bash", "-ec", command], cwd=root, check=True, env=self.environment(GITHUB_OUTPUT=str(output)))
             return output.read_text().strip()
 
@@ -259,7 +259,7 @@ class ForgeWorkflowTest(unittest.TestCase):
         for name, job, start in (("gradle", "build", "Generate target dependency graph"),
                                  ("dev", "dev", "Check and build development jars"),
                                  ("codeql", "java-batches", "Analyze Java artifact builds"),
-                                 ("osv-scanner", "resolve-current", "Resolve Gradle dependencies")):
+                                 ("osv-worker", "osv-scan", "Resolve Gradle dependencies")):
             with self.subTest(job=job):
                 steps = self.steps(name, job)
                 by_id = {s["id"]: s for s in steps if "id" in s}

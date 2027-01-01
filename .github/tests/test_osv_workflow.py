@@ -16,7 +16,7 @@ import yaml
 from workflow_support import ROOT, script
 
 
-WORKFLOW = ROOT / ".github/workflows/osv-scanner.yml"
+WORKFLOW = ROOT / ".github/workflows/osv-worker.yml"
 
 
 class OsvWorkflowTest(unittest.TestCase):
@@ -386,33 +386,46 @@ esac
                         self.assertIn(f"{side}-args<<SBOM_ARGS\n--sbom=.osv/{side}/root.cdx.json\nSBOM_ARGS", output)
 
     def test_comparison_requires_successful_independent_resolvers(self):
-        workflow = yaml.safe_load(WORKFLOW.read_text())
+        caller = WORKFLOW.with_name("osv-scanner.yml")
+        workflow = yaml.safe_load(caller.read_text())
         jobs = workflow["jobs"]
         gate = jobs["osv-scan"]
-        self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertEqual(gate["needs"], ["resolve-current", "resolve-baseline"])
-        self.assertEqual(gate["if"], "always() && !cancelled()")
-        for name in gate["needs"]:
-            self.assertNotIn("needs", jobs[name])
-            self.assertNotIn("permissions", jobs[name])
-        self.assertEqual(jobs["resolve-baseline"]["env"]["REVISION"],
-                         "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")
         compare = "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
-        self.assertEqual(jobs["resolve-baseline"]["if"], compare)
-        self.assertEqual(gate["env"]["COMPARE"], "${{ " + compare + " }}")
-        self.assertEqual(jobs["resolve-current"]["if"], compare)
-        for step in jobs["resolve-current"]["steps"]:
-            if step in gate["steps"]:
-                self.assertTrue(step["if"].startswith("env.COMPARE != 'true'"))
-        steps = {s.get("name"): s for s in gate["steps"]}
-        self.assertEqual(steps["Require successful resolution"]["if"], "env.COMPARE == 'true'")
-        self.assertEqual(steps["Scan base dependencies"]["if"], "env.COMPARE == 'true'")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(gate["needs"], ["resolve-current", "resolve-baseline", "report"])
+        self.assertEqual(gate["if"], "always()")
+        self.assertEqual(gate["steps"][0]["env"]["COMPARE"], "${{ " + compare + " }}")
+        self.assertEqual(jobs["report"]["needs"], ["resolve-current", "resolve-baseline"])
+        self.assertEqual(jobs["report"]["permissions"]["security-events"], "write")
+        for role in ("current", "baseline", "report"):
+            job = jobs["report" if role == "report" else "resolve-" + role]
+            self.assertEqual(job["uses"], "./.github/workflows/osv-worker.yml")
+            self.assertEqual(job["with"]["role"], role)
+            if role != "report":
+                self.assertEqual(job["if"], compare)
+                self.assertNotIn("needs", job)
+                self.assertNotIn("permissions", job)
+        worker = yaml.safe_load(WORKFLOW.read_text())["jobs"]["osv-scan"]
+        self.assertEqual(worker["env"]["COMPARE"], "${{ inputs.role == 'report' && (" + compare + ") }}")
+        steps = {s.get("name"): s for s in worker["steps"]}
+        self.assertEqual(worker["env"]["REVISION"],
+                         "${{ inputs.role == 'baseline' && (github.event.pull_request.base.sha || "
+                         "github.event.merge_group.base_sha) || github.sha }}")
+        self.assertEqual(steps["Checkout inventory source"]["with"]["ref"], "${{ env.REVISION }}")
+        self.assertEqual(steps["Checkout comparison base"]["with"]["ref"],
+                         "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}")
+        self.assertEqual(steps["Scan base dependencies"]["if"], "inputs.role == 'report' && env.COMPARE == 'true'")
         self.assertIn("steps.dependencies.outputs.same-policy == 'true' && '--old=old-results.json'",
                       steps["Report vulnerabilities"]["with"]["scan-args"])
-        for current, baseline, ok in (("success", "success", True), ("success", "skipped", False),
-                                      ("success", "failure", False), ("failure", "success", False)):
-            result = subprocess.run(["bash", "-ec", script("Require successful resolution", WORKFLOW)],
-                                    env={"CURRENT": current, "BASELINE": baseline})
+        for current, baseline, report, required, ok in (
+                ("success", "success", "success", True, True), ("success", "skipped", "success", True, False),
+                ("success", "failure", "success", True, False), ("failure", "success", "success", True, False),
+                ("success", "success", "cancelled", True, False), ("cancelled", "success", "success", True, False),
+                ("success", "success", "skipped", True, False), ("skipped", "skipped", "success", False, True),
+                ("skipped", "skipped", "failure", False, False)):
+            result = subprocess.run(["bash", "-ec", script("Require successful resolution and reporting", caller)],
+                                    env={"CURRENT": current, "BASELINE": baseline, "REPORT": report,
+                                         "COMPARE": str(required).lower()})
             self.assertEqual(result.returncode == 0, ok)
 
 
