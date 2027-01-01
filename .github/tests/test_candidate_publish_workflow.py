@@ -235,7 +235,7 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
             self.assertIn('!inputs.dry_run', upload)
             self.assertIn('dry_run: ${{ inputs.dry_run }}', upload)
         for invocation in uploads:
-            self.assertIn('qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f', invocation)
+            self.assertIn('qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97', invocation)
         publisher = (ROOT / 'build-config/publishing/build.gradle').read_text()
         self.assertIn('Publication.requireUploadAllowed(CandidateFiles.read(metadataFile))', publisher)
 
@@ -321,7 +321,10 @@ class CandidatePublishWorkflowTests(unittest.TestCase):
         self.assertIn('needs: preflight', publish)
         self.assertIn('matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}', publish)
         self.assertIn('fail-fast: false', publish)
-        self.assertIn('max-parallel: ${{ inputs.dry_run && 4 || 1 }}', publish)
+        self.assertIn("max-parallel: 16", publish)
+        self.assertIn("group: publish-${{ inputs.tag }}", preflight)
+        self.assertIn("cancel-in-progress: false", preflight)
+        self.assertLess(publish.index("name: Upload main file to CurseForge"), publish.index("name: Upload to CurseForge"))
         self.assertIn('name: Recheck publication', publish)
         self.assertIn('name: publication-${{ inputs.tag }}-${{ inputs.services }}-${{ matrix.target }}', publish)
         self.assertEqual(workflow.count('ref: ${{ github.workflow_sha }}'), 2)

@@ -228,7 +228,7 @@ cbbg.gradle.FabricCandidateAcceptance.metaClass.static.execute = { Map options, 
 
     @Test void workflowUploadsOneFamilyAndSavesItsResumeReceipt() {
         String workflow = new File('../.github/workflows/publish.yml').text
-        assertEquals(3, workflow.count('uses: qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f'))
+        assertEquals(3, workflow.count('uses: qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97'))
         assertTrue(workflow.contains('additional_files: ${{ steps.curseforge_plan.outputs.additional_files }}'))
         assertTrue(workflow.contains('parent_file_id: ${{ steps.curseforge_plan.outputs.parent_file_id }}'))
         assertTrue(workflow.contains('manual_release: ${' + '{ steps.curseforge_main_plan.outputs.manual_release }}'))

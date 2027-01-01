@@ -41,7 +41,7 @@ workflows:
         - 'actions/setup-java@v6.3.0'
         - 'actions/upload-artifact@v7'
         - 'gradle/actions@v6.5.0'
-        - 'qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f'
+        - 'qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@v4'
         - 'actions/checkout@v7'
@@ -141,8 +141,8 @@ dependencies:
         commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
         owner_id: 67707773
         repo_id: 421101922
-    'qb20nh/curseforge-upload@98d295c26b7104f35ec46fecbece37f0e026285f':
-        ref: 'v4.2.0'
-        commit: 'sha1-98d295c26b7104f35ec46fecbece37f0e026285f'
+    'qb20nh/curseforge-upload@d422017b50b10464a6b4c6d6f27ae68bbe616b97':
+        ref: 'codex/extend-parent-backoff'
+        commit: 'sha1-d422017b50b10464a6b4c6d6f27ae68bbe616b97'
         owner_id: 1734074
         repo_id: 1404680653
