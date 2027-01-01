@@ -117,7 +117,21 @@ tasks.named('processResources') {
     from(new File(repositoryRoot, 'src/main/resources')) {
         include 'assets/cbbg/icon.png', 'assets/cbbg/lang/*.json'
     }
-    from(new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')) {
+    def dither = new File(repositoryRoot, 'libraries/utilities/src/main/resources/com/qb20nh/cbbg/api/shaders/dither.glsl')
+    if (legacyFabric) {
+        // Vanilla 1.18.2 resolves core shaders and includes under the minecraft namespace.
+        from(new File(repositoryRoot, 'renderers/classic-gl/src/main/resources/assets/cbbg/shaders/core')) {
+            include 'classic_dither.json', 'classic_dither.fsh'
+            into 'assets/minecraft/shaders/core'
+            rename { 'cbbg_' + it }
+            filter { line -> line.replace('minecraft:blit_screen', 'blit_screen').replace('cbbg:', 'cbbg_') }
+        }
+        from(dither) {
+            into 'assets/minecraft/shaders/include'
+            rename { 'cbbg_dither.glsl' }
+        }
+    }
+    from(dither) {
         into 'assets/cbbg/shaders/include'
     }
 }
