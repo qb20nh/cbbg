@@ -33,21 +33,46 @@ jobs:
           621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar
           55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c  build-config/forge-classic/gradle/wrapper/gradle-wrapper.jar
           EOF
+      - name: Detect issue form changes
+        id: forms
+        if: ${{ !startsWith(github.head_ref, 'automation/dependabot-major-batch/') }}
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Only invoke the selector when everything outside the form YAML is unchanged.
+          if [[ -n "$BASE_COMMIT" ]] &&
+              git diff --quiet --no-renames --ignore-submodules=none "$BASE_COMMIT" HEAD -- . \
+                ':(exclude,glob).github/ISSUE_TEMPLATE/*.yml' &&
+              python3 -I .github/scripts/issue_forms_only.py "$BASE_COMMIT"; then
+            echo 'only=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up build Java 25
+        if: steps.forms.outputs.only != 'true'
         uses: actions/setup-java@v6.3.0
         with:
           java-version: '25'
           distribution: temurin
       - name: Configure Maven Central mirror
+        if: steps.forms.outputs.only != 'true'
         run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
       - uses: gradle/actions/setup-gradle@v6.5.0
+        if: steps.forms.outputs.only != 'true'
         with:
           gradle-home-cache-strict-match: true
+      - name: Install issue form validator dependencies
+        if: steps.forms.outputs.only == 'true'
+        run: python3 -m pip install --disable-pip-version-check -r .github/scripts/requirements.txt
       - name: Select catalog targets
         id: targets
         env:
+          FORMS_ONLY: ${{ steps.forms.outputs.only }}
           BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          if [[ "$FORMS_ONLY" == true ]]; then
+            (cd .github/tests && python3 -m unittest test_issue_forms.IssueFormValidationTest)
+            printf '%s\n' 'matrix={"include":[]}' 'build=false' 'core=false' 'tooling=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           mkdir -p build
           ./gradlew --no-daemon "-Pbase=$BASE_COMMIT" \
             -Poutput=build/change-impact.json "-PgithubOutput=$GITHUB_OUTPUT" selectChecks
@@ -82,6 +107,7 @@ jobs:
           ' <<< "$MATRIX")
           printf 'matrix=%s\nparallelism=%s\n' "$matrix" "$PARALLELISM" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
+        if: steps.forms.outputs.only != 'true'
         with:
           name: change-impact
           path: build/change-impact.json
