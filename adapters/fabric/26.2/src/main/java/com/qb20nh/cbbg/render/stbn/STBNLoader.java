@@ -65,7 +65,7 @@ public class STBNLoader {
       }
 
       Path hashFile = CACHE_DIR.resolve(String.format(HASH_FILE_FMT, w, h, d));
-      if (!Files.exists(hashFile)) {
+      if (Files.isSymbolicLink(hashFile) || !Files.exists(hashFile)) {
         return new NativeImage[0];
       }
 
@@ -109,7 +109,7 @@ public class STBNLoader {
     String baseName = String.format(IMAGE_BASE_FMT, w, h, d, z);
     Path imageFile = CACHE_DIR.resolve(baseName + ".png");
 
-    if (!Files.exists(imageFile)) {
+    if (Files.isSymbolicLink(imageFile) || !Files.exists(imageFile)) {
       return null;
     }
 
@@ -134,7 +134,7 @@ public class STBNLoader {
           String fileName = baseName + ".png";
           @NonNull Path imageFile = Objects.requireNonNull(CACHE_DIR.resolve(fileName));
 
-          images[z].writeToFile(imageFile);
+          NoiseCache.writeEntry(imageFile, images[z]::writeToFile);
 
           // Compute hash
           byte[] imageBytes = Files.readAllBytes(imageFile);
@@ -147,7 +147,7 @@ public class STBNLoader {
 
       @NonNull Path hashFile =
           Objects.requireNonNull(CACHE_DIR.resolve(String.format(HASH_FILE_FMT, w, h, d)));
-      Files.writeString(hashFile, hashContent.toString());
+      NoiseCache.writeEntry(hashFile, path -> Files.writeString(path, hashContent.toString()));
 
     } catch (IOException | NoSuchAlgorithmException e) {
       Cbbg.LOGGER.warn("Failed to save STBN cache", e);
@@ -172,36 +172,7 @@ public class STBNLoader {
 
   public static void clearCacheExceptDefaults() {
     try {
-      if (!Files.exists(CACHE_DIR)) {
-        return;
-      }
-      // Defaults: 128x128x64
-      String defaultHashFile = String.format(HASH_FILE_FMT, 128, 128, 64);
-
-      try (var stream = Files.walk(CACHE_DIR)) {
-        stream
-            .filter(Files::isRegularFile)
-            .forEach(
-                path -> {
-                  Path fileName = path.getFileName();
-                  if (fileName == null) return;
-                  String name = fileName.toString();
-                  // Check if it matches default pattern
-                  if (name.equals(defaultHashFile)) {
-                    return; // Keep default hash
-                  }
-                  // Check if it's a default image (stbn_128x128x64_*)
-                  if (name.startsWith("stbn_128x128x64_") && name.endsWith(".png")) {
-                    return; // Keep default images
-                  }
-
-                  try {
-                    Files.delete(path);
-                  } catch (IOException e) {
-                    Cbbg.LOGGER.warn("Failed to delete cached file: " + path, e);
-                  }
-                });
-      }
+      NoiseCache.clearExceptDefaults(CACHE_DIR);
     } catch (IOException e) {
       Cbbg.LOGGER.warn("Failed to clear STBN cache", e);
     }

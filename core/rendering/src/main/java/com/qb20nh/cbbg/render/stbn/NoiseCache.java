@@ -1,8 +1,12 @@
 package com.qb20nh.cbbg.render.stbn;
 
 import com.qb20nh.cbbg.api.NoiseVolume;
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
@@ -38,7 +42,7 @@ public final class NoiseCache {
       }
 
       Path hashFile = directory.resolve(String.format(HASH_FILE_FMT, w, h, d));
-      if (!Files.exists(hashFile)) {
+      if (Files.isSymbolicLink(hashFile) || !Files.exists(hashFile)) {
         return false;
       }
 
@@ -69,6 +73,41 @@ public final class NoiseCache {
     } catch (Exception e) {
       warning.accept("Failed to check STBN cache validity", e);
       return false;
+    }
+  }
+
+  @FunctionalInterface
+  public interface CacheWriter {
+    void write(Path temporary) throws IOException;
+  }
+
+  /** Replace a generated entry without truncating an existing file or following a link. */
+  public static void writeEntry(Path file, CacheWriter writer) throws IOException {
+    if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)
+        && !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+      throw new IOException("Not a regular cache file: " + file);
+    }
+    Path temporary =
+        Files.createTempFile(Objects.requireNonNull(file.getParent()), ".stbn-", ".tmp");
+    try {
+      writer.write(temporary);
+      Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+      Files.deleteIfExists(temporary);
+    }
+  }
+
+  static void clearExceptDefaults(Path directory) throws IOException {
+    if (!Files.isDirectory(directory)) return;
+    try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory, "stbn_*")) {
+      for (Path entry : entries) {
+        String name = Objects.requireNonNull(entry.getFileName()).toString();
+        if (name.startsWith("stbn_128x128x64_") || name.equals("stbn_128x128x64.sha256")) continue;
+        if (name.matches("stbn_([0-9]+)x\\1x[0-9]+(?:_[0-9]+\\.png|\\.sha256)")
+            && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+          Files.deleteIfExists(entry);
+        }
+      }
     }
   }
 
@@ -106,7 +145,7 @@ public final class NoiseCache {
       String baseName = String.format(IMAGE_BASE_FMT, w, h, d, z);
       Path imageFile = directory.resolve(baseName + ".png");
 
-      if (!Files.exists(imageFile)) {
+      if (!Files.isRegularFile(imageFile, LinkOption.NOFOLLOW_LINKS)) {
         return false;
       }
 

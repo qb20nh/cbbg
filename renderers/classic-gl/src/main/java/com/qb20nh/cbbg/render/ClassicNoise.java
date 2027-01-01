@@ -9,6 +9,7 @@ import com.qb20nh.cbbg.render.stbn.STBNGenerator;
 import com.qb20nh.cbbg.render.stbn.STBNLoader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -38,9 +39,12 @@ public final class ClassicNoise {
     var spec = new NoiseSpec(config.stbnSize(), config.stbnDepth(), config.stbnSeed());
     if (force) {
       try {
-        Files.deleteIfExists(
+        var manifest =
             STBNCache.CACHE_DIR.resolve(
-                String.format(STBNCache.HASH_FILE_FMT, spec.size(), spec.size(), spec.depth())));
+                String.format(STBNCache.HASH_FILE_FMT, spec.size(), spec.size(), spec.depth()));
+        if (Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS)) {
+          Files.deleteIfExists(manifest);
+        }
       } catch (IOException failure) {
         Cbbg.LOGGER.error("Could not invalidate STBN cache for regeneration", failure);
         return;

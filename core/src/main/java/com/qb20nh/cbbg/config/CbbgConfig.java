@@ -319,6 +319,9 @@ public final class CbbgConfig {
 
   static void save(Path path, CbbgConfig cfg, BiConsumer<String, Throwable> warning) {
     try {
+      if (Files.isSymbolicLink(path) && !Files.isRegularFile(path)) {
+        throw new IOException("Configuration link does not resolve to a regular file");
+      }
       Files.createDirectories(Objects.requireNonNull(path.toAbsolutePath().getParent()));
       try (BufferedWriter writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
         JsonWriter json = new JsonWriter(writer);

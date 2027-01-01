@@ -89,17 +89,22 @@ public final class Gl2NoiseImages {
         interrupted();
         String name = imageName(size, depth, frame);
         Path path = directory.resolve(name);
-        if (!ImageIO.write(images[frame], "png", path.toFile()))
-          throw new IOException("PNG writer unavailable");
+        BufferedImage image = images[frame];
+        NoiseCache.writeEntry(
+            path,
+            temporary -> {
+              if (!ImageIO.write(image, "png", temporary.toFile()))
+                throw new IOException("PNG writer unavailable");
+            });
         manifest
             .append(NoiseCache.calculateSHA256(Files.readAllBytes(path)))
             .append("  ")
             .append(name)
             .append('\n');
       }
-      Files.write(
+      NoiseCache.writeEntry(
           directory.resolve(String.format(NoiseCache.HASH_FILE_FMT, size, size, depth)),
-          manifest.toString().getBytes(StandardCharsets.UTF_8));
+          path -> Files.write(path, manifest.toString().getBytes(StandardCharsets.UTF_8)));
     } catch (IOException | NoSuchAlgorithmException failure) {
       LOGGER.log(Level.WARNING, "Could not save legacy STBN cache", failure);
     }

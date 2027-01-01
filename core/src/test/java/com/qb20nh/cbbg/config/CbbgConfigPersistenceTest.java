@@ -16,6 +16,27 @@ class CbbgConfigPersistenceTest {
   @TempDir Path directory;
 
   @Test
+  void sharedConfigurationDirectoryKeepsItsSettings() throws Exception {
+    Path shared = Files.createDirectory(directory.resolve("shared"));
+    Path linked = Files.createSymbolicLink(directory.resolve("config"), shared);
+    CbbgConfig config = new CbbgConfig(CbbgConfig.Mode.DEMO);
+    CbbgConfig.save(linked.resolve("cbbg.json"), config, (message, error) -> fail(message));
+    assertEquals(
+        config, CbbgConfig.load(shared.resolve("cbbg.json"), (message, error) -> fail(message)));
+  }
+
+  @Test
+  void missingLinkedConfigDoesNotCreateAnExternalFile() throws Exception {
+    Path target = directory.resolve("missing.json");
+    Path link = Files.createSymbolicLink(directory.resolve("cbbg.json"), target);
+    List<String> warnings = new ArrayList<>();
+    CbbgConfig.load(link, (message, error) -> warnings.add(message));
+    assertFalse(warnings.isEmpty());
+    assertFalse(Files.exists(target));
+    assertTrue(Files.isSymbolicLink(link));
+  }
+
+  @Test
   void missingFileWritesDefaultsAtInjectedPath() throws Exception {
     Path path = directory.resolve("config/cbbg.json");
     List<String> warnings = new ArrayList<>();
