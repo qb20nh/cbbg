@@ -13,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = ('26.3-fabric', '26.3-neoforge', '1.12.2-forge')
 
 
+def git_executable():
+    git = shutil.which('git')
+    if not git:
+        raise FileNotFoundError('Git is required to rebuild candidate JARs')
+    return str(Path(git).absolute())
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -44,8 +51,8 @@ def rebuild(target, commit, destination, product, project, task, jdks):
     with tempfile.TemporaryDirectory(dir=destination) as temporary:
         base = Path(temporary)
         source = base / 'source'
-        subprocess.run(['git', 'clone', '--local', '--quiet', '--no-checkout', ROOT, source], check=True)
-        subprocess.run(['git', 'checkout', '--quiet', '--detach', commit], cwd=source, check=True)
+        subprocess.run([git_executable(), 'clone', '--local', '--quiet', '--no-checkout', ROOT, source], check=True)
+        subprocess.run([git_executable(), 'checkout', '--quiet', '--detach', commit], cwd=source, check=True)
         home = base / 'home'
         gradle = home / '.gradle'
         gradle.mkdir(parents=True)
@@ -83,7 +90,7 @@ def main():
     parser.add_argument('--reference', type=Path)
     options = parser.parse_args()
     target = options.target
-    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    commit = subprocess.check_output([git_executable(), 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     jdks = {v: Path(os.environ['JAVA_HOME_' + v + '_X64']).resolve() for v in ('8', '25')}
     tools = {v: toolchain(p) for v, p in jdks.items()}
     if not tools['8']['JAVA_VERSION'].startswith('1.8.') or not tools['25']['JAVA_VERSION'].startswith('25.'):

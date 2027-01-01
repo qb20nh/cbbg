@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from rebuild_jars import compare, jar_hashes, rebuild
+from rebuild_jars import compare, git_executable, jar_hashes, rebuild
 
 
 class RebuildTests(unittest.TestCase):
@@ -47,12 +47,11 @@ class RebuildTests(unittest.TestCase):
     def test_fresh_checkout_and_home_for_each_invocation(self):
         repo = self.root / 'repo'
         repo.mkdir()
-        subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
+        subprocess.run([git_executable(), 'init', '-q'], cwd=repo, check=True)
         wrapper = repo / 'gradlew'
-        wrapper.write_text("""#!/usr/bin/env python3
+        wrapper.write_text(f"""#!/usr/bin/env python3
 import hashlib, json, os, subprocess, sys
 from pathlib import Path
-from unittest.mock import patch
 assert '--no-build-cache' in sys.argv
 assert not list(Path(os.environ['GRADLE_USER_HOME']).iterdir())
 assert not Path('build').exists()
@@ -64,15 +63,15 @@ dest.mkdir(parents=True)
 jar = dest / 'test.jar'
 jar.write_bytes(b'test')
 data = dict(product='cbbg', target='1.12.2-forge', source_dirty=False,
-            source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+            source_commit=subprocess.check_output([{git_executable()!r}, 'rev-parse', 'HEAD'], text=True).strip(),
             artifact=dict(path=str(jar), filename=jar.name, sha256=hashlib.sha256(jar.read_bytes()).hexdigest()))
 (dest / 'candidate-build-outputs.json').write_text(json.dumps(data))
 """)
         wrapper.chmod(0o755)
-        subprocess.run(['git', 'add', 'gradlew'], cwd=repo, check=True)
-        subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+        subprocess.run([git_executable(), 'add', 'gradlew'], cwd=repo, check=True)
+        subprocess.run([git_executable(), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                         'commit', '--no-gpg-sign', '-qm', 'fixture'], cwd=repo, check=True)
-        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+        commit = subprocess.check_output([git_executable(), 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
         (repo / 'untracked').touch()
         with patch('rebuild_jars.ROOT', repo):
             for _ in range(2):
