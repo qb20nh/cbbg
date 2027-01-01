@@ -1,5 +1,6 @@
 name: Bug Report
 description: Report visual glitches, performance problems, or unexpected behavior.
+type: Bug
 labels: ["bug"]
 body:
   - type: markdown

@@ -1,5 +1,6 @@
 name: Compatibility Request
 description: Report a conflict with another mod or request support for it.
+type: Feature
 labels: ["enhancement", "compat req"]
 body:
   - type: markdown

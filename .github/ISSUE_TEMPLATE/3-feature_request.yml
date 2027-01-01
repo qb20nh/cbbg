@@ -1,5 +1,6 @@
 name: Feature Request
 description: Suggest a new feature, improvement, or Minecraft version backport.
+type: Feature
 labels: ["enhancement", "feature req"]
 body:
   - type: markdown

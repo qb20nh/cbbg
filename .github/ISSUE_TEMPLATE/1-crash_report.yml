@@ -1,6 +1,7 @@
 name: Crash Report
 description: Minecraft crashes during startup, gameplay, or shutdown.
-labels: ["crash"]
+type: Bug
+labels: ["bug", "crash"]
 body:
   - type: markdown
     attributes:

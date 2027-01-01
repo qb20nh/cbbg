@@ -1,6 +1,7 @@
 name: CBBG Lib Report
 description: Report an API, integration, or library issue as a developer.
-labels: ["bug"]
+type: Bug
+labels: ["bug", "cbbg lib"]
 body:
   - type: markdown
     attributes:
