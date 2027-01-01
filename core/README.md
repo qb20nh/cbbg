@@ -36,3 +36,23 @@ from the repository root. The Java 17 core CI job runs the same 1,000 Jazzer ite
 The harness checks fallback defaults, normalized settings and save/reload equality
 using temporary files and the private Gson codec. The runner verifies both Jazzer
 JARs by SHA-256 and keeps generated inputs and crash reproductions in `core/build/jazzer/`.
+
+## Settings and generated files
+
+CBBG uses the configuration directory and game directory supplied by the loader.
+Both may point to shared directories. Back up `config/cbbg.json` with your settings.
+CBBG creates it when missing, updates it when you save, and resets malformed JSON
+to defaults with a warning. A link to an existing settings file shares edits with
+the other installations. A broken file link is left alone. If the file cannot
+be read, CBBG uses defaults. If saving fails, changes only last for this session.
+
+The game directory’s `.cbbg` folder stores disposable noise images and checksums.
+CBBG regenerates missing or invalid frames. It writes each entry to a temporary
+file before replacing the old one. If the cache is read-only, generated images
+can still be used in memory. Links to individual cache files are skipped.
+Only use directories you trust, including any redirected directories.
+
+Cache cleanup leaves subdirectories and the default 128×128×64 set alone.
+It only removes regular files named like `stbn_64x64x32_0.png` or
+`stbn_64x64x32.sha256` directly inside the cache directory. Keep personal
+files outside this naming scheme.

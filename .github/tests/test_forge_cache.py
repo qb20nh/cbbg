@@ -64,9 +64,10 @@ class ForgeCacheTest(unittest.TestCase):
 
     def test_inputs_are_scoped_to_the_matching_loader_and_transformer(self):
         def pair():
-            return self.keys("26.3-forge,26.4.1-forge")
+            return self.keys("26.3-forge,26.4-forge")
 
         first = pair()
+        self.assertEqual(first, self.keys("26.3-forge,26.4-forge,26.4.1-forge"))
         shared = self.repo / "adapters/forge/26.4/src/main/resources/META-INF/accesstransformer.cfg"
         shared.write_text("different rules")
         second = pair()

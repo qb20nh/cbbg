@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ClassicShaderObservation {
   @Inject(method = "apply", at = @At("RETURN"))
   private void cbbg$observeAppliedShader(CallbackInfo ci) {
-    if (((ShaderInstance) (Object) this).getName().equals("cbbg:classic_dither")) {
+    String name = ((ShaderInstance) (Object) this).getName();
+    if (name.equals("cbbg:classic_dither") || name.equals("cbbg_classic_dither")) {
       ClassicPackagedSmoke.observePresentation();
     }
   }

@@ -44,6 +44,17 @@ public final class CbbgClient implements ClientModInitializer {
         (handler, sender, client) -> GenerationNotifications.onWorldJoin());
     ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ClassicNoise.close());
     if (vulkanMod) return;
+    ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ClassicDither.close());
+    if (CbbgClient.class.getResource(
+            "/net/fabricmc/fabric/api/client/rendering/v1/CoreShaderRegistrationCallback.class")
+        == null) {
+      LegacyShaderReload.register();
+      return;
+    }
+    registerShader();
+  }
+
+  private static void registerShader() {
     CoreShaderRegistrationCallback.EVENT.register(
         context -> {
           try {
@@ -55,6 +66,5 @@ public final class CbbgClient implements ClientModInitializer {
             ClassicDither.onShaderLoadFailure(failure);
           }
         });
-    ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ClassicDither.close());
   }
 }

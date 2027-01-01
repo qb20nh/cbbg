@@ -175,7 +175,7 @@ class ChangeImpactTest {
         Map report = ChangeImpact.select(catalog,
                 ['build-config/forge-classic/build.gradle', 'build-config/neoforge-modern/settings.gradle'], true)
         List expected = catalog.data.targets.findAll {
-            it.implemented && it.buildProfile in ['forge-classic', 'neoforge-modern']
+            it.implemented && !it.artifactOf && it.buildProfile in ['forge-classic', 'neoforge-modern']
         }*.id
         assertEquals(['1.20.1-forge', '26.3-neoforge'], ChangeImpact.ci(catalog, report).matrix.include*.id)
         assertEquals(expected.sort(), ChangeImpact.ci(catalog, report, true).matrix.include*.id.sort())
