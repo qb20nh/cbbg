@@ -22,6 +22,9 @@ class CurseForgeETagTest(unittest.TestCase):
             (f'W/"{tag}"', "3", "unverified"),
             ('"multipart-2"', "3", "unverified"),
             ("", "3", "unverified"),
+            ("", "4", "mismatch"),
+            ('"multipart-2"', "4", "mismatch"),
+            ('"' + "b" * 32 + '"', "", "mismatch"),
             (f'"{tag}"', "", "unverified"),
         ]:
             with self.subTest(value=value, size=size):
@@ -49,7 +52,7 @@ class CurseForgeETagTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)
             record = {"curseforge": {"project_id": "1408371"}}
-            receipt = {"parentID": 1, "projectID": 1408371, "files": []}
+            receipt = {"selectedParentID": 1, "parentID": 1, "projectID": 1408371, "files": []}
             for index, kind in enumerate(("artifact", "sources", "evidence"), 1):
                 (directory / kind).write_bytes(b"abc")
                 record[kind] = {"path": kind, "sha256": hashlib.sha256(b"abc").hexdigest()}
@@ -67,6 +70,27 @@ class CurseForgeETagTest(unittest.TestCase):
             headers.side_effect = [(404, "", ""), (200, '"' + "0" * 32 + '"', "3"), (404, "", "")]
             self.assertEqual(check.verify(directory, directory), 1)
             receipt["files"].pop()
+            saved.write_text(json.dumps(receipt))
+            with self.assertRaises(ValueError):
+                check.verify(directory, directory)
+
+    @patch.object(check, "check_file", return_value=("match", ""))
+    def test_resumed_whole_family_validates_parent(self, check_file):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            artifact = {"path": "mod.jar", "sha256": "a" * 64}
+            sources = {"path": "sources.jar", "sha256": "b" * 64}
+            record = {"curseforge": {"project_id": "1408371"}, "artifact": artifact, "sources": sources}
+            plan = {"record": record, "parent_file_id": "", "release": "v1.5.1"}
+            (directory / "curseforge-plan.json").write_text(json.dumps(plan))
+            receipt = {"selectedParentID": None, "parentID": 10, "projectID": 1408371, "files": [
+                dict(artifact, id=10, state="accepted"), dict(sources, id=11, state="accepted")
+            ]}
+            saved = directory / "curseforge-action-receipt.json"
+            saved.write_text(json.dumps(receipt))
+            self.assertEqual(check.verify(directory, directory), 0)
+            self.assertEqual([call.args[1] for call in check_file.call_args_list], [10, 11])
+            receipt["parentID"] = 11
             saved.write_text(json.dumps(receipt))
             with self.assertRaises(ValueError):
                 check.verify(directory, directory)

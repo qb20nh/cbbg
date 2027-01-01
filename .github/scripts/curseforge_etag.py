@@ -30,9 +30,13 @@ def headers(project, file_id):
 
 
 def compare(expected, length, tag, size):
-    if not re.fullmatch(r'"[0-9a-fA-F]{32}"', tag) or not size.isdecimal():
-        return "unverified"
-    return "match" if tag[1:-1].lower() == expected and int(size) == length else "mismatch"
+    usable_tag = re.fullmatch(r'"[0-9a-fA-F]{32}"', tag)
+    usable_size = size.isdecimal()
+    if usable_tag and tag[1:-1].lower() != expected:
+        return "mismatch"
+    if usable_size and int(size) != length:
+        return "mismatch"
+    return "match" if usable_tag and usable_size else "unverified"
 
 
 def check_file(project, file_id, path, sha256):
@@ -56,15 +60,22 @@ def verify(directory, assets):
     receipt = json.loads((directory / "curseforge-action-receipt.json").read_text())
     record = plan["record"]
     project = int(record["curseforge"]["project_id"])
-    parent = int(plan["parent_file_id"])
-    if project != receipt["projectID"] or parent != receipt["parentID"]:
+    selected = int(plan["parent_file_id"]) if plan["parent_file_id"] else None
+    if project != receipt["projectID"] or selected != receipt["selectedParentID"]:
         raise ValueError("Receipt does not match the upload plan")
-    files = {record["artifact"]["path"]: (parent, record["artifact"]["sha256"])}
+    artifact = record["artifact"]
+    files = {}
+    if selected is not None:
+        files[artifact["path"]] = (selected, artifact["sha256"])
     for item in receipt["files"]:
         name = Path(item["path"]).name
         if item["state"] != "accepted" or name in files:
             raise ValueError("Incomplete or duplicate CurseForge receipt")
         files[name] = (int(item["id"]), item["sha256"])
+    if files.get(artifact["path"]) != (receipt["parentID"], artifact["sha256"]):
+        raise ValueError("Receipt parent does not match the main file")
+    if len({file_id for file_id, _ in files.values()}) != len(files):
+        raise ValueError("Duplicate CurseForge file ID")
     expected = [record[key] for key in ("artifact", "sources", "evidence") if key in record]
     if len(files) != len(expected):
         raise ValueError("Unexpected number of CurseForge files")
