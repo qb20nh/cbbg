@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from compatibility_ranges import (artifact_requirements, declared_ranges, evaluate_pairs, extra_minecraft,
                                   fabric_pairs, loader_pairs, target_artifact)
@@ -297,6 +297,46 @@ versionRange = "[1,)"
         (self.base / 'config/fabric_loader_dependencies.json').write_text('{}')
         with self.assertRaises(ValueError):
             check_trial(self.base, target_spec, report, trial, 'a' * 64)
+
+    def test_compatibility_requires_the_main_pixel_suite_for_the_same_backend(self):
+        from coincidental_compatibility import compatibility_runs
+        for name in ('1.20.1-fabric', '1.20.1-quilt'):
+            self.assertEqual(['opengl-pixels'], compatibility_runs(target(name), 'opengl')[1])
+        for name in ('1.21.1-fabric', '1.21.1-quilt'):
+            self.assertEqual(['com.qb20nh.cbbg.gametest.ReleaseWorldPixelsGameTest'],
+                             compatibility_runs(target(name), 'opengl')[1])
+        for name in ('1.16.5-fabric', '1.16.5-quilt', '1.12.2-legacy-fabric', '26.3-fabric'):
+            self.assertIsNone(compatibility_runs(target(name), 'opengl')[1])
+        with self.assertRaisesRegex(ValueError, 'dithering'):
+            compatibility_runs(target('26.4-fabric'), 'opengl')
+
+    def test_compatibility_rejects_missing_or_substituted_pixel_runs(self):
+        from coincidental_compatibility import verify_pixels
+        expected = ['opengl-pixels']
+        verify = Mock()
+        with self.assertRaisesRegex(ValueError, 'pixel_receipt'):
+            verify_pixels({}, expected, 'opengl', verify)
+        case = {'pixel_receipt': 'receipt', 'pixel_driver': 'driver'}
+        valid = dict(backend='opengl', scenarios=expected,
+                     externalLibrary=False, receipt_sha256='a' * 64)
+        for change in (dict(backend='vulkan'), dict(scenarios=['world']), dict(externalLibrary=True)):
+            verify.return_value = dict(valid, **change)
+            with self.assertRaisesRegex(ValueError, 'pixel'):
+                verify_pixels(case, expected, 'opengl', verify)
+        verify.return_value = valid
+        self.assertEqual('a' * 64, verify_pixels(case, expected, 'opengl', verify))
+
+    def test_world_pixel_comparison_requires_visible_changes_and_no_errors_in_both_modes(self):
+        from coincidental_compatibility import verify_world_pixels
+        for mode in ('enabled', 'demo'):
+            path = self.base / 'world-pixels' / mode / 'comparison.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(changedChannels=10, mismatchedChannels=0)))
+        verify_world_pixels(self.base)
+        for changed, mismatched in [(0, 0), (10, 1)]:
+            path.write_text(json.dumps(dict(changedChannels=changed, mismatchedChannels=mismatched)))
+            with self.assertRaisesRegex(ValueError, 'demo'):
+                verify_world_pixels(self.base)
 
     def test_storefront_release_comes_from_the_exact_jar_and_owner(self):
         from coincidental_compatibility import verified_version
