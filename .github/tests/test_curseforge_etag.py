@@ -96,7 +96,3 @@ class CurseForgeETagTest(unittest.TestCase):
                 check.verify(directory, directory)
 
 # Temporary CI routing check for issue 249.
-
-class RoutingProbe(unittest.TestCase):
-    def test_required_ci_blocks_failure(self):
-        self.fail("Intentional tooling failure for issue 249")
