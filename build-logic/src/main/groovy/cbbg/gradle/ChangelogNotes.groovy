@@ -56,25 +56,25 @@ class ChangelogNotes {
         List<Integer> levels = headingLevels(lines)
         List<String> filtered = []
         boolean include = true
-        boolean contributors = false
+        boolean scopedList = false
         for (int i = 0; i < lines.size(); i++) {
             if (levels[i] in [1, 2, 3]) {
                 include = true
-                contributors = levels[i] == 3 && lines[i] == CONTRIBUTORS
+                scopedList = levels[i] == 3 && lines[i] in [CONTRIBUTORS, '### Unofficial compatibility']
             }
-            if (contributors && include && lines[i].startsWith('- ')) {
+            if (scopedList && include && lines[i].startsWith('- ')) {
                 int start = i
-                List<String> contributions = []
+                List<String> items = []
                 while (i + 1 < lines.size() && lines[i + 1].startsWith('  - **')) {
                     String item = lines[++i]
                     def label = item =~ /^  - \*\*(.+?)\*\* — .+$/
-                    if (!label.matches()) throw new GradleException('Invalid contributor scope: ' + item)
+                    if (!label.matches()) throw new GradleException('Invalid list item scope: ' + item)
                     Map appliesTo = scope(label.group(1))
-                    if (targets.any { applies(appliesTo, it) }) contributions.add(item)
+                    if (targets.any { applies(appliesTo, it) }) items.add(item)
                 }
-                if (start == i || contributions) {
+                if (start == i || items) {
                     filtered.add(lines[start])
-                    filtered.addAll(contributions)
+                    filtered.addAll(items)
                 }
                 continue
             }

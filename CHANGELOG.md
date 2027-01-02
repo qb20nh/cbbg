@@ -4,8 +4,6 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 ## [Unreleased]
 
-## [1.5.2] - 2027-01-02 <!-- [1.5.2-mc1.7.10-legacy-fabric] [1.5.2-mc1.7.10-forge] [1.5.2-mc1.12.2-legacy-fabric] [1.5.2-mc1.12.2-forge] [1.5.2-mc1.20.1-fabric] [1.5.2-mc1.20.1-forge] [1.5.2-mc1.21.1-fabric] [1.5.2-mc1.21.11-fabric] [1.5.2-mc1.21.1-neoforge] [1.5.2-mc1.21.11-neoforge] [1.5.2-mc26.1-fabric] [1.5.2-mc26.1.1-fabric] [1.5.2-mc26.1.2-fabric] [1.5.2-mc26.1.2-neoforge] [1.5.2-mc26.2-fabric] [1.5.2-mc26.2-neoforge] [1.5.2-mc26.3-fabric] [1.5.2-mc26.3-forge] [1.5.2-mc26.4-forge] [1.5.2-mc26.4.1-forge] [1.5.2-mc1.20.1-quilt] [1.5.2-mc1.16.5-fabric] [1.5.2-mc1.16.5-forge] [1.5.2-mc1.16.5-quilt] [1.5.2-mc1.18.2-fabric] [1.5.2-mc1.18.2-forge] [1.5.2-mc1.18.2-quilt] [1.5.2-mc1.19.2-fabric] [1.5.2-mc1.19.2-forge] [1.5.2-mc1.19.2-quilt] [1.5.2-mc1.21.1-forge] [1.5.2-mc1.21.11-forge] [1.5.2-mc26.1.2-forge] [1.5.2-mc26.2-forge] [1.5.2-mc1.21.1-quilt] [1.5.2-mc1.21.11-quilt] [1.5.2-mc26.1.2-quilt] [1.5.2-mc26.2-quilt] [1.5.2-mc26.3-neoforge] [1.5.2-mc26.4-neoforge] [1.5.2-mc26.4.1-neoforge] [1.5.2-mc26.3-quilt] [1.5.2-mc26.4-fabric] [1.5.2-mc26.4.1-fabric] -->
-
 ### Changed
 
 #### Minecraft 26.4, 26.4.1
@@ -23,27 +21,18 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 - Minecraft now starts with Quilted Fabric API installed. If you already use standalone Fabric API, you can keep it.
 
-### Notes
+### Unofficial compatibility
 
-#### Minecraft 1.16.5 — Fabric
-
-- **Unofficial compatibility on Fabric and Quilt.** An edited copy of CBBG 1.5.2 passed a short in-game rendering test on Minecraft 1.16.2, 1.16.3 and 1.16.4. To try one of these unsupported versions, install the matching Fabric API and add your Minecraft version to `fabric.mod.json` in a copy of the JAR.
-
-#### Minecraft 1.19.2 — Forge
-
-- **Unofficial compatibility on Forge.** An edited copy of CBBG 1.5.2 passed a short in-game rendering test on Minecraft 1.19 with Forge 41.1.0 and on 1.19.1 with Forge 42.0.9. To try either unsupported combination, edit `META-INF/mods.toml` in a copy of the JAR to allow your Minecraft version, Forge version and loader version (41 for 1.19 or 42 for 1.19.1).
-
-#### Minecraft 1.20.1 — Fabric
-
-- **Unofficial compatibility on Fabric and Quilt.** An edited copy of CBBG 1.5.2 passed a short in-game rendering test on Minecraft 1.20 and 1.20.2. To try one of these unsupported versions, install the matching Fabric API and add your Minecraft version to `fabric.mod.json` in a copy of the JAR.
-
-#### Minecraft 1.20.1 — Forge
-
-- **Unofficial compatibility on Forge.** An edited copy of CBBG 1.5.2 passed a short in-game rendering test on Minecraft 1.20 with Forge 46.0.14 and on 1.20.2 with Forge 48.1.0. To try either unsupported version, add it to the Minecraft range in `META-INF/mods.toml` in a copy of the JAR. For 1.20, also allow Forge 46.0.14 and loader version 46.
-
-#### Minecraft 1.21.1 — Fabric
-
-- **Unofficial compatibility on Fabric and Quilt.** An edited copy of CBBG 1.5.2 passed in-game tests on Minecraft 1.21. To try this unsupported version, install Fabric API for 1.21 and edit a copy of the JAR. Add 1.21 to the Minecraft versions in `fabric.mod.json` in both CBBG and the bundled CBBG Lib JAR.
+- **Fabric JAR** — These versions passed in-game checks but remain unsupported. Install the matching Fabric API and add your Minecraft version to `fabric.mod.json` in a copy of the JAR.
+  - **Minecraft 1.16.5 — Fabric** — 1.16.2–1.16.4
+  - **Minecraft 1.16.5 — Quilt** — 1.16.2–1.16.4
+  - **Minecraft 1.20.1 — Fabric** — 1.20 and 1.20.2
+  - **Minecraft 1.20.1 — Quilt** — 1.20 and 1.20.2
+  - **Minecraft 1.21.1 — Fabric** — 1.21. Also edit the bundled CBBG Lib’s `fabric.mod.json`.
+  - **Minecraft 1.21.1 — Quilt** — 1.21. Also edit the bundled CBBG Lib’s `fabric.mod.json`.
+- **Forge** — These combinations passed short rendering tests but remain unsupported. Allow your Minecraft version in `META-INF/mods.toml` in a copy of the JAR.
+  - **Minecraft 1.19.2 — Forge** — 1.19 with Forge 41.1.0 or 1.19.1 with Forge 42.0.9. Also allow the matching Forge version and loader version (41 or 42, respectively).
+  - **Minecraft 1.20.1 — Forge** — 1.20 with Forge 46.0.14 or 1.20.2 with Forge 48.1.0. For 1.20, also allow Forge 46.0.14 and loader version 46.
 
 ## [1.5.1] - 2026-12-30 <!-- [1.5.1-mc1.7.10-legacy-fabric] [1.5.1-mc1.7.10-forge] [1.5.1-mc1.12.2-legacy-fabric] [1.5.1-mc1.12.2-forge] [1.5.1-mc1.20.1-fabric] [1.5.1-mc1.20.1-forge] [1.5.1-mc1.21.1-fabric] [1.5.1-mc1.21.11-fabric] [1.5.1-mc1.21.1-neoforge] [1.5.1-mc1.21.11-neoforge] [1.5.1-mc26.1-fabric] [1.5.1-mc26.1.1-fabric] [1.5.1-mc26.1.2-fabric] [1.5.1-mc26.1.2-neoforge] [1.5.1-mc26.2-fabric] [1.5.1-mc26.2-neoforge] [1.5.1-mc26.3-fabric] [1.5.1-mc26.3-forge] [1.5.1-mc26.4-forge] [1.5.1-mc26.4.1-forge] [1.5.1-mc1.20.1-quilt] [1.5.1-mc1.16.5-fabric] [1.5.1-mc1.16.5-forge] [1.5.1-mc1.16.5-quilt] [1.5.1-mc1.18.2-fabric] [1.5.1-mc1.18.2-forge] [1.5.1-mc1.18.2-quilt] [1.5.1-mc1.19.2-fabric] [1.5.1-mc1.19.2-forge] [1.5.1-mc1.19.2-quilt] [1.5.1-mc1.21.1-forge] [1.5.1-mc1.21.11-forge] [1.5.1-mc26.1.2-forge] [1.5.1-mc26.2-forge] [1.5.1-mc1.21.1-quilt] [1.5.1-mc1.21.11-quilt] [1.5.1-mc26.1.2-quilt] [1.5.1-mc26.2-quilt] [1.5.1-mc26.3-neoforge] [1.5.1-mc26.4-neoforge] [1.5.1-mc26.4.1-neoforge] [1.5.1-mc26.3-quilt] [1.5.1-mc26.4-fabric] [1.5.1-mc26.4.1-fabric] -->
 

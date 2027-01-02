@@ -282,6 +282,25 @@ Previous release.
                 ChangelogNotes.forPublication(body, [targets.last()]))
     }
 
+    @Test void unofficialCompatibilityKeepsOnlyMatchingDownloadsAndTheirInstructions() {
+        String common = '### Fixed\n- Common fix.\n'
+        String fabric = '''### Unofficial compatibility
+- Fabric instructions
+  - **Minecraft 1.20.1 — Fabric** — 1.20 and 1.20.2
+'''
+        String notes = common + fabric + '''  - **Minecraft 1.21.1 — Fabric** — 1.21
+- Forge instructions
+  - **Minecraft 1.20.1 — Forge** — 1.20 with Forge 46.0.14
+'''
+        List targets = ['fabric', 'quilt'].collect { [minecraft: '1.20.1', loader: it] }
+        assertEquals(common + fabric, ChangelogNotes.forPublication(notes, targets))
+        assertEquals(common, ChangelogNotes.forPublication(notes, [targets.last()]))
+        String quilt = notes.replace('1.20.1 — Fabric', '1.20.1 — Quilt')
+        assertEquals(common, ChangelogNotes.forPublication(quilt, [targets.first()]))
+        assertEquals(common + fabric.replace('Fabric**', 'Quilt**'), ChangelogNotes.forPublication(quilt, targets))
+        assertEquals(common, ChangelogNotes.forPublication(notes, [[minecraft: '1.20.1', loader: 'neoforge']]))
+    }
+
     @Test void sharedArtifactsGiveEveryMinecraftVersionStandaloneNotes() {
         String notes = ChangelogNotes.forPublication('''### Added
 - Common addition.
