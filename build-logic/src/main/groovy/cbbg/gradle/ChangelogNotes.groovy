@@ -166,7 +166,7 @@ class ChangelogNotes {
         List<String> rows = []
         for (String row : section.drop(header + 2)) {
             if (row.isBlank()) continue
-            def cells = row =~ /^\| [0-9.]+ \| ([^|]+) \| ([0-9.]+) (?:Fabric|Forge) \| .+\|$/
+            def cells = row =~ /^\| [0-9.]+(?:(?:<br>|, )[0-9.]+)* \| ([^|]+) \| ([0-9.]+) (?:Fabric|Forge) \| .+\|$/
             if (!cells.matches()) throw new GradleException('Invalid compatibility row: ' + row)
             String minecraft = cells.group(2)
             List<String> loaders = cells.group(1).split(' and ').findAll { label ->
