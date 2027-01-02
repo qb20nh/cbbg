@@ -23,6 +23,35 @@ class MetadataRoutingTest(unittest.TestCase):
                 'matrix={"include":[]}', 'build=false', 'core=false', 'tooling=false',
             ])
 
+    def test_tooling_keeps_the_required_plan_and_only_skips_java_on_prs(self):
+        select = script("Select catalog targets", ROOT / ".github/workflows/gradle.yml")
+        jobs = yaml.safe_load((ROOT / ".github/workflows/codeql.yml").read_text())["jobs"]
+        scope = next(step for step in jobs["changes"]["steps"] if step.get("id") == "scope")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory, "outputs")
+            env = dict(os.environ, KIND="tooling", GITHUB_OUTPUT=str(output))
+            subprocess.run(["bash", "-ec", select], cwd=directory, check=True, env=env)
+            self.assertEqual(output.read_text().splitlines(), [
+                'matrix={"include":[]}', 'build=false', 'core=false', 'tooling=true',
+            ])
+            for event in ("pull_request", "push", "schedule"):
+                output.write_text("")
+                subprocess.run(["bash", "-ec", scope["run"]], check=True,
+                               env=dict(env, GITHUB_EVENT_NAME=event))
+                self.assertEqual(output.read_text().strip(), "java=false" if event == "pull_request" else "java=true")
+
+    def test_missing_base_selects_full_gradle_plan(self):
+        command = script("Select catalog targets", ROOT / ".github/workflows/gradle.yml")
+        with tempfile.TemporaryDirectory() as directory:
+            wrapper = Path(directory, "gradlew")
+            wrapper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            wrapper.chmod(0o755)
+            for base in ("", "f" * 40):
+                result = subprocess.run(["bash", "-ec", command], cwd=directory, check=True,
+                                        env=dict(os.environ, KIND="", BASE_COMMIT=base, GITHUB_OUTPUT="output"),
+                                        text=True, capture_output=True)
+                self.assertIn("-Pbase=" + "0" * 40, result.stdout.splitlines())
+
     def test_gradle_shortcut_requires_valid_forms_before_emitting_outputs(self):
         command = script("Select catalog targets", ROOT / ".github/workflows/gradle.yml")
         with tempfile.TemporaryDirectory() as directory:
@@ -162,6 +191,49 @@ body:
             form.write_text("modified")
             commit()
             self.assertEqual(selected(added), [])
+
+            # Replay the development and release tooling PRs from #249.
+            workflows = ".github/workflows/"
+            tests = ".github/tests/"
+            scripts = ".github/scripts/"
+            for paths in [
+                ["CONTRIBUTING.md", workflows + "publish.yml", workflows + "release.yml"],
+                [scripts + "storefront_credentials.py", tests + "test_storefront_credentials.py",
+                 workflows + "storefront-credentials.yml", workflows + "publish.yml",
+                 workflows + "actions.lock", "CONTRIBUTING.md"],
+                [tests + name for name in ("test_ci_workflow.py", "test_forge_cache.py",
+                                           "test_gradle_modules.py", "test_osv_workflow.py")] +
+                [workflows + name for name in ("actions.lock", "osv-scanner.yml", "osv-worker.yml")],
+                [tests + "test_candidate_publish_workflow.py", workflows + "actions.lock",
+                 workflows + "publish.yml", "CONTRIBUTING.md",
+                 "build-logic/src/test/groovy/cbbg/gradle/ReleasePluginTest.groovy"],
+                [".github/DEPENDABOT_BATCH.md", scripts + "dependabot_major_batch.py",
+                 tests + "test_dependabot_major_batch.py", tests + "test_workflow_routing.py",
+                 workflows + "actions.lock", workflows + "dependabot-major-batch.yml", workflows + "release.yml"],
+                [workflows + "actions.lock", workflows + "rebuild.yml", "docs/rebuilding-release-jars.md",
+                 "scripts/rebuild_jars.py", "scripts/tests/test_rebuild_jars.py"],
+                [scripts + "curseforge_etag.py", tests + "test_curseforge_etag.py",
+                 workflows + "publish.yml", "CONTRIBUTING.md"],
+            ]:
+                restore()
+                for path in paths:
+                    write(path)
+                commit()
+                self.assertEqual(selected(added), ["lightweight=true", "kind=tooling"], paths)
+                source.write_text("changed")
+                commit()
+                self.assertEqual(selected(added), [], paths)
+
+            restore()
+            tool = write("scripts/rebuild_jars.py")
+            before = commit()
+            tool.rename(root / "scripts/unknown.py")
+            commit()
+            self.assertEqual(selected(before), [])
+            self.assertEqual(selected(added), [])
+            (root / "scripts/unknown.py").unlink()
+            commit()
+            self.assertEqual(selected(before), [])
 
             for value in ["github: [another]", "github: [qb20nh]\ngithub: [other]",
                           "# comment\rgithub: [other]\ngithub: [qb20nh]", "custom: [https://example.org]"]:

@@ -22,7 +22,6 @@ import org.gradle.process.ExecOperations
 import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
 import org.gradle.workers.WorkerExecutor
-import java.util.concurrent.ConcurrentLinkedQueue
 import javax.inject.Inject
 
 abstract class CodeqlScan extends DefaultTask {
@@ -58,7 +57,46 @@ abstract class CodeqlScan extends DefaultTask {
     }
 
     abstract static class Pending implements BuildService<BuildServiceParameters.None> {
-        final Queue<Map> targets = new ConcurrentLinkedQueue<>()
+        final BatchQueue batch = new BatchQueue()
+    }
+
+    static class BatchQueue {
+        final List<Map> targets = []
+        private final Object lock = new Object()
+        private boolean failed
+        private boolean preparingForge
+
+        // Separate checkouts still share Mavenizer's launcher manifest and Maven downloads.
+        Map poll() {
+            synchronized (lock) {
+                if (failed) {
+                    return null
+                }
+                int index = targets.findIndexOf { !preparingForge || it.target.buildProfile != FORGE_MODERN }
+                if (index < 0) {
+                    return null
+                }
+                Map job = targets.remove(index)
+                if (job.target.buildProfile == FORGE_MODERN) {
+                    preparingForge = true
+                }
+                return job
+            }
+        }
+
+        void forgeTraced() {
+            synchronized (lock) {
+                preparingForge = false
+            }
+        }
+
+        boolean stop() {
+            synchronized (lock) {
+                boolean firstFailure = !failed
+                failed = true
+                return firstFailure
+            }
+        }
     }
 
     static interface ScanParameters extends WorkParameters {
@@ -72,9 +110,18 @@ abstract class CodeqlScan extends DefaultTask {
 
         @Override
         void execute() {
+            BatchQueue pending = parameters.pending.get().batch
             Map job
-            while ((job = parameters.pending.get().targets.poll()) != null) {
-                CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files)
+            while ((job = pending.poll()) != null) {
+                try {
+                    CodeqlScan.scanTarget(job, parameters.cpu.get(), execOperations, files, pending)
+                } catch (Exception failure) {
+                    if (pending.stop()) {
+                        Logging.getLogger(CodeqlScan).error(
+                                "CodeQL batch ${job.batch} stopped assigning targets after failure in ${job.target.id}", failure)
+                    }
+                    throw failure
+                }
             }
         }
     }
@@ -193,7 +240,7 @@ abstract class CodeqlScan extends DefaultTask {
             Map job = [root: source, output: output, executable: executable, target: target,
                        javaHome: javaHome, offline: offline, windows: windows, batch: number]
             if (parallel) {
-                pending.get().targets.add(job)
+                pending.get().batch.targets.add(job)
             } else {
                 scanTarget(job, null, execOperations, files)
             }
@@ -209,7 +256,7 @@ abstract class CodeqlScan extends DefaultTask {
                 }
             }
             queue.await()
-            if (!pending.get().targets.isEmpty()) {
+            if (!pending.get().batch.targets.isEmpty()) {
                 throw new GradleException('Unprocessed CodeQL targets')
             }
         }
@@ -233,7 +280,8 @@ abstract class CodeqlScan extends DefaultTask {
         }
     }
 
-    static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files) {
+    static void scanTarget(Map job, Integer cpu, ExecOperations execOperations, FileSystemOperations files,
+                           BatchQueue pending = null) {
         File root = job.root
         File output = job.output
         File reports = new File(output, 'sarif')
@@ -281,11 +329,18 @@ abstract class CodeqlScan extends DefaultTask {
         } else if (target.buildProfile == FORGE_MODERN) {
             // Mavenizer recompiles Minecraft during configuration. Prepare it outside the CBBG trace.
             run('prepare', build + ['--dry-run'])
+            if (cpu != null) {
+                build = gradleArgs + ['compileJava', '--no-build-cache', '--init-script',
+                        new File(root, 'gradle/codeql-trace.init.gradle').absolutePath]
+            }
         }
         run('init', [executable, DATABASE, 'init', database.absolutePath, '--language=java', '--build-mode=manual',
              '--source-root=' + root.absolutePath])
         log.lifecycle('[{} trace] started', label)
         run('trace', [executable, DATABASE, 'trace-command', database.absolutePath, '--'] + build)
+        if (target.buildProfile == FORGE_MODERN) {
+            pending?.forgeTraced()
+        }
         log.lifecycle('[{} trace] finished', label)
         run('finalize', [executable, DATABASE, 'finalize', database.absolutePath, threads, ram])
         run('analyze', [executable, DATABASE, 'analyze', database.absolutePath,

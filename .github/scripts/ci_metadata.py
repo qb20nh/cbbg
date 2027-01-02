@@ -1,4 +1,4 @@
-"""Classify only nonempty diffs of known, regular metadata files."""
+"""Classify nonempty diffs of known, regular metadata and tooling files."""
 
 import re
 import subprocess
@@ -25,6 +25,24 @@ DOCUMENTS = {
 # Preserve the existing Java-only exceptions without skipping Gradle checks.
 JAVA_EXEMPT = {
     b"CHANGELOG.md", b".github/workflows/actions.lock", b".github/workflows/verify-actions-lock.yml",
+}
+# These files are exercised by the tooling job. Never exempt a directory:
+# scripts that prepare game inputs and workflows that run Java still need coverage.
+TOOLING = {
+    b".github/workflows/" + name + b".yml"
+    for name in (b"publish", b"release", b"rebuild", b"storefront-credentials",
+                 b"osv-scanner", b"osv-worker", b"dependabot-major-batch")
+} | {
+    b".github/scripts/" + name + b".py"
+    for name in (b"storefront_credentials", b"dependabot_major_batch", b"curseforge_etag")
+} | {
+    b".github/tests/test_" + name + b".py"
+    for name in (b"storefront_credentials", b"ci_workflow", b"forge_cache", b"gradle_modules",
+                 b"osv_workflow", b"candidate_publish_workflow", b"dependabot_major_batch",
+                 b"workflow_routing", b"curseforge_etag")
+} | {
+    b"build-logic/src/test/groovy/cbbg/gradle/ReleasePluginTest.groovy",
+    b"scripts/rebuild_jars.py", b"scripts/tests/test_rebuild_jars.py", b"docs/rebuilding-release-jars.md",
 }
 FUNDING = b".github/FUNDING.yml"
 
@@ -63,6 +81,8 @@ def classify(base):
         return "forms" if paths & FORMS else "metadata"
     if paths <= JAVA_EXEMPT:
         return "java-exempt"
+    if paths & TOOLING and paths <= TOOLING | DOCUMENTS | JAVA_EXEMPT:
+        return "tooling"
     return "full"
 
 
