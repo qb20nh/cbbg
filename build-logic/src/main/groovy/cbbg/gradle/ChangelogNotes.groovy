@@ -5,6 +5,7 @@ import java.util.regex.Pattern
 
 class ChangelogNotes {
     private static final String MISSING_TARGETS_MESSAGE = 'Release notes require selected targets'
+    private static final String COMPATIBILITY = '#### Unofficial compatibility'
     private static final String CONTRIBUTORS = '### Contributors'
     private static final String SPONSORS = '### Sponsors'
     private static final String QUILT = 'quilt'
@@ -62,7 +63,7 @@ class ChangelogNotes {
                 include = true
                 contributors = levels[i] == 3 && lines[i] == CONTRIBUTORS
             }
-            if (levels[i] == 3 && lines[i] == '### Unofficial compatibility') {
+            if (levels[i] == 4 && lines[i] == COMPATIBILITY) {
                 int start = i
                 while (i + 1 < lines.size() && levels[i + 1] == 0) i++
                 filtered.addAll(compatibilityTable(lines.subList(start, i + 1), targets))
@@ -137,7 +138,7 @@ class ChangelogNotes {
             boolean removedHeading = false
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines[i]
-                if (levels[i] == 4) {
+                if (levels[i] == 4 && line != COMPATIBILITY) {
                     Map scope = scope(line.substring(5).replaceFirst(/\s+#+\s*$/, '').trim())
                     if (runtimes.every { applies(scope, it) }) {
                         removedHeading = true

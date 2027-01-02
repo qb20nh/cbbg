@@ -21,7 +21,9 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 - Minecraft now starts with Quilted Fabric API installed. If you already use standalone Fabric API, you can keep it.
 
-### Unofficial compatibility
+### Notes
+
+#### Unofficial compatibility
 
 These combinations passed short in-game tests but remain unsupported. To try one, edit a **copy** of the listed JAR to allow your Minecraft version.
 

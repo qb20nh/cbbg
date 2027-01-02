@@ -284,7 +284,9 @@ Previous release.
 
     @Test void unofficialCompatibilityFiltersRowsByDownloadAndTestedLoader() {
         String common = '### Fixed\n- Common fix.\n'
-        String header = '''### Unofficial compatibility
+        String header = '''### Notes
+
+#### Unofficial compatibility
 Edit a copy.
 
 | Minecraft tested | Loader tested | CBBG download | What to edit |
