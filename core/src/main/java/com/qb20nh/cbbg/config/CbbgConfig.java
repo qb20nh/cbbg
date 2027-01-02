@@ -1,3 +1,4 @@
+// Temporary CI routing check for issue 249.
 package com.qb20nh.cbbg.config;
 
 import com.qb20nh.cbbg.internal.gson.stream.JsonReader;
