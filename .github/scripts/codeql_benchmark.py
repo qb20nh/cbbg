@@ -2,7 +2,7 @@
 """One-off Java scan experiment for #249. No changes to the production Gradle task."""
 
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import hashlib
 import json
 import os
@@ -18,8 +18,8 @@ import time
 
 
 # (workers, CLI threads per worker, analysis memory in MB)
-TRIALS = {"A": (4, 1, 2560), "B": (2, 2, 2560), "C": (2, 2, 5120), "E": (4, 1, 2560)}
-ORDERS = ("ABEC", "BCAE", "CEBA", "EACB")
+TRIALS = {"A": (4, 1, 2560), "Q": (4, 1, 3328), "C": (2, 2, 5120), "E": (4, 1, 2560)}
+ORDERS = ("AQEC", "QCAE", "CEQA", "EACQ")
 PROFILES = ("26.4-fabric", "26.1.2-neoforge", "26.4-forge", "1.12.2-forge")
 CLI = os.environ["CODEQL_EXECUTABLE"]
 BATCH = int(os.environ["BATCH"])
@@ -59,7 +59,7 @@ def analyze(args, label, cpus, profile=False):
     if profile:
         args.extend([f"--evaluator-log={ROOT}/events.jsonl", "--evaluator-log-minify"])
     env = os.environ.copy()
-    if mode == "E":
+    if mode in ("E", "Q"):
         # The nested Gradle compile already uses this setting. Test it only on analysis here.
         env["JAVA_TOOL_OPTIONS"] = (env.get("JAVA_TOOL_OPTIONS", "") + " -XX:TieredStopAtLevel=1").strip()
     queries = []
@@ -83,6 +83,7 @@ def analyze(args, label, cpus, profile=False):
                 times["range"] = re.search(r"eval ([^\]]+)", line)[1]
     times["seconds"] = round(time.monotonic() - start, 3)
     if proc.returncode:
+        emit("cli-error", label=label, target=target, code=proc.returncode, **times)
         print(log.read_text()[-3000:], file=sys.stderr)
         raise subprocess.CalledProcessError(proc.returncode, cmd)
     if not label.startswith("replay-"):
@@ -200,10 +201,27 @@ def main():
     ROOT.mkdir()
     scan("warm-A", slots["A"], targets)
     summarize(PROFILES[BATCH - 1])
-    for mode in order:
-        replay("replay-" + mode, slots[mode], targets)
-    for mode in reversed(order):
-        scan("scan-" + mode, slots[mode], targets)
+    # A failed trial must still fail the job, without losing unrelated comparisons.
+    failures = []
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        for name, action, modes in (("replay", replay, order), ("scan", scan, reversed(order))):
+            for mode in modes:
+                label = name + "-" + mode
+                trial = pool.submit(action, label, slots[mode], targets)
+                available = []
+                while True:
+                    info = Path("/proc/meminfo").read_text()
+                    available.append(int(re.search(r"MemAvailable:\s+(\d+)", info)[1]) // 1024)
+                    if wait([trial], timeout=1).done:
+                        break
+                emit("memory", label=label, min_available_mib=min(available))
+                try:
+                    trial.result()
+                except (subprocess.CalledProcessError, ValueError) as error:
+                    emit("failed", label=label, reason=str(error))
+                    failures.append(label)
+    if failures:
+        raise RuntimeError("Failed comparisons: " + ", ".join(failures))
 
 
 if __name__ == "__main__":
