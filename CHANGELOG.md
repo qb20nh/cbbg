@@ -25,15 +25,13 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Unofficial compatibility
 
-The following Minecraft versions passed some of our in-game tests but remain unsupported. Worlds loaded with only CBBG and its required dependencies installed.
+The following Minecraft versions passed some of our in-game tests but remain unsupported. Worlds loaded and dithering worked with only CBBG and its required dependencies installed.
 
 To try one, edit the listed mod JAR’s metadata to allow your Minecraft version.
 
 | Minecraft tested | Loader tested | CBBG download | What to edit in the JAR |
 |---|---|---|---|
 | 1.16.2<br>1.16.3<br>1.16.4 | Fabric and Quilt | 1.16.5 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.19 | Forge 41.1.0 | 1.19.2 Forge | `META-INF/mods.toml` — also allow Forge 41.1.0 and loader 41 |
-| 1.19.1 | Forge 42.0.9 | 1.19.2 Forge | `META-INF/mods.toml` — also allow Forge 42.0.9 and loader 42 |
 | 1.20<br>1.20.2 | Fabric and Quilt | 1.20.1 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
 | 1.20 | Forge 46.0.14 | 1.20.1 Forge | `META-INF/mods.toml` — also allow Forge 46.0.14 and loader 46 |
 | 1.20.2 | Forge 48.1.0 | 1.20.1 Forge | `META-INF/mods.toml` — Minecraft version only |
