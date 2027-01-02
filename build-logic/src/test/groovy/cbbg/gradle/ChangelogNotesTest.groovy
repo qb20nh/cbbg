@@ -282,40 +282,27 @@ Previous release.
                 ChangelogNotes.forPublication(body, [targets.last()]))
     }
 
-    @Test void unofficialCompatibilityKeepsOnlyMatchingDownloadsAndTheirInstructions() {
+    @Test void unofficialCompatibilityFiltersRowsByDownloadAndTestedLoader() {
         String common = '### Fixed\n- Common fix.\n'
-        String fabric = '''### Unofficial compatibility
-- Fabric instructions
-  - **Minecraft 1.20.1 — Fabric** — 1.20 and 1.20.2
-'''
-        String notes = common + fabric + '''  - **Minecraft 1.21.1 — Fabric** — 1.21
-- Forge instructions
-  - **Minecraft 1.20.1 — Forge** — 1.20 with Forge 46.0.14
-'''
-        List targets = ['fabric', 'quilt'].collect { [minecraft: '1.20.1', loader: it] }
-        assertEquals(common + fabric, ChangelogNotes.forPublication(notes, targets))
-        assertEquals(common, ChangelogNotes.forPublication(notes, [targets.last()]))
-        String quilt = notes.replace('1.20.1 — Fabric', '1.20.1 — Quilt')
-        assertEquals(common, ChangelogNotes.forPublication(quilt, [targets.first()]))
-        assertEquals(common + fabric.replace('Fabric**', 'Quilt**'), ChangelogNotes.forPublication(quilt, targets))
-        assertEquals(common, ChangelogNotes.forPublication(notes, [[minecraft: '1.20.1', loader: 'neoforge']]))
-    }
+        String header = '''### Unofficial compatibility
+Edit a copy.
 
-    @Test void sharedCompatibilityNamesOnlyTheSelectedLoaders() {
-        String notes = '''### Fixed
-- Common fix.
-### Unofficial compatibility
-- Use a copy.
-  - **Minecraft 1.20.1 — Fabric and Quilt** — 1.20 and 1.20.2
+| CBBG download | Minecraft tested | Loader tested | What to edit |
+|---|---|---|---|
 '''
+        String both = '| 1.20.1 Fabric | 1.20 | Fabric and Quilt | fabric.mod.json |\n'
+        String fabric = '| 1.20.1 Fabric | 1.20.2 | Fabric | fabric.mod.json |\n'
+        String forge = '| 1.20.1 Forge | 1.20 | Forge 46.0.14 | mods.toml |\n'
+        String notes = common + header + both + fabric + forge
         List targets = ['fabric', 'quilt'].collect { [minecraft: '1.20.1', loader: it] }
-        assertEquals(notes, ChangelogNotes.forPublication(notes, targets))
-        targets.each { target ->
-            assertEquals(notes.replace('Fabric and Quilt', target.loader.capitalize()),
-                    ChangelogNotes.forPublication(notes, [target]))
-        }
-        assertEquals('### Fixed\n- Common fix.\n',
+        assertEquals(common + header + both + fabric, ChangelogNotes.forPublication(notes, targets))
+        assertEquals(common + header + both.replace('Fabric and Quilt', 'Quilt'),
+                ChangelogNotes.forPublication(notes, [targets.last()]))
+        assertEquals(common + header + both.replace('Fabric and Quilt', 'Fabric') + fabric,
+                ChangelogNotes.forPublication(notes, [targets.first()]))
+        assertEquals(common + header + forge,
                 ChangelogNotes.forPublication(notes, [[minecraft: '1.20.1', loader: 'forge']]))
+        assertEquals(common, ChangelogNotes.forPublication(notes, [[minecraft: '1.20', loader: 'fabric']]))
     }
 
     @Test void sharedArtifactsGiveEveryMinecraftVersionStandaloneNotes() {

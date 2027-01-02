@@ -56,26 +56,31 @@ class ChangelogNotes {
         List<Integer> levels = headingLevels(lines)
         List<String> filtered = []
         boolean include = true
-        boolean scopedList = false
+        boolean contributors = false
         for (int i = 0; i < lines.size(); i++) {
             if (levels[i] in [1, 2, 3]) {
                 include = true
-                scopedList = levels[i] == 3 && lines[i] in [CONTRIBUTORS, '### Unofficial compatibility']
+                contributors = levels[i] == 3 && lines[i] == CONTRIBUTORS
             }
-            if (scopedList && include && lines[i].startsWith('- ')) {
+            if (levels[i] == 3 && lines[i] == '### Unofficial compatibility') {
                 int start = i
-                List<String> items = []
+                while (i + 1 < lines.size() && levels[i + 1] == 0) i++
+                filtered.addAll(compatibilityTable(lines.subList(start, i + 1), targets))
+                continue
+            }
+            if (contributors && include && lines[i].startsWith('- ')) {
+                int start = i
+                List<String> contributions = []
                 while (i + 1 < lines.size() && lines[i + 1].startsWith('  - **')) {
                     String item = lines[++i]
                     def label = item =~ /^  - \*\*(.+?)\*\* — .+$/
-                    if (!label.matches()) throw new GradleException('Invalid list item scope: ' + item)
-                    String title = label.group(1)
-                    String selected = selectedScope(title, targets)
-                    if (selected) items.add(item.substring(0, label.start(1)) + selected + item.substring(label.end(1)))
+                    if (!label.matches()) throw new GradleException('Invalid contributor scope: ' + item)
+                    Map appliesTo = scope(label.group(1))
+                    if (targets.any { applies(appliesTo, it) }) contributions.add(item)
                 }
-                if (start == i || items) {
+                if (start == i || contributions) {
                     filtered.add(lines[start])
-                    filtered.addAll(items)
+                    filtered.addAll(contributions)
                 }
                 continue
             }
@@ -153,6 +158,26 @@ class ChangelogNotes {
         sections.join('\n\n') + '\n'
     }
 
+    private static List<String> compatibilityTable(List<String> section, List<Map> targets) {
+        int header = section.findIndexOf { it.startsWith('|') }
+        if (header < 0 || header + 2 >= section.size()) {
+            throw new GradleException('Expected an unofficial compatibility table')
+        }
+        List<String> rows = []
+        for (String row : section.drop(header + 2)) {
+            if (row.isBlank()) continue
+            def cells = row =~ /^\| ([0-9.]+) (?:Fabric|Forge) \| [^|]+ \| ([^|]+) \| .+\|$/
+            if (!cells.matches()) throw new GradleException('Invalid compatibility row: ' + row)
+            String minecraft = cells.group(1)
+            List<String> loaders = cells.group(2).split(' and ').findAll { label ->
+                String loader = label.tokenize().first().toLowerCase(Locale.ROOT)
+                targets.any { it.minecraft == minecraft && it.loader == loader }
+            }
+            if (loaders) rows.add(row.substring(0, cells.start(2)) + loaders.join(' and ') + row.substring(cells.end(2)))
+        }
+        rows ? section.take(header + 2) + rows + [''] : []
+    }
+
     private static boolean applies(Map scope, Map target) {
         (!scope.minecraft || scope.minecraft.contains(target.minecraft)) &&
                 (!scope.loader || scope.loader == target.loader ||
@@ -161,20 +186,6 @@ class ChangelogNotes {
 
     private static boolean hasContent(List<String> lines, List<Integer> levels, int start, int end) {
         (start..<end).any { levels[it] == 0 && lines[it].trim() && !(lines[it].trim() ==~ /<!--.*-->/) }
-    }
-
-    private static String selectedScope(String title, List<Map> targets) {
-        int split = title.indexOf(' — ') + ' — '.length()
-        if (title.contains(' — ') && title.contains(' and ')) {
-            String prefix = title.substring(0, split)
-            List<String> selected = title.substring(split).split(' and ').findAll { loader ->
-                Map candidate = scope(prefix + loader)
-                targets.any { applies(candidate, it) }
-            }
-            return selected ? prefix + selected.join(' and ') : ''
-        }
-        Map candidate = scope(title)
-        targets.any { applies(candidate, it) } ? title : ''
     }
 
     private static Map scope(String title) {
