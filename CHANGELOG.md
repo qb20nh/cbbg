@@ -25,18 +25,18 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 These combinations passed short in-game tests but remain unsupported. To try one, edit a **copy** of the listed JAR to allow your Minecraft version.
 
-| Minecraft tested | CBBG download | Loader tested | What to edit in the JAR |
+| Minecraft tested | Loader tested | CBBG download | What to edit in the JAR |
 |---|---|---|---|
-| 1.16.2 | 1.16.5 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.16.3 | 1.16.5 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.16.4 | 1.16.5 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.19 | 1.19.2 Forge | Forge 41.1.0 | `META-INF/mods.toml` — also allow Forge 41.1.0 and loader 41 |
-| 1.19.1 | 1.19.2 Forge | Forge 42.0.9 | `META-INF/mods.toml` — also allow Forge 42.0.9 and loader 42 |
-| 1.20 | 1.20.1 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.20 | 1.20.1 Forge | Forge 46.0.14 | `META-INF/mods.toml` — also allow Forge 46.0.14 and loader 46 |
-| 1.20.2 | 1.20.1 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` |
-| 1.20.2 | 1.20.1 Forge | Forge 48.1.0 | `META-INF/mods.toml` — Minecraft version only |
-| 1.21 | 1.21.1 Fabric | Fabric and Quilt | Install the matching Fabric API and edit `fabric.mod.json` in both CBBG and the bundled CBBG Lib JAR |
+| 1.16.2 | Fabric and Quilt | 1.16.5 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
+| 1.16.3 | Fabric and Quilt | 1.16.5 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
+| 1.16.4 | Fabric and Quilt | 1.16.5 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
+| 1.19 | Forge 41.1.0 | 1.19.2 Forge | `META-INF/mods.toml` — also allow Forge 41.1.0 and loader 41 |
+| 1.19.1 | Forge 42.0.9 | 1.19.2 Forge | `META-INF/mods.toml` — also allow Forge 42.0.9 and loader 42 |
+| 1.20 | Fabric and Quilt | 1.20.1 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
+| 1.20 | Forge 46.0.14 | 1.20.1 Forge | `META-INF/mods.toml` — also allow Forge 46.0.14 and loader 46 |
+| 1.20.2 | Fabric and Quilt | 1.20.1 Fabric | Install the matching Fabric API and edit `fabric.mod.json` |
+| 1.20.2 | Forge 48.1.0 | 1.20.1 Forge | `META-INF/mods.toml` — Minecraft version only |
+| 1.21 | Fabric and Quilt | 1.21.1 Fabric | Install the matching Fabric API and edit `fabric.mod.json` in both CBBG and the bundled CBBG Lib JAR |
 
 ## [1.5.1] - 2026-12-30 <!-- [1.5.1-mc1.7.10-legacy-fabric] [1.5.1-mc1.7.10-forge] [1.5.1-mc1.12.2-legacy-fabric] [1.5.1-mc1.12.2-forge] [1.5.1-mc1.20.1-fabric] [1.5.1-mc1.20.1-forge] [1.5.1-mc1.21.1-fabric] [1.5.1-mc1.21.11-fabric] [1.5.1-mc1.21.1-neoforge] [1.5.1-mc1.21.11-neoforge] [1.5.1-mc26.1-fabric] [1.5.1-mc26.1.1-fabric] [1.5.1-mc26.1.2-fabric] [1.5.1-mc26.1.2-neoforge] [1.5.1-mc26.2-fabric] [1.5.1-mc26.2-neoforge] [1.5.1-mc26.3-fabric] [1.5.1-mc26.3-forge] [1.5.1-mc26.4-forge] [1.5.1-mc26.4.1-forge] [1.5.1-mc1.20.1-quilt] [1.5.1-mc1.16.5-fabric] [1.5.1-mc1.16.5-forge] [1.5.1-mc1.16.5-quilt] [1.5.1-mc1.18.2-fabric] [1.5.1-mc1.18.2-forge] [1.5.1-mc1.18.2-quilt] [1.5.1-mc1.19.2-fabric] [1.5.1-mc1.19.2-forge] [1.5.1-mc1.19.2-quilt] [1.5.1-mc1.21.1-forge] [1.5.1-mc1.21.11-forge] [1.5.1-mc26.1.2-forge] [1.5.1-mc26.2-forge] [1.5.1-mc1.21.1-quilt] [1.5.1-mc1.21.11-quilt] [1.5.1-mc26.1.2-quilt] [1.5.1-mc26.2-quilt] [1.5.1-mc26.3-neoforge] [1.5.1-mc26.4-neoforge] [1.5.1-mc26.4.1-neoforge] [1.5.1-mc26.3-quilt] [1.5.1-mc26.4-fabric] [1.5.1-mc26.4.1-fabric] -->
 

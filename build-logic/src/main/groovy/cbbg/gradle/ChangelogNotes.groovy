@@ -166,14 +166,14 @@ class ChangelogNotes {
         List<String> rows = []
         for (String row : section.drop(header + 2)) {
             if (row.isBlank()) continue
-            def cells = row =~ /^\| [0-9.]+ \| ([0-9.]+) (?:Fabric|Forge) \| ([^|]+) \| .+\|$/
+            def cells = row =~ /^\| [0-9.]+ \| ([^|]+) \| ([0-9.]+) (?:Fabric|Forge) \| .+\|$/
             if (!cells.matches()) throw new GradleException('Invalid compatibility row: ' + row)
-            String minecraft = cells.group(1)
-            List<String> loaders = cells.group(2).split(' and ').findAll { label ->
+            String minecraft = cells.group(2)
+            List<String> loaders = cells.group(1).split(' and ').findAll { label ->
                 String loader = label.tokenize().first().toLowerCase(Locale.ROOT)
                 targets.any { it.minecraft == minecraft && it.loader == loader }
             }
-            if (loaders) rows.add(row.substring(0, cells.start(2)) + loaders.join(' and ') + row.substring(cells.end(2)))
+            if (loaders) rows.add(row.substring(0, cells.start(1)) + loaders.join(' and ') + row.substring(cells.end(1)))
         }
         rows ? section.take(header + 2) + rows + [''] : []
     }
