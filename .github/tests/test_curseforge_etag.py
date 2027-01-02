@@ -94,3 +94,5 @@ class CurseForgeETagTest(unittest.TestCase):
             saved.write_text(json.dumps(receipt))
             with self.assertRaises(ValueError):
                 check.verify(directory, directory)
+
+# Temporary CI routing check for issue 249.
