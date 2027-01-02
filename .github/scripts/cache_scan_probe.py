@@ -25,6 +25,8 @@ VERSIONS = ("8.14.9", "9.9.4")
 PREFIX = re.compile(r"^\[B(\d+) CPU(\d+) ([\w.+-]+)(?:\] CodeQL: .* \(([\w-]+)\)| (trace|prepare|init|finalize|analyze)\] (.*))")
 REQUIRED = {":compileJava", ":core:compileJava", ":cbbg-utilities:compileJava"}
 TASK = re.compile(r"> Task (:[\w.:-]*:compileJava|:compileJava)(?:\s+(\S+))?$")
+MAVEN_STAGES = {"downloadLauncherManifest", "extra[client]", "listLibraries", "stripClient", "extractServer",
+                "stripServer", "merge", "modifyAccess", "decompile", "patch", "Classes", "Metadata"}
 
 
 def emit(kind, **data):
@@ -70,7 +72,20 @@ def observe(rows, line, t):
         return
     row = rows[target]
     assert row["cpu"] == int(cpu)
-    if stage == "trace":
+    if stage == "prepare" and row["profile"] == "forge-modern":
+        label = text.strip()
+        marks = row.setdefault("maven", {})
+        if label in MAVEN_STAGES:
+            marks.setdefault(label, t)
+        elif label.startswith("Minecraft Mavenizer "):
+            marks.setdefault("start", t)
+        elif label.startswith("Minecraft Maven has finished, took "):
+            marks["end"] = t
+        elif m := re.fullmatch(r"download\[[0-9.]+]\[(client|server)]", label):
+            marks[m[1]] = t
+        elif m := re.match(r"Preparing (\d+) missing Forge Mavenizer inputs for ", label):
+            marks["missing"] = int(m[1])
+    elif stage == "trace":
         if text in ("started", "finished"):
             row[text] = t
         elif m := TASK.search(text):
@@ -113,6 +128,8 @@ def check_reports(mode, targets, rows):
         times = dict(zip(("prepare", "trace", "finalize", "load", "eval", "export"),
                          [round(y - x, 3) for x, y in zip(marks, marks[1:])]))
         emit("target", mode=mode, **{k: row[k] for k in ("target", "profile", "cpu", "start", "end", "heap")}, **times)
+        if "maven" in row:
+            emit("maven", mode=mode, target=row["target"], marks=row["maven"])
     return comparisons
 
 
@@ -225,12 +242,13 @@ def loader_files(label):
         yield relative, path
 
 
-def stage_loaders():
+def stage_loaders(groups=None):
     # Discard these local streams at the end of the runner. Do not add a GitHub cache entry.
     WARM.mkdir()
     manifest = {}
-    for label in LOADER_DIRS:
-        files = sorted(loader_files(label))
+    if groups is None:
+        groups = {label: sorted(loader_files(label)) for label in LOADER_DIRS}
+    for label, files in groups.items():
         if not files:
             continue
         names = b"".join(os.fsencode(n) + b"\0" for n, _ in files)
@@ -281,12 +299,95 @@ def osv_loaders(manifest):
              same_files=len(same), same_bytes=sum(files[n] for n in same))
 
 
+def mavenizer_pins(targets):
+    catalog = json.loads(Path("targets.json").read_bytes())["targets"]
+    owners = [t for t in catalog if t["id"] in targets and t["buildProfile"] == "forge-modern"]
+    assert {t["id"] for t in owners} == {"26.3-forge", "26.1.2-forge"}
+    pins = set()
+    for target in owners:
+        lock = json.loads(Path(f"runtime-locks/{target['id']}-linux-x86_64.json").read_bytes())
+        pins.update((Path(name).name, digest) for name, digest in lock["files"].items()
+                    if name.endswith((".jar", ".zip")))
+        for line in Path("build-config/forge-modern/mavenizer.sha256").read_text().splitlines():
+            if line and not line.startswith("#"):
+                digest, name, versions = line.split()
+                if target["minecraft"] in versions.split(","):
+                    pins.add((Path(name).name, digest))
+    return pins
+
+
+def stage_mavenizer(targets):
+    # Separate files already in the verified input tree from additional, independently pinned downloads.
+    pins = mavenizer_pins(targets)
+    names = {name for name, _ in pins}
+    source = SEED / "caches"
+    modules = {}
+    for path in sorted((source / "modules-2/files-2.1").rglob("*")):
+        if path.name in names and path.is_file() and path.resolve() == path:
+            modules[path.name, file_digest(path)] = path.relative_to(source)
+    files = sorted(loader_files("mavenizer"))
+    root = Path(LOADER_DIRS["mavenizer"])
+    paths = dict(files)
+    copies, extra, generated = [], [], []
+    for dest, path in files:
+        if dest.is_relative_to(root / "mcp") and dest.suffix == ".jar":
+            marker = Path(str(dest) + ".cache")
+            if marker in paths:
+                generated.extend([(dest, path), (marker, paths[marker])])
+        if not dest.is_relative_to(root / "maven") or dest.name not in names:
+            continue
+        identity = dest.name, file_digest(path)
+        if identity not in pins:
+            continue
+        sidecar = Path(str(dest) + ".sha1")
+        if identity in modules:
+            # Retain Mavenizer's small sidecar only for a byte-exact, SHA-256-pinned JAR or ZIP.
+            metadata = paths[sidecar].read_text() if sidecar in paths else ""
+            assert not metadata or re.fullmatch("[a-f0-9A-F]{40}", metadata)
+            copies.append((str(modules[identity]), str(dest), identity[1], metadata))
+        else:
+            extra.append((dest, path))
+            if sidecar in paths:
+                extra.append((sidecar, paths[sidecar]))
+    index = json.dumps(copies, separators=(",", ":")).encode()
+    emit("reuse", copies=len(copies), index=len(index), pins=sum(d.suffix != ".sha1" for d, _ in extra),
+         generated=len(generated) // 2, copy_bytes=sum((source / row[0]).stat().st_size for row in copies),
+         extra_bytes=sum(path.stat().st_size for _, path in extra))
+    archives = stage_loaders({"pins": extra, "mcp": generated, "mavenizer": files})
+    assert "mavenizer" in archives
+    return index, archives
+
+
+def import_mavenizer(mode, staged):
+    index, archives = staged
+    base = GRADLE / "caches"
+    started = time.monotonic()
+    assert mode in ("R", "P", "G", "M")
+    if mode in ("R", "P", "G"):
+        for src, dest, expected, metadata in json.loads(index):
+            original, copy = base / src, base / dest
+            assert original.resolve() == original and copy.resolve() == copy and not copy.exists()
+            assert file_digest(original) == expected
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, copy)
+            assert file_digest(copy) == expected
+            if metadata:
+                with Path(str(copy) + ".sha1").open("x") as output:
+                    output.write(metadata)
+    group = {"P": "pins", "G": "mcp", "M": "mavenizer"}.get(mode)
+    if group in archives:
+        warm_loaders({group: archives[group]})
+    emit("import", mode=mode, import_ms=round(1000 * (time.monotonic() - started)))
+
+
 def main():
     clean_runner_checkout()
     assert os.environ["MODULES_VERIFIED"] == "true"
     assert GRADLE == Path("/home/runner/.gradle") and GRADLE.resolve() == GRADLE and not SEED.exists()
     targets = os.environ["TARGETS"].split(",")
-    order = ORDERS[BATCH - 1]
+    mavenizer = sys.argv[1:] == ["--mavenizer"]
+    assert not mavenizer or BATCH == 4
+    order = "ARPGMMGPRA" if mavenizer else ORDERS[BATCH - 1]
     sizes = compiler_sizes(GRADLE)
     emit("setup", order=order, sizes=sizes, cpus=sorted(os.sched_getaffinity(0)), targets=targets)
     assert len(os.sched_getaffinity(0)) == 4 and all(sizes.values())
@@ -298,7 +399,12 @@ def main():
     with ThreadPoolExecutor(max_workers=1) as pool:
         for mode in order:
             clean_runner_checkout()
-            reset("F" if mode in "OW" else mode)
+            if mavenizer:
+                reset("A")
+                if mode != "A":
+                    import_mavenizer(mode, manifest)
+            else:
+                reset("F" if mode in "OW" else mode)
             if mode == "O":
                 osv_loaders(manifest)
             if mode == "W":
@@ -319,7 +425,7 @@ def main():
             changes(mode, before, transforms(GRADLE))
             if manifest is None:
                 assert results and mode in "AF"
-                manifest = stage_loaders()
+                manifest = stage_mavenizer(targets) if mavenizer else stage_loaders()
                 assert manifest
     assert len(results) == len(order)
     reference = next(stats for mode, stats in results if mode == "A")

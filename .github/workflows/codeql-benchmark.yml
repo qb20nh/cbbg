@@ -1,5 +1,5 @@
 name: CodeQL Advanced
-run-name: Check cold Forge scheduling with identical scan coverage
+run-name: Measure cold Forge scheduling and isolated warm input reuse
 
 on:
   push:
@@ -17,7 +17,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     outputs:
+      limit: ${{ steps.capacity.outputs.limit }}
       batches: ${{ steps.plan.outputs.batches }}
     steps:
       - uses: actions/checkout@v7
@@ -42,14 +44,31 @@ jobs:
           batches=$(jq -ec 'select(length > 0) | to_entries | map({batch: (.key + 1), targets: (.value | join(","))})' build/codeql-plan.json)
           echo "batches=$batches" >> "$GITHUB_OUTPUT"
           jq -e 'length == 4 and (add | length) == 30 and (add | unique | length) == 30' build/codeql-plan.json
+      - name: Reserve a runner until automatic dependency submission has finished
+        id: capacity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          limit=1
+          for attempt in {1..6}; do
+            if gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA" |
+                jq -e '[.workflow_runs[] | select(.event == "dynamic" and .name == "Automatic Dependency Submission (Gradle)")] |
+                  length == 1 and .[0].status == "completed"' >/dev/null; then
+              limit=2
+              break
+            fi
+            sleep 10
+          done
+          echo "limit=$limit" | tee -a "$GITHUB_OUTPUT"
 
   java-batches:
     needs: changes
     name: Measure Java batch ${{ matrix.batch }}
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.limit) }}
       matrix:
-        batch: [3]
+        batch: [3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 300
     permissions:
@@ -152,7 +171,7 @@ jobs:
           rm "$install_dir/$bundle"
           "$install_dir/codeql/codeql" version
           printf 'codeql-path=%s\n' "$install_dir/codeql/codeql" >> "$GITHUB_OUTPUT"
-      - name: Compare queue behavior on warm and cold Forge inputs
+      - name: Compare queue behavior or Mavenizer reuse and verify scan coverage
         env:
           CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
           BATCH: ${{ matrix.batch }}
@@ -162,4 +181,8 @@ jobs:
           lscpu --extended=CPU,CORE,SOCKET,ONLINE
           free -m
           df -h .
-          python3 "$RUNNER_TEMP/cache_queue_probe.py"
+          case "$BATCH" in
+            3) python3 "$RUNNER_TEMP/cache_queue_probe.py" ;;
+            4) python3 "$RUNNER_TEMP/cache_scan_probe.py" --mavenizer ;;
+            *) exit 1 ;;
+          esac
