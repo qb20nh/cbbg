@@ -25,7 +25,7 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Unofficial compatibility
 
-The following Minecraft versions passed a subset of our in-game tests but remain unsupported. We tested CBBG with its required dependencies and no other mods.
+The following Minecraft versions passed some of our in-game tests but remain unsupported. Worlds loaded and dithering worked with only CBBG and its required dependencies installed.
 
 To try one, edit the listed mod JAR’s metadata to allow your Minecraft version.
 
