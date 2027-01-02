@@ -150,8 +150,14 @@ python3 scripts/coincidental_compatibility.py --source-commit "$(git rev-parse H
 ```
 
 Each entry in the JSON array names the proposed `target` and the paths to its
-`receipt`, `driver`, `runtime_lock` and `dependency_lock`. Review the verified
-results before copying the generated version file to
+`receipt`, `driver`, `runtime_lock` and `dependency_lock`. A world launch alone cannot establish
+compatibility. If the ordinary suite does not already verify dithered pixels,
+run the target’s `opengl-pixels` or `world-pixels` suite in a separate game
+directory. Supply its `pixel_receipt` and `pixel_driver` in the same entry.
+Both runs must use the same JAR, backend, runtime and dependency locks.
+A target without a dithering test cannot qualify.
+
+Review the verified results before copying the generated version file to
 `runtime-locks/coincidental/<version>.json`. This adds a footnote to the affected
 release notes and allows extra store labels for the tested JAR. A new game label
 needs coverage for every loader attached to the same file. These trials never
