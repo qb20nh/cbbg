@@ -69,8 +69,9 @@ class ChangelogNotes {
                     String item = lines[++i]
                     def label = item =~ /^  - \*\*(.+?)\*\* — .+$/
                     if (!label.matches()) throw new GradleException('Invalid list item scope: ' + item)
-                    Map appliesTo = scope(label.group(1))
-                    if (targets.any { applies(appliesTo, it) }) items.add(item)
+                    String title = label.group(1)
+                    String selected = selectedScope(title, targets)
+                    if (selected) items.add(item.substring(0, label.start(1)) + selected + item.substring(label.end(1)))
                 }
                 if (start == i || items) {
                     filtered.add(lines[start])
@@ -160,6 +161,20 @@ class ChangelogNotes {
 
     private static boolean hasContent(List<String> lines, List<Integer> levels, int start, int end) {
         (start..<end).any { levels[it] == 0 && lines[it].trim() && !(lines[it].trim() ==~ /<!--.*-->/) }
+    }
+
+    private static String selectedScope(String title, List<Map> targets) {
+        int split = title.indexOf(' — ') + ' — '.length()
+        if (title.contains(' — ') && title.contains(' and ')) {
+            String prefix = title.substring(0, split)
+            List<String> selected = title.substring(split).split(' and ').findAll { loader ->
+                Map candidate = scope(prefix + loader)
+                targets.any { applies(candidate, it) }
+            }
+            return selected ? prefix + selected.join(' and ') : ''
+        }
+        Map candidate = scope(title)
+        targets.any { applies(candidate, it) } ? title : ''
     }
 
     private static Map scope(String title) {

@@ -301,6 +301,23 @@ Previous release.
         assertEquals(common, ChangelogNotes.forPublication(notes, [[minecraft: '1.20.1', loader: 'neoforge']]))
     }
 
+    @Test void sharedCompatibilityNamesOnlyTheSelectedLoaders() {
+        String notes = '''### Fixed
+- Common fix.
+### Unofficial compatibility
+- Use a copy.
+  - **Minecraft 1.20.1 — Fabric and Quilt** — 1.20 and 1.20.2
+'''
+        List targets = ['fabric', 'quilt'].collect { [minecraft: '1.20.1', loader: it] }
+        assertEquals(notes, ChangelogNotes.forPublication(notes, targets))
+        targets.each { target ->
+            assertEquals(notes.replace('Fabric and Quilt', target.loader.capitalize()),
+                    ChangelogNotes.forPublication(notes, [target]))
+        }
+        assertEquals('### Fixed\n- Common fix.\n',
+                ChangelogNotes.forPublication(notes, [[minecraft: '1.20.1', loader: 'forge']]))
+    }
+
     @Test void sharedArtifactsGiveEveryMinecraftVersionStandaloneNotes() {
         String notes = ChangelogNotes.forPublication('''### Added
 - Common addition.

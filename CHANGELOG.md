@@ -24,12 +24,9 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 ### Unofficial compatibility
 
 - **Fabric JAR** — These versions passed in-game checks but remain unsupported. Install the matching Fabric API and add your Minecraft version to `fabric.mod.json` in a copy of the JAR.
-  - **Minecraft 1.16.5 — Fabric** — 1.16.2–1.16.4
-  - **Minecraft 1.16.5 — Quilt** — 1.16.2–1.16.4
-  - **Minecraft 1.20.1 — Fabric** — 1.20 and 1.20.2
-  - **Minecraft 1.20.1 — Quilt** — 1.20 and 1.20.2
-  - **Minecraft 1.21.1 — Fabric** — 1.21. Also edit the bundled CBBG Lib’s `fabric.mod.json`.
-  - **Minecraft 1.21.1 — Quilt** — 1.21. Also edit the bundled CBBG Lib’s `fabric.mod.json`.
+  - **Minecraft 1.16.5 — Fabric and Quilt** — 1.16.2–1.16.4
+  - **Minecraft 1.20.1 — Fabric and Quilt** — 1.20 and 1.20.2
+  - **Minecraft 1.21.1 — Fabric and Quilt** — 1.21. Also edit the bundled CBBG Lib’s `fabric.mod.json`.
 - **Forge** — These combinations passed short rendering tests but remain unsupported. Allow your Minecraft version in `META-INF/mods.toml` in a copy of the JAR.
   - **Minecraft 1.19.2 — Forge** — 1.19 with Forge 41.1.0 or 1.19.1 with Forge 42.0.9. Also allow the matching Forge version and loader version (41 or 42, respectively).
   - **Minecraft 1.20.1 — Forge** — 1.20 with Forge 46.0.14 or 1.20.2 with Forge 48.1.0. For 1.20, also allow Forge 46.0.14 and loader version 46.
