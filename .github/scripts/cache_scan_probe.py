@@ -17,8 +17,8 @@ from codeql_benchmark import BATCH, CLI, SCAN, signature
 
 
 SOURCE = "8bf9fa3507bebc21b054d2818d0d98fffebdbadd"
-# Each treatment appears once at every position and follows each other treatment once.
-ORDERS = ("AJFN", "JNAF", "NFJA", "FANJ")
+# Alternate the order within each runner and counterbalance positions across batches.
+ORDERS = ("AFOWFA", "FAOWAF", "FAWOAF", "AFWOFA")
 GRADLE = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
 SEED = GRADLE.with_name(".cache-seed")
 VERSIONS = ("8.14.9", "9.9.4")
@@ -195,6 +195,92 @@ def clean_runner_checkout():
     subprocess.run(["git", "clean", "-fdxq"], check=True)
 
 
+LOADER_DIRS = {
+    "fabric": "fabric-loom",
+    "neoform": "neoformruntime",
+    "classic": "forge_gradle",
+    "mavenizer": "minecraftforge/forgegradle/mavenizer/caches",
+}
+WARM = Path(os.environ["RUNNER_TEMP"]) / "loader-reuse"
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def loader_files(label):
+    base = GRADLE / "caches"
+    stem = base / LOADER_DIRS[label]
+    for path in stem.rglob("*"):
+        relative = path.relative_to(base)
+        if not path.is_file() or path.resolve() != path or path.name.endswith((".lock", ".lck")):
+            continue
+        if label == "classic" and path.is_relative_to(stem / "minecraft_user_repo"):
+            continue
+        if label == "mavenizer" and path.is_relative_to(stem / "forge"):
+            continue
+        if (SEED / "caches" / relative).exists():
+            continue
+        yield relative, path
+
+
+def stage_loaders():
+    # Discard these local streams at the end of the runner. Do not add a GitHub cache entry.
+    WARM.mkdir()
+    manifest = {}
+    for label in LOADER_DIRS:
+        files = sorted(loader_files(label))
+        if not files:
+            continue
+        names = b"".join(os.fsencode(n) + b"\0" for n, _ in files)
+        archive = WARM / (label + ".tar.zst")
+        start = time.monotonic()
+        subprocess.run(["tar", "--posix", "-cf", archive, "--use-compress-program", "zstdmt",
+                        "--null", "--no-recursion", "--files-from", "-"], cwd=GRADLE / "caches",
+                       input=names, check=True, stderr=subprocess.PIPE)
+        elapsed = time.monotonic() - start
+        manifest[label] = {n: (p.stat().st_size, file_digest(p)) for n, p in files}
+        emit("loader", group=label, files=len(files), raw=sum(v[0] for v in manifest[label].values()),
+             packed=archive.stat().st_size, pack_ms=round(elapsed * 1000))
+    return manifest
+
+
+def warm_loaders(manifest):
+    base = GRADLE / "caches"
+    for label, entries in manifest.items():
+        assert all(not (base / n).exists() and (base / n).resolve() == base / n for n in entries)
+        start = time.monotonic()
+        subprocess.run(["tar", "-xf", WARM / (label + ".tar.zst"), "--keep-old-files",
+                        "--use-compress-program", "unzstd"], cwd=base, check=True, stderr=subprocess.PIPE)
+        end = time.monotonic()
+        assert all(file_digest(base / n) == sha for n, (_, sha) in entries.items())
+        emit("restore", group=label, unpack_ms=round(1000 * (end - start)),
+             check_ms=round(1000 * (time.monotonic() - end)))
+
+
+def osv_loaders(manifest):
+    sys.path.insert(0, str(Path.cwd() / ".github/scripts"))
+    import osv_cache
+
+    assert osv_cache.CACHE == GRADLE / "caches"
+    start = time.monotonic()
+    osv_cache.restore()
+    # Classic Forge must run its injection compiler again inside the trace.
+    classic = GRADLE / "caches/forge_gradle/minecraft_user_repo"
+    if classic.exists():
+        assert classic.resolve() == classic
+        shutil.rmtree(classic)
+    emit("osv", import_ms=round(1000 * (time.monotonic() - start)))
+    for label in ("fabric", "neoform", "classic"):
+        matched = manifest.get(label, {})
+        files = {n: p.stat().st_size for n, p in loader_files(label)}
+        same = [n for n, length in files.items() if n in matched and matched[n][0] == length
+                and file_digest(GRADLE / "caches" / n) == matched[n][1]]
+        emit("overlap", group=label, files=len(files), raw=sum(files.values()),
+             same_files=len(same), same_bytes=sum(files[n] for n in same))
+
+
 def main():
     clean_runner_checkout()
     assert os.environ["MODULES_VERIFIED"] == "true"
@@ -207,11 +293,16 @@ def main():
     GRADLE.rename(SEED)
     before = transforms(SEED)
     assert before
-    results = {}
+    results = []
+    manifest = None
     with ThreadPoolExecutor(max_workers=1) as pool:
         for mode in order:
             clean_runner_checkout()
-            reset(mode)
+            reset("F" if mode in "OW" else mode)
+            if mode == "O":
+                osv_loaders(manifest)
+            if mode == "W":
+                warm_loaders(manifest)
             emit("begin", mode=mode, free=shutil.disk_usage(GRADLE).free, sizes=compiler_sizes(GRADLE))
             job = pool.submit(scan, mode, targets)
             mem, disk = [], []
@@ -222,15 +313,20 @@ def main():
                     break
             emit("resources", mode=mode, available_mib=min(mem), disk_mib=min(disk))
             try:
-                results[mode] = job.result()
+                results.append((mode, job.result()))
             except Exception as exc:
                 emit("failure", mode=mode, reason=type(exc).__name__, lines=[x.lineno for x in traceback.extract_tb(exc.__traceback__)])
             changes(mode, before, transforms(GRADLE))
+            if manifest is None:
+                assert results and mode in "AF"
+                manifest = stage_loaders()
+                assert manifest
     assert len(results) == len(order)
-    for mode in order:
-        matches = sum(stats == results["A"][name] for name, stats in results[mode].items())
-        emit("verified", mode=mode, matches=matches, reports=len(results[mode]))
-    assert all(result == results["A"] for result in results.values())
+    reference = next(stats for mode, stats in results if mode == "A")
+    for mode, result in results:
+        matches = sum(stats == reference[name] for name, stats in result.items())
+        emit("verified", mode=mode, matches=matches, reports=len(result))
+    assert all(result == reference for _, result in results)
 
 
 if __name__ == "__main__":

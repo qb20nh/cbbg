@@ -1,5 +1,5 @@
 name: CodeQL Advanced
-run-name: Measure compiler cache costs in four Java batches
+run-name: Confirm scan timings and measure archive costs
 
 on:
   push:
@@ -14,7 +14,7 @@ jobs:
   changes:
     name: Plan measured Java scans
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -22,6 +22,193 @@ jobs:
       batches: ${{ steps.plan.outputs.batches }}
       limit: ${{ steps.capacity.outputs.limit }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Isolate the runner's pre-existing Gradle state
+        run: python3 .github/scripts/cache_repack.py begin
+      - name: Read home-1-3
+        id: read8
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-home-v2|Linux-X64|java-batches[5e6fbd506b01a55bfb1da6fb5c775fdc]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/notifications
+            /home/runner/.gradle/.setup-gradle
+      - name: Measure home-1-3
+        env:
+          EXACT: ${{ steps.read8.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read8.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py home-1-3
+      - name: Read home-2-3
+        id: read9
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-home-v2|Linux-X64|java-batches[b4f2e0893de79415dcdba752698e8738]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/notifications
+            /home/runner/.gradle/.setup-gradle
+      - name: Measure home-2-3
+        env:
+          EXACT: ${{ steps.read9.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read9.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py home-2-3
+      - name: Read home-3-3
+        id: read10
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-home-v2|Linux-X64|java-batches[417f6659afadecbe65664dabd5dd5d21]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/notifications
+            /home/runner/.gradle/.setup-gradle
+      - name: Measure home-3-3
+        env:
+          EXACT: ${{ steps.read10.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read10.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py home-3-3
+      - name: Read home-4-3
+        id: read11
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-home-v2|Linux-X64|java-batches[a931a58ce801f7d4ecafde8ff020e734]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/notifications
+            /home/runner/.gradle/.setup-gradle
+      - name: Measure home-4-3
+        env:
+          EXACT: ${{ steps.read11.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read11.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py home-4-3
+      - name: Read transforms-2-2
+        id: read17
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-transforms-v2-33c24e93d14bc001cad32df43f28b5ae'
+          path: |
+            /home/runner/.gradle/caches/transforms-4/*/
+            /home/runner/.gradle/caches/*/transforms/*/
+      - name: Measure transforms-2-2
+        env:
+          EXACT: ${{ steps.read17.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read17.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py transforms-2-2
+      - name: Read transforms-2-3
+        id: read20
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-transforms-v2-699bd7aa9947c5d7739a6e0086c9e89c'
+          path: |
+            /home/runner/.gradle/caches/transforms-4/*/
+            /home/runner/.gradle/caches/*/transforms/*/
+      - name: Measure transforms-2-3
+        env:
+          EXACT: ${{ steps.read20.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read20.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py transforms-2-3
+      - name: Read fallback-1-1
+        id: read21
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-dependencies-v2-cd20f1a8eddb89e75b023360817635aa'
+          path: |
+            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
+      - name: Measure fallback-1-1
+        env:
+          EXACT: ${{ steps.read21.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read21.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py fallback-1-1
+      - name: Read fallback-2-1
+        id: read22
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-dependencies-v2-868b631da6bd55a96c7da71fd64ffdfc'
+          path: |
+            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
+      - name: Measure fallback-2-1
+        env:
+          EXACT: ${{ steps.read22.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read22.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py fallback-2-1
+      - name: Read fallback-3-1
+        id: read23
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-dependencies-v2-86aa8ee776da75a03c96daa15d094c54'
+          path: |
+            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
+      - name: Measure fallback-3-1
+        env:
+          EXACT: ${{ steps.read23.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read23.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py fallback-3-1
+      - name: Read fallback-4-1
+        id: read24
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'gradle-dependencies-v2-661cd7da30b1305de1292f3bdbe17557'
+          path: |
+            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
+      - name: Measure fallback-4-1
+        env:
+          EXACT: ${{ steps.read24.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read24.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py fallback-4-1
+      - name: Read modules-1-1
+        id: read25
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'cbbg-modules-v1-java-e74bdc96a9f259664d815c38ea564e7d4df28328bc297d414ea7f4d96026df3f'
+          path: |
+            ~/.cache/cbbg-modules
+      - name: Measure modules-1-1
+        env:
+          EXACT: ${{ steps.read25.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read25.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py modules-1-1
+      - name: Read modules-2-1
+        id: read26
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'cbbg-modules-v1-java-69e138ea20c03f66610e6b66f33094e81376d77c67666999eb304ef86e463422'
+          path: |
+            ~/.cache/cbbg-modules
+      - name: Measure modules-2-1
+        env:
+          EXACT: ${{ steps.read26.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read26.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py modules-2-1
+      - name: Read modules-3-1
+        id: read27
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'cbbg-modules-v1-java-8af765d69739e8ac97f966b5411e292a7124fed8d87b6b6ac0880be9d3b01c7b'
+          path: |
+            ~/.cache/cbbg-modules
+      - name: Measure modules-3-1
+        env:
+          EXACT: ${{ steps.read27.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read27.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py modules-3-1
+      - name: Read modules-4-1
+        id: read28
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: 'cbbg-modules-v1-java-46fc62f21eecfe7a00839c37692e91b87e2da1cb59b3be60b29918765da9da7d'
+          path: |
+            ~/.cache/cbbg-modules
+      - name: Measure modules-4-1
+        env:
+          EXACT: ${{ steps.read28.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.read28.outputs.cache-primary-key }}
+        run: python3 .github/scripts/cache_repack.py modules-4-1
+      - name: Compare the original JAR layout with both shared layouts
+        run: python3 .github/scripts/cache_repack.py jars
+      - name: Restore the runner's initial state
+        run: python3 .github/scripts/cache_repack.py finish
       - uses: actions/checkout@v7
         with:
           ref: 8bf9fa3507bebc21b054d2818d0d98fffebdbadd
@@ -70,7 +257,7 @@ jobs:
       matrix:
         batch: ${{ fromJSON(needs.changes.outputs.batches).*.batch }}
     runs-on: ubuntu-latest
-    timeout-minutes: 155
+    timeout-minutes: 195
     permissions:
       contents: read
       packages: read
@@ -171,6 +358,24 @@ jobs:
           rm "$install_dir/$bundle"
           "$install_dir/codeql/codeql" version
           printf 'codeql-path=%s\n' "$install_dir/codeql/codeql" >> "$GITHUB_OUTPUT"
+      - name: Fingerprint loader inputs
+        id: loader_inputs
+        shell: bash
+        run: |
+          {
+            jq -c '.ciTargets as $ids | [.targets[] | select(.id as $id | $ids | index($id)) | select(.buildProfile != "forge-modern") |
+              [.id, .minecraft, .buildProfile, .java, .buildJava, .dependencies.loader, .dependencies.forge]] | sort' targets.json
+            cat gradle/wrapper/gradle-wrapper.properties build-config/forge-classic/gradle/wrapper/gradle-wrapper.properties
+            sed -n '/^loom_version=/p; /^upstreamTarget=/p' gradle.properties build-config/fabric-upstream/gradle.properties
+            sed -n '/^plugins {/,/^}/p' build-config/{fabric-classic,fabric-modern,forge-classic,neoforge-modern}/build.gradle
+          } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
+      - name: Restore loader data
+        id: loaders
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          fail-on-cache-miss: true
+          key: osv-loaders-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.loader_inputs.outputs.digest }}
+          path: ~/.cache/cbbg-osv
       - name: Compare matched Java builds and verify coverage
         env:
           CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
