@@ -5,6 +5,7 @@ import java.util.regex.Pattern
 
 class ChangelogNotes {
     private static final String MISSING_TARGETS_MESSAGE = 'Release notes require selected targets'
+    private static final String COMPATIBILITY = '#### Unofficial compatibility'
     private static final String CONTRIBUTORS = '### Contributors'
     private static final String SPONSORS = '### Sponsors'
     private static final String QUILT = 'quilt'
@@ -61,6 +62,12 @@ class ChangelogNotes {
             if (levels[i] in [1, 2, 3]) {
                 include = true
                 contributors = levels[i] == 3 && lines[i] == CONTRIBUTORS
+            }
+            if (levels[i] == 4 && lines[i] == COMPATIBILITY) {
+                int start = i
+                while (i + 1 < lines.size() && levels[i + 1] == 0) i++
+                filtered.addAll(compatibilityTable(lines.subList(start, i + 1), targets))
+                continue
             }
             if (contributors && include && lines[i].startsWith('- ')) {
                 int start = i
@@ -131,7 +138,7 @@ class ChangelogNotes {
             boolean removedHeading = false
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines[i]
-                if (levels[i] == 4) {
+                if (levels[i] == 4 && line != COMPATIBILITY) {
                     Map scope = scope(line.substring(5).replaceFirst(/\s+#+\s*$/, '').trim())
                     if (runtimes.every { applies(scope, it) }) {
                         removedHeading = true
@@ -150,6 +157,26 @@ class ChangelogNotes {
         }
         if (credits) sections.add(credits.join('\n').trim())
         sections.join('\n\n') + '\n'
+    }
+
+    private static List<String> compatibilityTable(List<String> section, List<Map> targets) {
+        int header = section.findIndexOf { it.startsWith('|') }
+        if (header < 0 || header + 2 >= section.size()) {
+            throw new GradleException('Expected an unofficial compatibility table')
+        }
+        List<String> rows = []
+        for (String row : section.drop(header + 2)) {
+            if (row.isBlank()) continue
+            def cells = row =~ /^\| [0-9.]+(?:(?:<br>|, )[0-9.]+)* \| ([^|]+) \| ([0-9.]+) (?:Fabric|Forge) \| .+\|$/
+            if (!cells.matches()) throw new GradleException('Invalid compatibility row: ' + row)
+            String minecraft = cells.group(2)
+            List<String> loaders = cells.group(1).split(' and ').findAll { label ->
+                String loader = label.tokenize().first().toLowerCase(Locale.ROOT)
+                targets.any { it.minecraft == minecraft && it.loader == loader }
+            }
+            if (loaders) rows.add(row.substring(0, cells.start(1)) + loaders.join(' and ') + row.substring(cells.end(1)))
+        }
+        rows ? section.take(header + 2) + rows + [''] : []
     }
 
     private static boolean applies(Map scope, Map target) {
