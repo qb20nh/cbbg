@@ -1,4 +1,5 @@
-name: Java cache measurements
+name: CodeQL Advanced
+run-name: Measure compiler cache costs in four Java batches
 
 on:
   push:
@@ -10,412 +11,18 @@ permissions:
   contents: read
 
 jobs:
-  inventory:
+  changes:
+    name: Plan measured Java scans
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      batches: ${{ steps.plan.outputs.batches }}
+      limit: ${{ steps.capacity.outputs.limit }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Isolate the runner's pre-existing Gradle state
-        run: python3 .github/scripts/cache_archive_probe.py begin
-      - name: Read home-1-1
-        id: read0
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[5e6fbd506b01a55bfb1da6fb5c775fdc]-264c6a410e1f68aeb73544faf6db7a0323f85de7'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-1-1
-        env:
-          EXACT: ${{ steps.read0.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read0.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-1-1
-      - name: Read home-2-1
-        id: read1
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[b4f2e0893de79415dcdba752698e8738]-264c6a410e1f68aeb73544faf6db7a0323f85de7'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-2-1
-        env:
-          EXACT: ${{ steps.read1.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read1.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-2-1
-      - name: Read home-3-1
-        id: read2
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[417f6659afadecbe65664dabd5dd5d21]-264c6a410e1f68aeb73544faf6db7a0323f85de7'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-3-1
-        env:
-          EXACT: ${{ steps.read2.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read2.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-3-1
-      - name: Read home-4-1
-        id: read3
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[a931a58ce801f7d4ecafde8ff020e734]-264c6a410e1f68aeb73544faf6db7a0323f85de7'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-4-1
-        env:
-          EXACT: ${{ steps.read3.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read3.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-4-1
-      - name: Read home-1-2
-        id: read4
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[5e6fbd506b01a55bfb1da6fb5c775fdc]-84dfa81c8119a9d73d49760676c5ced7b4dbdf89'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-1-2
-        env:
-          EXACT: ${{ steps.read4.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read4.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-1-2
-      - name: Read home-2-2
-        id: read5
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[b4f2e0893de79415dcdba752698e8738]-84dfa81c8119a9d73d49760676c5ced7b4dbdf89'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-2-2
-        env:
-          EXACT: ${{ steps.read5.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read5.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-2-2
-      - name: Read home-3-2
-        id: read6
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[417f6659afadecbe65664dabd5dd5d21]-84dfa81c8119a9d73d49760676c5ced7b4dbdf89'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-3-2
-        env:
-          EXACT: ${{ steps.read6.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read6.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-3-2
-      - name: Read home-4-2
-        id: read7
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[a931a58ce801f7d4ecafde8ff020e734]-84dfa81c8119a9d73d49760676c5ced7b4dbdf89'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-4-2
-        env:
-          EXACT: ${{ steps.read7.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read7.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-4-2
-      - name: Read home-1-3
-        id: read8
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[5e6fbd506b01a55bfb1da6fb5c775fdc]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-1-3
-        env:
-          EXACT: ${{ steps.read8.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read8.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-1-3
-      - name: Read home-2-3
-        id: read9
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[b4f2e0893de79415dcdba752698e8738]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-2-3
-        env:
-          EXACT: ${{ steps.read9.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read9.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-2-3
-      - name: Read home-3-3
-        id: read10
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[417f6659afadecbe65664dabd5dd5d21]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-3-3
-        env:
-          EXACT: ${{ steps.read10.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read10.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-3-3
-      - name: Read home-4-3
-        id: read11
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-home-v2|Linux-X64|java-batches[a931a58ce801f7d4ecafde8ff020e734]-8bf9fa3507bebc21b054d2818d0d98fffebdbadd'
-          path: |
-            /home/runner/.gradle/caches
-            /home/runner/.gradle/notifications
-            /home/runner/.gradle/.setup-gradle
-      - name: Measure home-4-3
-        env:
-          EXACT: ${{ steps.read11.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read11.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py home-4-3
-      - name: Read transforms-1-1
-        id: read12
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-9f78ab56d5004468e21edfbf3f70231f'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-1-1
-        env:
-          EXACT: ${{ steps.read12.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read12.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-1-1
-      - name: Read transforms-2-1
-        id: read13
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-99e7b8d5f427a512c93cd62359fc7f37'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-2-1
-        env:
-          EXACT: ${{ steps.read13.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read13.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-2-1
-      - name: Read transforms-3-1
-        id: read14
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-2e4d3f6a8bc038242a933ebb039ca95e'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-3-1
-        env:
-          EXACT: ${{ steps.read14.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read14.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-3-1
-      - name: Read transforms-4-1
-        id: read15
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-6a528e2aa20a1837808e4ac28791c712'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-4-1
-        env:
-          EXACT: ${{ steps.read15.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read15.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-4-1
-      - name: Read transforms-1-2
-        id: read16
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-d9cfe3e922dedf0f09bc4ae16b4b847f'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-1-2
-        env:
-          EXACT: ${{ steps.read16.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read16.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-1-2
-      - name: Read transforms-2-2
-        id: read17
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-33c24e93d14bc001cad32df43f28b5ae'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-2-2
-        env:
-          EXACT: ${{ steps.read17.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read17.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-2-2
-      - name: Read transforms-3-2
-        id: read18
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-b4dd18c786d53c97b4706cc7f71e8a97'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-3-2
-        env:
-          EXACT: ${{ steps.read18.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read18.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-3-2
-      - name: Read transforms-4-2
-        id: read19
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-7a3459d9cc552b72154983dfa680f7f2'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-4-2
-        env:
-          EXACT: ${{ steps.read19.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read19.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-4-2
-      - name: Read transforms-2-3
-        id: read20
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-transforms-v2-699bd7aa9947c5d7739a6e0086c9e89c'
-          path: |
-            /home/runner/.gradle/caches/transforms-4/*/
-            /home/runner/.gradle/caches/*/transforms/*/
-      - name: Measure transforms-2-3
-        env:
-          EXACT: ${{ steps.read20.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read20.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py transforms-2-3
-      - name: Read fallback-1-1
-        id: read21
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-dependencies-v2-cd20f1a8eddb89e75b023360817635aa'
-          path: |
-            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
-      - name: Measure fallback-1-1
-        env:
-          EXACT: ${{ steps.read21.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read21.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py fallback-1-1
-      - name: Read fallback-2-1
-        id: read22
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-dependencies-v2-868b631da6bd55a96c7da71fd64ffdfc'
-          path: |
-            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
-      - name: Measure fallback-2-1
-        env:
-          EXACT: ${{ steps.read22.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read22.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py fallback-2-1
-      - name: Read fallback-3-1
-        id: read23
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-dependencies-v2-86aa8ee776da75a03c96daa15d094c54'
-          path: |
-            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
-      - name: Measure fallback-3-1
-        env:
-          EXACT: ${{ steps.read23.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read23.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py fallback-3-1
-      - name: Read fallback-4-1
-        id: read24
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'gradle-dependencies-v2-661cd7da30b1305de1292f3bdbe17557'
-          path: |
-            /home/runner/.gradle/caches/modules-*/files-*/*/*/*/*/
-      - name: Measure fallback-4-1
-        env:
-          EXACT: ${{ steps.read24.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read24.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py fallback-4-1
-      - name: Read modules-1-1
-        id: read25
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'cbbg-modules-v1-java-e74bdc96a9f259664d815c38ea564e7d4df28328bc297d414ea7f4d96026df3f'
-          path: |
-            ~/.cache/cbbg-modules
-      - name: Measure modules-1-1
-        env:
-          EXACT: ${{ steps.read25.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read25.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py modules-1-1
-      - name: Read modules-2-1
-        id: read26
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'cbbg-modules-v1-java-69e138ea20c03f66610e6b66f33094e81376d77c67666999eb304ef86e463422'
-          path: |
-            ~/.cache/cbbg-modules
-      - name: Measure modules-2-1
-        env:
-          EXACT: ${{ steps.read26.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read26.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py modules-2-1
-      - name: Read modules-3-1
-        id: read27
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'cbbg-modules-v1-java-8af765d69739e8ac97f966b5411e292a7124fed8d87b6b6ac0880be9d3b01c7b'
-          path: |
-            ~/.cache/cbbg-modules
-      - name: Measure modules-3-1
-        env:
-          EXACT: ${{ steps.read27.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read27.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py modules-3-1
-      - name: Read modules-4-1
-        id: read28
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'cbbg-modules-v1-java-46fc62f21eecfe7a00839c37692e91b87e2da1cb59b3be60b29918765da9da7d'
-          path: |
-            ~/.cache/cbbg-modules
-      - name: Measure modules-4-1
-        env:
-          EXACT: ${{ steps.read28.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read28.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py modules-4-1
-      - name: Read tools-0-1
-        id: read29
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: 'cbbg-modules-v1-tools-43c153a4f96ad7ed5de6b259259c20a369909cff94690ce057cabb421d6152dc'
-          path: |
-            ~/.cache/cbbg-modules
-      - name: Measure tools-0-1
-        env:
-          EXACT: ${{ steps.read29.outputs.cache-hit }}
-          CACHE_KEY: ${{ steps.read29.outputs.cache-primary-key }}
-        run: python3 .github/scripts/cache_archive_probe.py tools-0-1
-      - name: Measure overlap and re-import the proposed split offline
-        run: python3 .github/scripts/cache_archive_probe.py compare
-      - name: Check out measured main revision
-        uses: actions/checkout@v7
         with:
           ref: 8bf9fa3507bebc21b054d2818d0d98fffebdbadd
           persist-credentials: false
@@ -424,17 +31,154 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Configure Maven Central mirror
-        run: install -Dm644 gradle/ci-maven.init.gradle "$HOME/.gradle/init.d/cbbg-maven.gradle"
+        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-disabled: true
           gradle-home-cache-strict-match: true
-      - name: Check the production batch plan against the measured keys
+      - name: Plan all Java batches
+        id: plan
+        shell: bash
         run: |
           ./gradlew --no-daemon planCodeql -PcodeqlLegacyTarget=26.2-fabric -Poutput=build/codeql-plan.json
+          batches=$(jq -ec 'select(length > 0) | to_entries | map({batch: (.key + 1), targets: (.value | join(","))})' build/codeql-plan.json)
+          echo "batches=$batches" >> "$GITHUB_OUTPUT"
           jq -e 'length == 4 and (add | length) == 30 and (add | unique | length) == 30' build/codeql-plan.json
-          for i in 1 2 3 4; do
-            targets=$(jq -er --argjson n "$i" '.[$n-1] | join(",")' build/codeql-plan.json)
-            python3 .github/scripts/gradle_modules.py key java "$targets" | diff - "$HOME/.cache-probe/expected-$i"
+      - name: Reserve a runner until automatic dependency submission has finished
+        id: capacity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          limit=1
+          for attempt in {1..6}; do
+            if gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA" |
+                jq -e '[.workflow_runs[] | select(.event == "dynamic" and .name == "Automatic Dependency Submission (Gradle)")] |
+                  length == 1 and .[0].status == "completed"' >/dev/null; then
+              limit=2
+              break
+            fi
+            sleep 10
           done
-          python3 .github/scripts/gradle_modules.py key tools | diff - "$HOME/.cache-probe/expected-0"
+          echo "limit=$limit" | tee -a "$GITHUB_OUTPUT"
+
+  java-batches:
+    needs: changes
+    name: Measure Java batch ${{ matrix.batch }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.changes.outputs.limit) }}
+      matrix:
+        batch: ${{ fromJSON(needs.changes.outputs.batches).*.batch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 155
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Keep measurement scripts outside the production checkout
+        run: cp .github/scripts/{codeql_benchmark,cache_scan_probe}.py "$RUNNER_TEMP/"
+      - uses: actions/checkout@v7
+        with:
+          ref: 8bf9fa3507bebc21b054d2818d0d98fffebdbadd
+          persist-credentials: false
+      - name: Set up build toolchains
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          # The newer 8u514 download failed checksum verification.
+          java-version: |
+            8.0.512+9
+            17
+            21
+            25
+      - name: Register Java 8 for Gradle toolchain discovery
+        run: |
+          mkdir -p "$HOME/.jdks"
+          ln -sfnT "$JAVA_HOME_8_X64" "$HOME/.jdks/cbbg-java-8"
+      - name: Configure Maven Central mirror
+        run: install -Dm644 gradle/ci-maven.init.gradle "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/cbbg-maven.gradle"
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-home-cache-strict-match: true
+          cache-read-only: true
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/forge_gradle
+            caches/minecraftforge/forgegradle/mavenizer/caches
+            caches/neoformruntime
+      - name: Identify Forge preparations in this batch
+        id: forge
+        env:
+          BATCHES: ${{ needs.changes.outputs.batches }}
+          BATCH: ${{ matrix.batch }}
+        run: |
+          targets=$(jq -er --argjson n "$BATCH" '.[$n-1] | select(.batch == $n) | .targets' <<< "$BATCHES")
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/forge_cache.py keys "$targets" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/gradle_modules.py key java "$targets" >> "$GITHUB_OUTPUT"
+      - name: Restore immutable Gradle modules
+        id: modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          fail-on-cache-miss: true
+          key: ${{ steps.forge.outputs.java }}
+          path: ~/.cache/cbbg-modules
+      - name: Verify Gradle modules before use
+        id: import_modules
+        if: steps.modules.outputs.cache-hit == 'true'
+        env:
+          MODULE_KEY: ${{ steps.forge.outputs.java }}
+        run: python3 .github/scripts/gradle_modules.py restore java >> "$GITHUB_OUTPUT"
+      - name: Restore Forge preparation one
+        id: forge_one
+        if: steps.forge.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          fail-on-cache-miss: true
+          key: ${{ steps.forge.outputs.key }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key }}
+      - name: Restore Forge preparation two
+        id: forge_two
+        if: steps.forge.outputs.key2 != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          fail-on-cache-miss: true
+          key: ${{ steps.forge.outputs.key2 }}
+          path: ~/.cache/cbbg-forge/${{ steps.forge.outputs.key2 }}
+      - name: Import verified Forge preparations
+        env:
+          FIRST: ${{ steps.forge_one.outputs.cache-hit == 'true' && steps.forge.outputs.key || '' }}
+          SECOND: ${{ steps.forge_two.outputs.cache-hit == 'true' && steps.forge.outputs.key2 || '' }}
+        run: python3 .github/scripts/forge_cache.py restore "$FIRST" "$SECOND"
+      - name: Install CodeQL CLI
+        id: codeql
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEQL_BUNDLE_VERSION: 2.27.1
+          CODEQL_BUNDLE_SHA256: 7b6bde03f722503199b3f937548caa48c09f252323d96bfbc2acce974bf8b6db
+        run: |
+          bundle="codeql-bundle-java-linux64.tar.zst"
+          install_dir="$RUNNER_TEMP/cbbg-codeql"
+          mkdir -p "$install_dir"
+          gh release download "codeql-bundle-v$CODEQL_BUNDLE_VERSION" \
+            --repo github/codeql-action --pattern "$bundle" --dir "$install_dir"
+          printf '%s  %s\n' "$CODEQL_BUNDLE_SHA256" "$install_dir/$bundle" | sha256sum --check
+          tar --zstd -xf "$install_dir/$bundle" -C "$install_dir"
+          rm "$install_dir/$bundle"
+          "$install_dir/codeql/codeql" version
+          printf 'codeql-path=%s\n' "$install_dir/codeql/codeql" >> "$GITHUB_OUTPUT"
+      - name: Compare matched Java builds and verify coverage
+        env:
+          CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
+          BATCH: ${{ matrix.batch }}
+          TARGETS: ${{ steps.forge.outputs.targets }}
+          MODULES_VERIFIED: ${{ steps.import_modules.outputs.ready }}
+        run: |
+          lscpu --extended=CPU,CORE,SOCKET,ONLINE
+          free -m
+          df -h .
+          python3 "$RUNNER_TEMP/cache_scan_probe.py"

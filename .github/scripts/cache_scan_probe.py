@@ -1,0 +1,237 @@
+"""Matched cache trials on copies of a single restored Gradle home, only on the hosted runner."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, wait
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+
+from codeql_benchmark import BATCH, CLI, SCAN, signature
+
+
+SOURCE = "8bf9fa3507bebc21b054d2818d0d98fffebdbadd"
+# Each treatment appears once at every position and follows each other treatment once.
+ORDERS = ("AJFN", "JNAF", "NFJA", "FANJ")
+GRADLE = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+SEED = GRADLE.with_name(".cache-seed")
+VERSIONS = ("8.14.9", "9.9.4")
+PREFIX = re.compile(r"^\[B(\d+) CPU(\d+) ([\w.+-]+)(?:\] CodeQL: .* \(([\w-]+)\)| (trace|prepare|init|finalize|analyze)\] (.*))")
+REQUIRED = {":compileJava", ":core:compileJava", ":cbbg-utilities:compileJava"}
+TASK = re.compile(r"> Task (:[\w.:-]*:compileJava|:compileJava)(?:\s+(\S+))?$")
+
+
+def emit(kind, **data):
+    print("MEASURE " + json.dumps(dict(kind=kind, batch=BATCH, **data), separators=(",", ":")), flush=True)
+
+
+def compiler_sizes(home):
+    results = {}
+    for version in VERSIONS:
+        for name in ("jarAnalysis", "classAnalysis"):
+            f = home / "caches" / version / "javaCompile" / (name + ".bin")
+            results[version + "/" + name] = f.stat().st_size if f.is_file() else 0
+    return results
+
+
+def reset(mode):
+    if GRADLE.exists():
+        assert GRADLE.is_dir() and GRADLE.resolve() == GRADLE
+        shutil.rmtree(GRADLE)
+    shutil.copytree(SEED, GRADLE, symlinks=True)
+    for version in VERSIONS:
+        root = GRADLE / "caches" / version / "javaCompile"
+        assert root.resolve() == root
+        if mode == "J":
+            (root / "jarAnalysis.bin").unlink()
+        elif mode in "NF":
+            shutil.rmtree(root)
+    if mode == "F":
+        init = GRADLE / "init.d/cbbg-nonincremental.gradle"
+        assert not init.exists() and init.resolve() == init
+        init.write_text("allprojects { tasks.withType(JavaCompile).configureEach { options.incremental = false } }\n")
+
+
+def observe(rows, line, t):
+    match = PREFIX.match(line)
+    if not match:
+        return
+    batch, cpu, target, profile, stage, text = match.groups()
+    assert int(batch) == BATCH
+    if profile:
+        assert target not in rows
+        rows[target] = dict(target=target, profile=profile, cpu=int(cpu), start=t, tasks=[], queries=[], heap=0)
+        return
+    row = rows[target]
+    assert row["cpu"] == int(cpu)
+    if stage == "trace":
+        if text in ("started", "finished"):
+            row[text] = t
+        elif m := TASK.search(text):
+            if not m[2]:
+                row["tasks"].append(m[1])
+    elif stage == "analyze":
+        row.setdefault("analyze", t)
+        row["end"] = t
+        if text.startswith("Starting evaluation of "):
+            row["queries"].append(text.strip())
+            row.setdefault("first", t)
+        if text.startswith("Shutting down query evaluator."):
+            row["shutdown"] = t
+        if text.startswith("Not caching stages during query-loading"):
+            row["heap"] += 1
+
+
+def check_reports(mode, targets, rows):
+    plan = json.loads((SCAN / "plan.json").read_bytes())
+    assert sorted(r["id"] for r in plan) == sorted(targets) == sorted(rows)
+    reports = {p.stem for p in (SCAN / "sarif").glob("*.sarif")}
+    expected = {r["id"]: r["category"] for r in plan}
+    if "/language:java-kotlin" in expected.values():
+        expected["26.2-fabric-target"] = "/language:java-kotlin/target:26.2-fabric"
+    assert reports == set(expected)
+    comparisons = {}
+    for name, category in expected.items():
+        row = rows[name.removesuffix("-target")]
+        assert REQUIRED.issubset(row["tasks"])
+        report = SCAN / "sarif" / (name + ".sarif")
+        run, = json.loads(report.read_bytes())["runs"]
+        assert run["automationDetails"]["id"].rstrip("/") == category
+        stats = signature(report, row["queries"])
+        tasks = sorted(row["tasks"])
+        comparisons[name] = [stats, tasks]
+        emit("coverage", mode=mode, name=name, tasks=tasks, **stats)
+    for row in rows.values():
+        marks = [row[k] for k in ("start", "started", "finished", "analyze", "first", "shutdown", "end")]
+        assert marks == sorted(marks)
+        times = dict(zip(("prepare", "trace", "finalize", "load", "eval", "export"),
+                         [round(y - x, 3) for x, y in zip(marks, marks[1:])]))
+        emit("target", mode=mode, **{k: row[k] for k in ("target", "profile", "cpu", "start", "end", "heap")}, **times)
+    return comparisons
+
+
+def net_bytes():
+    return sum(int(line.split(":")[1].split()[0]) for line in Path("/proc/net/dev").read_text().splitlines()
+               if ":" in line and line.split(":")[0].strip() != "lo")
+
+
+def cpu_time():
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def scan(mode, targets):
+    rows = {}
+    args = ["./gradlew", "--no-daemon", "--max-workers=4", "codeqlScan", "-PcodeqlParallel=true",
+            f"-PcodeqlExecutable={CLI}", "-PcodeqlLegacyTarget=26.2-fabric", f"-PcodeqlBatch={BATCH}"]
+    start_cpu, received, started = cpu_time(), net_bytes(), time.monotonic()
+    with subprocess.Popen(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace") as proc:
+        signals = Counter()
+        for line in proc.stdout:
+            observe(rows, line.strip(), round(time.monotonic() - started, 3))
+            for reason in ("Could not resolve", "Could not GET", "OutOfMemoryError", "No space left",
+                           "timed out", "FAILED", "Exception", "BUILD SUCCESSFUL"):
+                if reason in line:
+                    signals[reason] += 1
+    elapsed = round(time.monotonic() - started, 3)
+    emit("run", mode=mode, elapsed=elapsed, cpu_s=round(cpu_time() - start_cpu, 3),
+         received=net_bytes() - received, status=proc.returncode, signals=signals, sizes=compiler_sizes(GRADLE))
+    assert proc.returncode == 0
+    return check_reports(mode, targets, rows)
+
+
+def transforms(root):
+    # Compare by path and content locally. Publish only counts and byte totals.
+    files = {}
+    for version in VERSIONS:
+        base = root / "caches" / version / "transforms"
+        for path in base.rglob("*"):
+            if not path.is_file() or path.is_symlink() or path.suffix == ".lock":
+                continue
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            files[str(path.relative_to(root))] = (digest, path.stat().st_size)
+    return files
+
+
+def changes(mode, original, current):
+    added = {n for n, v in current.items() if original.get(n) != v}
+    lost = {n for n, v in original.items() if current.get(n) != v}
+    known = {v for v in original.values()}
+    names = {Path(n).name for n in original}
+    stats = Counter()
+    for n in added:
+        digest, size = current[n]
+        stats["bytes"] += size
+        if (digest, size) in known:
+            stats["repeated"] += size
+        if Path(n).name in names:
+            stats["same_basename"] += size
+        if n.endswith(".jar"):
+            stats["jar_bytes"] += size
+        if "instrumented" in n:
+            stats["instrumented"] += size
+        if "analysis" in n:
+            stats["analysis"] += size
+        if re.search(r"(?i)(minecraft|forge|fabric|loom|mcp)", n):
+            stats["game_related"] += size
+    emit("transforms", mode=mode, total=len(current), added=len(added), lost=len(lost),
+         lost_bytes=sum(original[n][1] for n in lost), **stats)
+
+
+def clean_runner_checkout():
+    # Only disposable outputs of this job can be removed. Do not touch a developer checkout.
+    assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ["GITHUB_REPOSITORY"] == "qb20nh/cbbg"
+    assert os.environ["GITHUB_REF"] == "refs/heads/bench/codeql-evaluator-249"
+    assert Path.cwd() == Path(os.environ["GITHUB_WORKSPACE"]) == Path("/home/runner/work/cbbg/cbbg")
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == SOURCE
+    subprocess.run(["git", "diff", "--quiet", "HEAD"], check=True)
+    subprocess.run(["git", "clean", "-fdxq"], check=True)
+
+
+def main():
+    clean_runner_checkout()
+    assert os.environ["MODULES_VERIFIED"] == "true"
+    assert GRADLE == Path("/home/runner/.gradle") and GRADLE.resolve() == GRADLE and not SEED.exists()
+    targets = os.environ["TARGETS"].split(",")
+    order = ORDERS[BATCH - 1]
+    sizes = compiler_sizes(GRADLE)
+    emit("setup", order=order, sizes=sizes, cpus=sorted(os.sched_getaffinity(0)), targets=targets)
+    assert len(os.sched_getaffinity(0)) == 4 and all(sizes.values())
+    GRADLE.rename(SEED)
+    before = transforms(SEED)
+    assert before
+    results = {}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        for mode in order:
+            clean_runner_checkout()
+            reset(mode)
+            emit("begin", mode=mode, free=shutil.disk_usage(GRADLE).free, sizes=compiler_sizes(GRADLE))
+            job = pool.submit(scan, mode, targets)
+            mem, disk = [], []
+            while True:
+                mem.append(int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024)
+                disk.append(shutil.disk_usage(GRADLE).free // 2**20)
+                if wait([job], timeout=2).done:
+                    break
+            emit("resources", mode=mode, available_mib=min(mem), disk_mib=min(disk))
+            try:
+                results[mode] = job.result()
+            except Exception as exc:
+                emit("failure", mode=mode, reason=type(exc).__name__, lines=[x.lineno for x in traceback.extract_tb(exc.__traceback__)])
+            changes(mode, before, transforms(GRADLE))
+    assert len(results) == len(order)
+    for mode in order:
+        matches = sum(stats == results["A"][name] for name, stats in results[mode].items())
+        emit("verified", mode=mode, matches=matches, reports=len(results[mode]))
+    assert all(result == results["A"] for result in results.values())
+
+
+if __name__ == "__main__":
+    main()
