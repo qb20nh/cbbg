@@ -25,7 +25,9 @@ This project uses [Keep a Changelog](https://keepachangelog.com/) and [Semantic 
 
 #### Unofficial compatibility
 
-These combinations passed short in-game tests but remain unsupported. To try one, edit a **copy** of the listed JAR to allow your Minecraft version.
+The following Minecraft versions passed a subset of our in-game tests but remain unsupported. We tested CBBG with its required dependencies and no optional mods.
+
+To try one, edit the metadata in a **copy** of the listed mod JAR to allow your Minecraft version.
 
 | Minecraft tested | Loader tested | CBBG download | What to edit in the JAR |
 |---|---|---|---|
