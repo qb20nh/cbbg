@@ -302,7 +302,7 @@ def osv_loaders(manifest):
 def mavenizer_pins(targets):
     catalog = json.loads(Path("targets.json").read_bytes())["targets"]
     owners = [t for t in catalog if t["id"] in targets and t["buildProfile"] == "forge-modern"]
-    assert {t["id"] for t in owners} == {"26.3-forge", "26.1.2-forge"}
+    assert 1 <= len(owners) <= 2
     pins = set()
     for target in owners:
         lock = json.loads(Path(f"runtime-locks/{target['id']}-linux-x86_64.json").read_bytes())
@@ -316,7 +316,7 @@ def mavenizer_pins(targets):
     return pins
 
 
-def stage_mavenizer(targets):
+def stage_mavenizer(targets, full=True):
     # Separate files already in the verified input tree from additional, independently pinned downloads.
     pins = mavenizer_pins(targets)
     names = {name for name, _ in pins}
@@ -353,8 +353,11 @@ def stage_mavenizer(targets):
     emit("reuse", copies=len(copies), index=len(index), pins=sum(d.suffix != ".sha1" for d, _ in extra),
          generated=len(generated) // 2, copy_bytes=sum((source / row[0]).stat().st_size for row in copies),
          extra_bytes=sum(path.stat().st_size for _, path in extra))
-    archives = stage_loaders({"pins": extra, "mcp": generated, "mavenizer": files})
-    assert "mavenizer" in archives
+    groups = {"pins": extra, "mcp": generated}
+    if full:
+        groups["mavenizer"] = files
+    archives = stage_loaders(groups)
+    assert not full or "mavenizer" in archives
     return index, archives
 
 

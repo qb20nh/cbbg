@@ -1,5 +1,5 @@
 name: CodeQL Advanced
-run-name: Measure cold Forge scheduling and isolated warm input reuse
+run-name: Compare verified local inputs during isolated Forge preparation
 
 on:
   push:
@@ -68,9 +68,9 @@ jobs:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.changes.outputs.limit) }}
       matrix:
-        batch: [3, 4]
+        batch: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 150
     permissions:
       contents: read
       packages: read
@@ -79,7 +79,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Keep measurement scripts outside the production checkout
-        run: cp .github/scripts/{codeql_benchmark,cache_scan_probe,cache_queue_probe}.py "$RUNNER_TEMP/"
+        run: cp .github/scripts/{codeql_benchmark,cache_scan_probe,cache_preparation_probe}.py "$RUNNER_TEMP/"
       - uses: actions/checkout@v7
         with:
           ref: 8bf9fa3507bebc21b054d2818d0d98fffebdbadd
@@ -154,26 +154,9 @@ jobs:
           FIRST: ${{ steps.forge_one.outputs.cache-hit == 'true' && steps.forge.outputs.key || '' }}
           SECOND: ${{ steps.forge_two.outputs.cache-hit == 'true' && steps.forge.outputs.key2 || '' }}
         run: python3 .github/scripts/forge_cache.py restore "$FIRST" "$SECOND"
-      - name: Install CodeQL CLI
-        id: codeql
+      - name: Time verified Forge preparations on disposable copies
         env:
-          GH_TOKEN: ${{ github.token }}
-          CODEQL_BUNDLE_VERSION: 2.27.1
-          CODEQL_BUNDLE_SHA256: 7b6bde03f722503199b3f937548caa48c09f252323d96bfbc2acce974bf8b6db
-        run: |
-          bundle="codeql-bundle-java-linux64.tar.zst"
-          install_dir="$RUNNER_TEMP/cbbg-codeql"
-          mkdir -p "$install_dir"
-          gh release download "codeql-bundle-v$CODEQL_BUNDLE_VERSION" \
-            --repo github/codeql-action --pattern "$bundle" --dir "$install_dir"
-          printf '%s  %s\n' "$CODEQL_BUNDLE_SHA256" "$install_dir/$bundle" | sha256sum --check
-          tar --zstd -xf "$install_dir/$bundle" -C "$install_dir"
-          rm "$install_dir/$bundle"
-          "$install_dir/codeql/codeql" version
-          printf 'codeql-path=%s\n' "$install_dir/codeql/codeql" >> "$GITHUB_OUTPUT"
-      - name: Compare queue behavior or Mavenizer reuse and verify scan coverage
-        env:
-          CODEQL_EXECUTABLE: ${{ steps.codeql.outputs.codeql-path }}
+          CODEQL_EXECUTABLE: ''
           BATCH: ${{ matrix.batch }}
           TARGETS: ${{ steps.forge.outputs.targets }}
           MODULES_VERIFIED: ${{ steps.import_modules.outputs.ready }}
@@ -181,8 +164,4 @@ jobs:
           lscpu --extended=CPU,CORE,SOCKET,ONLINE
           free -m
           df -h .
-          case "$BATCH" in
-            3) python3 "$RUNNER_TEMP/cache_queue_probe.py" ;;
-            4) python3 "$RUNNER_TEMP/cache_scan_probe.py" --mavenizer ;;
-            *) exit 1 ;;
-          esac
+          python3 "$RUNNER_TEMP/cache_preparation_probe.py"
