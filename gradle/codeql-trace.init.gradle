@@ -1,0 +1,8 @@
+// Forge preparation already built the Gradle plugins in this target's isolated checkout.
+// Reuse unchanged Groovy output, but trace every Java source, including included builds.
+allprojects {
+    tasks.withType(JavaCompile).configureEach {
+        outputs.upToDateWhen { false }
+        options.incremental = false
+    }
+}
