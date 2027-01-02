@@ -46,7 +46,8 @@ def signature(path, queries):
     fields = [run["automationDetails"], sorted(queries), files,
               sorted(rule["id"] for rule in run["tool"]["driver"]["rules"]), run["results"]]
     return dict(digest=hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest(),
-                extracted=len(files), queries=len(queries), results=len(run["results"]))
+                extracted=len(files), unpacked=sum("/tmp/.cache/expanded/" in uri for uri in files),
+                queries=len(queries), results=len(run["results"]))
 
 
 def analyze(args, label, cpus, profile=False):
@@ -95,7 +96,7 @@ def analyze(args, label, cpus, profile=False):
     if label == "warm-A":
         reference.write_text(json.dumps(stats))
     elif stats != json.loads(reference.read_text()):
-        raise ValueError(f"{target} scope or results changed in {label}")
+        raise ValueError(f"{target} scope or results changed in {label}: {stats}")
     emit("analysis", label=label, target=target, cpus=cpus, ram=ram, **times, **stats)
 
 
@@ -118,6 +119,14 @@ def wrapper(args):
 
 def scan(label, slots, targets):
     (ROOT / label).mkdir()
+    # Production starts without ForgeGradle's patched jars. Reusing one skips the
+    # injection compiler, changing the set of extracted files on the next scan.
+    home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    classic = home / "caches/forge_gradle/minecraft_user_repo"
+    if classic.exists():
+        if label == "warm-A":
+            raise ValueError("Expected an empty classic Forge output directory")
+        shutil.move(classic, ROOT / label / "previous-classic")
     env = dict(os.environ, TRIAL=label, SLOTS=json.dumps(slots))
     start = time.monotonic()
     subprocess.run(["./gradlew", "--no-daemon", f"--max-workers={len(slots)}", "codeqlScan",
