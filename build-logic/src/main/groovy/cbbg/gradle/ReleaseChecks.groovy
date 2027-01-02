@@ -4,6 +4,7 @@ import groovy.json.JsonOutput
 import java.nio.file.Files
 import java.security.MessageDigest
 import org.gradle.api.GradleException
+import org.gradle.api.logging.Logging
 
 class ReleaseChecks {
     private static final String DIRECTORY_OPTION = '--dir'
@@ -32,6 +33,31 @@ class ReleaseChecks {
     private static final String REV_PARSE = 'rev-parse'
 
     private static final String PREDICATE = 'https://slsa.dev/provenance/v1'
+
+    // gh may leave partial files on failure. Only promote a complete attempt for verification.
+    static void downloadAssets(List<String> command, File source, File destination, Closure run,
+                               Closure pause = { Thread.sleep(it) }) {
+        for (int attempt = 1; ; attempt++) {
+            File staging = Files.createTempDirectory(destination.toPath(), '.download-').toFile()
+            try {
+                run(command + [DIRECTORY_OPTION, staging.absolutePath], source)
+                staging.eachFile { file ->
+                    Files.move(file.toPath(), destination.toPath().resolve(file.name))
+                }
+                return
+            } catch (GradleException failure) {
+                if (attempt >= 3 || !(failure.message =~ /\bHTTP (500|502|503|504)\b/)) {
+                    throw failure
+                }
+            } finally {
+                removeTree(staging)
+            }
+            long delay = 1000L << (attempt - 1)
+            Logging.getLogger(ReleaseChecks).warn('GitHub download failed with a server error. Retrying in {} ms (attempt {}/3).',
+                    delay, attempt + 1)
+            pause(delay)
+        }
+    }
 
     private static Object verifySubject(File file, File bundle, String repo, String commit, String tag,
                                         File directory, Closure run) {
@@ -303,8 +329,8 @@ class ReleaseChecks {
         Map snapshot = draftSnapshot(release, tag, files)
         File download = Files.createTempDirectory('cbbg-finalize-').toFile()
         try {
-            run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
-                 download.absolutePath, PATTERN_OPTION, '*'], sourceRoot)
+            downloadAssets(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, PATTERN_OPTION, '*'],
+                    sourceRoot, download, run)
             if (localFiles(download) != files) {
                 throw new IllegalArgumentException('Downloaded draft files differ from candidate')
             }
@@ -393,9 +419,9 @@ class ReleaseChecks {
             }
             File download = Files.createTempDirectory('cbbg-library-release-').toFile()
             try {
-                List<String> command = ['gh', RELEASE, DOWNLOAD, library.tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION, download.absolutePath]
+                List<String> command = ['gh', RELEASE, DOWNLOAD, library.tag, REPOSITORY_OPTION, repo]
                 names.each { command.addAll([PATTERN_OPTION, it as String]) }
-                run(command, source)
+                downloadAssets(command, source, download, run)
                 references.each { reference ->
                     CandidateFiles.checked(download, reference)
                     Map remote = release.assets.find { it.name == reference.path } as Map
@@ -522,11 +548,11 @@ class ReleaseChecks {
         assetDir.mkdirs()
         if (candidateRun) {
             checkedCandidateRun(candidateRun, repo, commit, tag, source, run)
-            run(['gh', 'run', DOWNLOAD, candidateRun, REPOSITORY_OPTION, repo, '--name',
-                 'cbbg-candidate', DIRECTORY_OPTION, assetDir.absolutePath], source)
+            downloadAssets(['gh', 'run', DOWNLOAD, candidateRun, REPOSITORY_OPTION, repo, '--name', 'cbbg-candidate'],
+                    source, assetDir, run)
         } else {
-            run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
-                 assetDir.absolutePath, PATTERN_OPTION, '*'], source)
+            downloadAssets(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, PATTERN_OPTION, '*'],
+                    source, assetDir, run)
         }
         File manifest = new File(assetDir, CANDIDATE_FILE)
         CandidateManifest candidate = new CandidateManifest(manifest)
@@ -553,8 +579,8 @@ class ReleaseChecks {
         if (verifiedDraft == null && candidateRun && (!selection || draft || snapshot.assets.containsValue(null))) {
             File publicDir = Files.createTempDirectory('cbbg-public-assets-').toFile()
             try {
-                run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
-                     publicDir.absolutePath, PATTERN_OPTION, '*'], source)
+                downloadAssets(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, PATTERN_OPTION, '*'],
+                        source, publicDir, run)
                 if (localFiles(publicDir) != releaseFiles) {
                     throw new IllegalArgumentException('Downloaded release assets differ from candidate')
                 }
@@ -632,8 +658,8 @@ class ReleaseChecks {
             throw new IllegalArgumentException('Published legacy assets differ from expected jars')
         }
         assetDir.mkdirs()
-        run(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo, DIRECTORY_OPTION,
-             assetDir.absolutePath, PATTERN_OPTION, artifactName, PATTERN_OPTION, sourcesName], source)
+        downloadAssets(['gh', RELEASE, DOWNLOAD, tag, REPOSITORY_OPTION, repo,
+                        PATTERN_OPTION, artifactName, PATTERN_OPTION, sourcesName], source, assetDir, run)
         Map<String, String> downloaded = localFiles(assetDir)
         if (downloaded.keySet() != expectedNames ||
                 assetDir.listFiles().size() != downloaded.size() ||
